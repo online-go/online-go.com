@@ -143,17 +143,23 @@ export function VacationSettings(props: SettingGroupPageProps): React.ReactEleme
                             "Vacation builds up while you have a correspondence game in progress, and is added to your balance each time one of your games ends without you timing out. Timing out forfeits what had built up since your last finished game.",
                         )}
                     </i>
-                    <div>
-                        {props.state.profile.vacation_accruing
-                            ? pgettext(
-                                  "Shown when vacation is currently building up",
-                                  "Vacation is building up now.",
-                              )
-                            : pgettext(
-                                  "Shown when vacation is not currently building up",
-                                  "Vacation is not building up now: you have no correspondence game in progress.",
-                              )}
-                    </div>
+                    {props.state.profile.vacation_accruing === true && (
+                        <div>
+                            {pgettext(
+                                "Shown when vacation is currently building up",
+                                "Vacation is building up now.",
+                            )}
+                        </div>
+                    )}
+                    {props.state.profile.vacation_accruing === false &&
+                        !props.state.profile.on_vacation && (
+                            <div>
+                                {pgettext(
+                                    "Shown when vacation is not currently building up",
+                                    "Vacation is not building up now: you have no correspondence game in progress.",
+                                )}
+                            </div>
+                        )}
                 </div>
             </div>
 
