@@ -70,6 +70,13 @@ export function readPortraitPane(): KibitzPortraitPane {
     return KIBITZ_DEFAULT_PORTRAIT_PANE;
 }
 
+/** The pane to show after the room list closes by itself: the stored pane,
+ *  unless that is the room list. */
+export function readPortraitPaneAfterRooms(): KibitzPortraitPane {
+    const stored = readPortraitPane();
+    return stored === "rooms" ? KIBITZ_DEFAULT_PORTRAIT_PANE : stored;
+}
+
 export function writePortraitPane(pane: KibitzPortraitPane): void {
     if (TRANSIENT_PANES.includes(pane)) {
         return;

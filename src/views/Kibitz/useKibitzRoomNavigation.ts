@@ -18,6 +18,18 @@
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 
+/** Router state on the default-room redirect: the reader came to Kibitz
+ *  without naming a room, so the room list is shown first. */
+export const KIBITZ_ENTRY_STATE = { kibitzEntry: true } as const;
+
+export function isKibitzEntryState(state: unknown): boolean {
+    return (
+        typeof state === "object" &&
+        state !== null &&
+        (state as { kibitzEntry?: unknown }).kibitzEntry === true
+    );
+}
+
 /** Keep the default-room redirect from replacing an explicit room navigation. */
 export function useKibitzRoomNavigation(defaultRoomId: string | null, creatingRoom: boolean) {
     const { key: locationKey } = useLocation();
@@ -35,7 +47,10 @@ export function useKibitzRoomNavigation(defaultRoomId: string | null, creatingRo
         if (roomId || !defaultRoomId || creatingRoom || pendingNavigation.current) {
             return;
         }
-        void navigate(`/kibitz/${defaultRoomId}`, { replace: true });
+        void navigate(`/kibitz/${defaultRoomId}`, {
+            replace: true,
+            state: KIBITZ_ENTRY_STATE,
+        });
     }, [creatingRoom, defaultRoomId, locationKey, navigate, roomId]);
 
     return React.useCallback(
