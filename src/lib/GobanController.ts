@@ -56,6 +56,7 @@ import { chat_manager, ChatChannelProxy, inGameModChannel } from "@/lib/chat_man
 import { Resizable } from "@/components/Resizable";
 import { PlayerCacheEntry } from "./player_cache";
 import { isLiveGame } from "@/components/TimeControl";
+import { threeClockText } from "@/components/Clock";
 
 /** Start loading the 3D board code when the user has the 3D board on. */
 export function preloadThreeBoardIfEnabled(): void {
@@ -479,6 +480,8 @@ export class GobanController extends EventEmitter<GobanControllerEvents> {
                     console.error("Unable to use the 3D board", error);
                 },
                 onFirstFrame: () => reveal(true),
+                clockText: (clock, color) =>
+                    threeClockText(clock, color, goban.engine.time_control),
             };
         };
         const updateOptions = () => renderer?.configure(readOptions());
