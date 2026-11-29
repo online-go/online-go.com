@@ -26,6 +26,7 @@ import type {
     KibitzVariationSummary,
     KibitzWatchedGame,
 } from "@/models/kibitz";
+import * as data from "@/lib/data";
 import { KibitzChatPanel } from "./KibitzChatPanel";
 import { sanitizeMessage } from "@/lib/misc";
 
@@ -1325,5 +1326,52 @@ describe("room presence and read-state batching", () => {
         flushFrames();
         expect(mockRoomProxy.channel.markAsRead).not.toHaveBeenCalled();
         unmount();
+    });
+});
+
+describe("empty preset room invitation", () => {
+    beforeEach(() => {
+        data.set("kibitz.chat_tab", "room");
+    });
+
+    const invitation = "Tip: you can start your own room for any game and invite others.";
+
+    test("invites the only viewer of a preset room to start a room", () => {
+        const onCreateRoom = jest.fn();
+        render(
+            <KibitzChatPanel
+                {...baseProps()}
+                room={{ ...makeRoom(), viewer_count: 1 }}
+                onCreateRoom={onCreateRoom}
+            />,
+        );
+        expect(screen.getByText(invitation)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Create a room" }));
+        expect(onCreateRoom).toHaveBeenCalledTimes(1);
+    });
+
+    test("shows the line without a button when the reader cannot create a room", () => {
+        render(<KibitzChatPanel {...baseProps()} />);
+        expect(screen.getByText(invitation)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Create a room" })).toBeNull();
+    });
+
+    test.each([
+        ["a preset room with other viewers", { viewer_count: 2 }],
+        ["a room someone started", { kind: "user" as const, viewer_count: 1 }],
+    ])("leaves out the invitation in %s", (_label, overrides) => {
+        render(
+            <KibitzChatPanel
+                {...baseProps()}
+                room={{ ...makeRoom(), ...overrides }}
+                onCreateRoom={jest.fn()}
+            />,
+        );
+        expect(screen.queryByText(invitation)).toBeNull();
+    });
+
+    test("is not shown on the game chat tab", () => {
+        render(<KibitzChatPanel {...baseProps()} mode="game" onCreateRoom={jest.fn()} />);
+        expect(screen.queryByText(invitation)).toBeNull();
     });
 });
