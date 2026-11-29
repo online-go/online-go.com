@@ -116,16 +116,8 @@ export function GobanContainer({
         if (!ref_goban_container.current || !goban || !goban_div) {
             return;
         }
-        const m = goban.computeMetrics();
         const containerWidth = ref_goban_container.current.offsetWidth;
         const containerHeight = ref_goban_container.current.offsetHeight;
-        const scale =
-            fitMode === "contain" && m.width > 0 && m.height > 0
-                ? Math.min(containerWidth / m.width, containerHeight / m.height)
-                : 1;
-        const scaledWidth = m.width * scale;
-        const scaledHeight = m.height * scale;
-
         // The offsets have to land on whichever element the stylesheet
         // positions. Consumers that put `.Goban` on the div they pass here
         // position that div themselves; consumers that pass a bare div leave
@@ -141,6 +133,24 @@ export function GobanContainer({
             wrapper && POSITIONED.has(window.getComputedStyle(wrapper).position)
                 ? wrapper
                 : goban_div;
+
+        // A board view (the 3D board) fills the whole container rather than the board's
+        // square, so the perspective view has room for the bowls and the clock around it.
+        if (goban_div.hasAttribute("data-goban-board-view") && "setBoardViewSize" in goban) {
+            goban.setBoardViewSize(containerWidth, containerHeight);
+            goban_div.style.transform = "";
+            positioned_div.style.top = "0px";
+            positioned_div.style.left = "0px";
+            return;
+        }
+
+        const m = goban.computeMetrics();
+        const scale =
+            fitMode === "contain" && m.width > 0 && m.height > 0
+                ? Math.min(containerWidth / m.width, containerHeight / m.height)
+                : 1;
+        const scaledWidth = m.width * scale;
+        const scaledHeight = m.height * scale;
 
         goban_div.style.transformOrigin = "top left";
         goban_div.style.transform = scale === 1 ? "" : `scale(${scale})`;
@@ -259,6 +269,19 @@ export function GobanContainer({
             goban.off("evaluation-bar.updated", resize);
         };
     }, [goban]);
+
+    /* Switching between the SVG board and a board view (the 3D board) changes how much of the
+     * container the board div takes, so size it again whenever goban toggles the view. */
+    React.useEffect(() => {
+        if (!goban_div) {
+            return;
+        }
+        const observer = new MutationObserver(() =>
+            onResizeRef.current(/* no_debounce */ true, /* do_cb */ false),
+        );
+        observer.observe(goban_div, { attributeFilter: ["data-goban-board-view"] });
+        return () => observer.disconnect();
+    }, [goban_div]);
 
     React.useEffect(() => cancelPendingInitialResizeRetry, [cancelPendingInitialResizeRetry]);
 
