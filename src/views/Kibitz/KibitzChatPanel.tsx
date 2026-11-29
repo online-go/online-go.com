@@ -351,6 +351,21 @@ export function KibitzChatPanel({
     // change of the two flags.
     const followLatestRef = React.useRef({ room: roomFollowLatest, game: gameFollowLatest });
     followLatestRef.current = { room: roomFollowLatest, game: gameFollowLatest };
+    // Where each log was last pinned to its latest line. Scroll events arrive a
+    // frame late, so one caused by a pin can land after more history has
+    // rendered and look like the reader scrolled up. Only a scroll above the
+    // pinned position stops the log following.
+    const pinnedTopRef = React.useRef({ room: 0, game: 0 });
+    const pinToLatest = React.useCallback(
+        (container: HTMLDivElement | null, source: "room" | "game") => {
+            if (!container) {
+                return;
+            }
+            container.scrollTop = container.scrollHeight;
+            pinnedTopRef.current[source] = container.scrollTop;
+        },
+        [],
+    );
     const paneVisible = visible ?? true;
     const roomVisible = paneVisible && tab === "room";
     const gameVisible = paneVisible && tab === "game";
@@ -423,11 +438,11 @@ export function KibitzChatPanel({
             // reports that as a scroll, which would stop the log following.
             // Pin it again for whichever log is still following.
             const follow = followLatestRef.current;
-            if (follow.room && roomScrollRef.current) {
-                roomScrollRef.current.scrollTop = roomScrollRef.current.scrollHeight;
+            if (follow.room) {
+                pinToLatest(roomScrollRef.current, "room");
             }
-            if (follow.game && gameScrollRef.current) {
-                gameScrollRef.current.scrollTop = gameScrollRef.current.scrollHeight;
+            if (follow.game) {
+                pinToLatest(gameScrollRef.current, "game");
             }
         };
         measure();
@@ -601,21 +616,27 @@ export function KibitzChatPanel({
         onUnreadChange?.({ room: roomUnread, game: gameUnread });
     }, [roomUnread, gameUnread, onUnreadChange]);
 
-    const onRoomScroll = React.useCallback(() => {
-        const container = roomScrollRef.current;
-        setRoomFollowLatest(isAtBottom(container));
-        if (isAtBottom(container)) {
-            setRoomUnread(false);
-        }
-    }, []);
-
-    const onGameScroll = React.useCallback(() => {
-        const container = gameScrollRef.current;
-        setGameFollowLatest(isAtBottom(container));
-        if (isAtBottom(container)) {
-            setGameUnread(false);
-        }
-    }, []);
+    const onLogScroll = React.useCallback(
+        (source: "room" | "game") => {
+            const container = source === "room" ? roomScrollRef.current : gameScrollRef.current;
+            const setFollow = source === "room" ? setRoomFollowLatest : setGameFollowLatest;
+            const setUnread = source === "room" ? setRoomUnread : setGameUnread;
+            if (isAtBottom(container)) {
+                setFollow(true);
+                setUnread(false);
+                return;
+            }
+            const scrolledUp = !container || container.scrollTop < pinnedTopRef.current[source] - 1;
+            if (followLatestRef.current[source] && !scrolledUp) {
+                pinToLatest(container, source);
+                return;
+            }
+            setFollow(false);
+        },
+        [pinToLatest],
+    );
+    const onRoomScroll = React.useCallback(() => onLogScroll("room"), [onLogScroll]);
+    const onGameScroll = React.useCallback(() => onLogScroll("game"), [onLogScroll]);
 
     React.useLayoutEffect(() => {
         const container = roomScrollRef.current;
@@ -623,12 +644,8 @@ export function KibitzChatPanel({
             return;
         }
 
-        container.scrollTop = container.scrollHeight;
-        requestAnimationFrame(() => {
-            if (roomScrollRef.current) {
-                roomScrollRef.current.scrollTop = roomScrollRef.current.scrollHeight;
-            }
-        });
+        pinToLatest(container, "room");
+        requestAnimationFrame(() => pinToLatest(roomScrollRef.current, "room"));
     }, [
         getHistoryGame,
         hideRanks,
@@ -645,12 +662,8 @@ export function KibitzChatPanel({
             return;
         }
 
-        container.scrollTop = container.scrollHeight;
-        requestAnimationFrame(() => {
-            if (gameScrollRef.current) {
-                gameScrollRef.current.scrollTop = gameScrollRef.current.scrollHeight;
-            }
-        });
+        pinToLatest(container, "game");
+        requestAnimationFrame(() => pinToLatest(gameScrollRef.current, "game"));
     }, [roomChannel, gameEntries.length, gameFollowLatest, gameVisible]);
 
     const onRoomKeyPress = React.useCallback(
