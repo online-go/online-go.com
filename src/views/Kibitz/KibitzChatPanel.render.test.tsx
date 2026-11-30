@@ -1219,6 +1219,20 @@ describe.each(["room", "game"] as const)("%s chat scrolling", (mode) => {
         expect(container.querySelector(".chat-lines")?.scrollTop).toBe(scrollHeight);
     });
 
+    test("keeps following when a late scroll event lands after more history rendered", () => {
+        const { container, rerender } = render(<KibitzChatPanel {...chatProps()} />);
+        flushFrames();
+        const log = container.querySelector<HTMLDivElement>(".chat-lines")!;
+        expect(log.scrollTop).toBe(1000);
+        scrollHeight = 1500;
+        fireEvent.scroll(log, { target: { scrollTop: 1000 } });
+        expect(log.scrollTop).toBe(1500);
+        scrollHeight = 1800;
+        rerender(<KibitzChatPanel {...chatProps("room-1", 3)} />);
+        flushFrames();
+        expect(log.scrollTop).toBe(1800);
+    });
+
     test("keeps the reading position when messages arrive in the same room", () => {
         const { container, rerender } = render(<KibitzChatPanel {...chatProps()} />);
         flushFrames();
