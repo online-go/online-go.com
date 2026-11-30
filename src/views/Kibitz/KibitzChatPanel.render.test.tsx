@@ -993,6 +993,34 @@ describe("Kibitz room chat move references", () => {
         expect(screen.getAllByText("Move 12")).toHaveLength(2);
     });
 
+    test("opens moves of an earlier game in that game", () => {
+        const props = propsWithGame();
+        const onOpenChatVariation = jest.fn();
+        render(
+            <KibitzChatPanel
+                {...props}
+                onOpenChatVariation={onOpenChatVariation}
+                items={[
+                    {
+                        ...makeChatItem("old", "room-stream", "Earlier game"),
+                        game_id: 41,
+                        move_number: 12,
+                        viewing_position: { game_id: 41, move_number: 7 },
+                    },
+                ]}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Move 12" }));
+        expect(onOpenChatVariation).toHaveBeenLastCalledWith(
+            expect.objectContaining({ game_id: 41, analysis_from: 12, analysis_moves: "" }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "(looking at move 7)" }));
+        expect(onOpenChatVariation).toHaveBeenLastCalledWith(
+            expect.objectContaining({ game_id: 41, analysis_from: 7, analysis_moves: "" }),
+        );
+        expect(props.onOpenChatMove).not.toHaveBeenCalled();
+    });
+
     test("links each historical group at its first comment", () => {
         const props = propsWithGame();
         const oldGameId = 41;

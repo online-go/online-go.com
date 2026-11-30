@@ -884,12 +884,40 @@ export function KibitzChatPanel({
                         (position.game_id !== previousPosition?.game_id ||
                             position.move_number !== previousPosition?.move_number);
                     previousPosition = position;
-                    const canOpenPosition =
+                    const creator = {
+                        id: entry.line.id,
+                        username: entry.line.username,
+                        ranking: entry.line.ranking,
+                        professional: entry.line.professional,
+                        ui_class: entry.line.ui_class,
+                    };
+                    // A move of an earlier game opens that game in the
+                    // centre at the move, as a chat variation with no moves.
+                    const isEarlierGame = (gameId: number) =>
+                        Boolean(onOpenChatVariation) &&
+                        Number.isSafeInteger(gameId) &&
+                        gameId > 0 &&
+                        gameId !== room.current_game?.game_id;
+                    const openEarlierGameMove = (gameId: number, moveNumber: number) =>
+                        onOpenChatVariation?.({
+                            id: `chat-move:${entry.key}`,
+                            room_id: room.id,
+                            game_id: gameId,
+                            creator,
+                            created_at: entry.createdAt,
+                            viewer_count: 0,
+                            current_viewers: [],
+                            analysis_from: moveNumber,
+                            analysis_moves: "",
+                        });
+                    const positionIsCurrent =
                         position &&
                         onOpenChatMove &&
                         position.game_id === room.current_game?.game_id &&
                         position.game_id === watchedController?.goban.game_id &&
                         !watchedController.destroyed;
+                    const canOpenPosition =
+                        position && (positionIsCurrent || isEarlierGame(position.game_id));
                     const viewed = entry.viewingPosition;
                     const variation = viewed?.variation;
                     const canOpenViewed =
@@ -901,7 +929,8 @@ export function KibitzChatPanel({
                               Number.isSafeInteger(variation.from) &&
                               variation.from >= 0 &&
                               typeof variation.moves === "string"
-                            : onOpenChatMove && viewed.game_id === room.current_game?.game_id);
+                            : (onOpenChatMove && viewed.game_id === room.current_game?.game_id) ||
+                              isEarlierGame(viewed.game_id));
                     const previousRoomLine = roomLastLine;
                     const previousGameLine = gameLastLine;
                     if (source === "room") {
@@ -962,10 +991,15 @@ export function KibitzChatPanel({
                                             type="button"
                                             className="chat-move-link"
                                             onClick={() =>
-                                                onOpenChatMove(
-                                                    position.game_id,
-                                                    position.move_number,
-                                                )
+                                                positionIsCurrent
+                                                    ? onOpenChatMove(
+                                                          position.game_id,
+                                                          position.move_number,
+                                                      )
+                                                    : openEarlierGameMove(
+                                                          position.game_id,
+                                                          position.move_number,
+                                                      )
                                             }
                                         >
                                             {pgettext(
@@ -1039,14 +1073,7 @@ export function KibitzChatPanel({
                                                             id: `chat-position:${entry.key}`,
                                                             room_id: room.id,
                                                             game_id: viewed.game_id,
-                                                            creator: {
-                                                                id: entry.line.id,
-                                                                username: entry.line.username,
-                                                                ranking: entry.line.ranking,
-                                                                professional:
-                                                                    entry.line.professional,
-                                                                ui_class: entry.line.ui_class,
-                                                            },
+                                                            creator,
                                                             created_at: entry.createdAt,
                                                             viewer_count: 0,
                                                             current_viewers: [],
@@ -1054,6 +1081,11 @@ export function KibitzChatPanel({
                                                             analysis_from: variation.from,
                                                             analysis_moves: variation.moves,
                                                         });
+                                                    } else if (isEarlierGame(viewed.game_id)) {
+                                                        openEarlierGameMove(
+                                                            viewed.game_id,
+                                                            viewed.move_number,
+                                                        );
                                                     } else {
                                                         onOpenChatMove?.(
                                                             viewed.game_id,
