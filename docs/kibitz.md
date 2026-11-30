@@ -99,14 +99,15 @@ notices, including the Hide ranks preference. The link shows the title alone
 if the player names are missing, or the game number if no title is available.
 
 The left aside has two collapsible sections, Rooms and Variations, laid out
-like the chat page's channel list, each with a quiet "+ Room" / "+ Variation"
-row at the bottom (Variations also has "Clear all"). The room list shows
-preset rooms first, in the order they are defined (`high-ranked-live`,
+like the chat page's channel list. The room list starts with one row: the line
+"Choose a room to enter or start your own." and a blue "Create a room" button
+("Sign in to create a room" when signed out). Below it come the rooms people
+started, under "Rooms", by viewer count, then the preset rooms under
+"Automatic rooms", in the order they are defined (`high-ranked-live`,
 `mid-ranked-live`, `english-chat-live`), followed by additional presets by
-id, then every other room by viewer count. The desktop and portrait lists
-label the groups "Preset rooms" and "User rooms", with a thin grey divider
-between them. Empty groups and their divider are hidden. When the non-preset
-group includes broadcasts, its label is "Other rooms". These are kept per
+id. Broadcasts are listed with the rooms people started. A thin grey divider
+separates the groups. Empty groups and their divider are hidden. Variations
+has a quiet "+ Variation" row and "Clear all" at the bottom. These are kept per
 browser through `data.ts`: the collapsed sections
 (`kibitz.left_aside.collapsed`), the landscape chat tab (`kibitz.chat_tab`),
 the portrait pane (`kibitz.portrait_pane`, seeded once from the chat tab)
@@ -122,6 +123,11 @@ on screen puts back whatever the reader was on before it, the way pressing
 the analysis action again leaves the draft it opened. A list will not close
 back to an analysis pane the centre has left nothing in; it falls back to the
 Kibitz chat.
+
+In portrait, a reader who opens Kibitz without naming a room (for example
+from Watch > Kibitz) sees the room list first. Once they pick a room, the
+pane goes back to the one stored in `kibitz.portrait_pane`. This entry does
+not change the stored pane. A link to a room opens that room as before.
 
 Action bar: in portrait the room list and the variation list (left), then
 the two chats, the people list and Analysis (center); in landscape only

@@ -16,7 +16,7 @@
  */
 
 import { act, renderHook } from "@testing-library/react";
-import { useKibitzRoomNavigation } from "./useKibitzRoomNavigation";
+import { isKibitzEntryState, useKibitzRoomNavigation } from "./useKibitzRoomNavigation";
 
 const mockNavigate = jest.fn();
 let mockLocationKey = "initial";
@@ -43,7 +43,10 @@ test("selects the default room once the directory loads", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
 
     rerender({ defaultRoomId: "default-room" });
-    expect(mockNavigate).toHaveBeenCalledWith("/kibitz/default-room", { replace: true });
+    expect(mockNavigate).toHaveBeenCalledWith("/kibitz/default-room", {
+        replace: true,
+        state: { kibitzEntry: true },
+    });
 });
 
 test("leaves the create-room picker open until it is closed", () => {
@@ -54,7 +57,10 @@ test("leaves the create-room picker open until it is closed", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
 
     rerender({ creatingRoom: false });
-    expect(mockNavigate).toHaveBeenCalledWith("/kibitz/default-room", { replace: true });
+    expect(mockNavigate).toHaveBeenCalledWith("/kibitz/default-room", {
+        replace: true,
+        state: { kibitzEntry: true },
+    });
 });
 
 test("preserves explicit navigation while the picker closes and directory updates", () => {
@@ -81,7 +87,7 @@ test("recovers when a competing navigation commits the same directory URL", () =
 
     expect(mockNavigate.mock.calls).toEqual([
         ["/kibitz/created-room"],
-        ["/kibitz/default-room", { replace: true }],
+        ["/kibitz/default-room", { replace: true, state: { kibitzEntry: true } }],
     ]);
 });
 
@@ -107,7 +113,7 @@ test.each([undefined, "another-room", "requested-room"])(
 
         expect(mockNavigate.mock.calls).toEqual([
             ["/kibitz/requested-room"],
-            ["/kibitz/default-room", { replace: true }],
+            ["/kibitz/default-room", { replace: true, state: { kibitzEntry: true } }],
         ]);
     },
 );
@@ -121,5 +127,18 @@ test("returns to the default room after deleting the selected room", () => {
     mockLocationKey = "after-delete";
     mockRoomId = undefined;
     rerender();
-    expect(mockNavigate).toHaveBeenLastCalledWith("/kibitz/default-room", { replace: true });
+    expect(mockNavigate).toHaveBeenLastCalledWith("/kibitz/default-room", {
+        replace: true,
+        state: { kibitzEntry: true },
+    });
+});
+
+test("marks only the default-room redirect as an entry without a room", () => {
+    const { result } = renderHook(() => useKibitzRoomNavigation("default-room", false));
+    expect(isKibitzEntryState(mockNavigate.mock.calls[0][1].state)).toBe(true);
+
+    act(() => result.current("other-room"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("/kibitz/other-room");
+    expect(isKibitzEntryState(null)).toBe(false);
+    expect(isKibitzEntryState({ kibitzEntry: "yes" })).toBe(false);
 });

@@ -199,7 +199,7 @@ export async function createKibitzRoomForLiveGame(
     await load(watcherPage, "/kibitz");
     // /kibitz redirects to the first room in the directory; the room list is
     // rendered either in the left aside of the room view or on the empty
-    // state, and both carry the "+ Room" row.
+    // state, and both carry the "Create a room" button.
     const createRoomButton = watcherPage.locator(".KibitzRoomList-createButton");
     await expect(createRoomButton).toBeVisible({ timeout: 15000 });
     await createRoomButton.click();

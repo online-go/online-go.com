@@ -81,7 +81,7 @@ test("the directory without a selected room does not show a player block", () =>
     expect(
         screen.getByText("Create a Kibitz room to start watching a game with friends."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Room" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Create a room" })).toBeEnabled();
 });
 
 function makeAccessRooms(): KibitzRoomSummary[] {
@@ -149,7 +149,7 @@ test("opening Kibitz with only blocked rooms shows the directory without joining
     renderPage(controller);
     expect(screen.getByText("No rooms are available to join right now.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Own game, 1 spectator" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Room" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Create a room" })).toBeEnabled();
     expect(controller.selectRoom).not.toHaveBeenCalled();
     expect(controller.setAccessBlocked).not.toHaveBeenCalled();
     expect(screen.queryByText(/You can't stay in/)).toBeNull();

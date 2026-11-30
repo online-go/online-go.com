@@ -709,6 +709,29 @@ describe("KibitzView", () => {
             expect(data.get("kibitz.portrait_pane")).toBe("variations");
         });
 
+        test("an entry without a room shows the Rooms pane, then the room chat once a room is picked", () => {
+            data.set("kibitz.portrait_pane", "people");
+            const props = baseProps({ isPortrait: true, roomsOnEntry: "entry-key" });
+            const { rerender } = render(<KibitzView {...props} />);
+            const panes = screen.getByTestId("portrait-panes");
+            expect(panes).toHaveAttribute("data-active", "rooms");
+            expect(data.get("kibitz.portrait_pane")).toBe("people");
+
+            rerender(
+                <KibitzView
+                    {...props}
+                    roomsOnEntry={null}
+                    leftAside={{ ...props.leftAside, activeRoomId: "another-room" }}
+                />,
+            );
+            expect(panes).toHaveAttribute("data-active", "people");
+        });
+
+        test("an entry without a room leaves landscape alone", () => {
+            render(<KibitzView {...baseProps({ isPortrait: false, roomsOnEntry: "entry-key" })} />);
+            expect(data.get("kibitz.portrait_pane")).toBeUndefined();
+        });
+
         test("a stored Rooms pane refreshes the room directory on the first render", () => {
             data.set("kibitz.portrait_pane", "rooms");
             const onRoomsOpened = jest.fn();
