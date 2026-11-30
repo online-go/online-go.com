@@ -361,6 +361,7 @@ describe("KibitzChatPanel watched games", () => {
         render(
             <KibitzChatPanel
                 {...baseProps()}
+                room={{ ...makeRoom(), current_game: { game_id: 42 } } as KibitzRoomSummary}
                 items={[completed]}
                 mode="room"
                 getHistoryGame={() => game}
@@ -511,6 +512,7 @@ describe("KibitzChatPanel variation posts", () => {
                 {...props}
                 room={{
                     ...pendingRoom,
+                    current_game: { game_id: 42 } as KibitzRoomSummary["current_game"],
                     preset: {
                         ...pendingRoom.preset!,
                         selection_status: "watching",
@@ -1062,6 +1064,7 @@ describe("Kibitz room chat move references", () => {
         const { container } = render(
             <KibitzChatPanel
                 {...props}
+                room={{ ...props.room, kind: "user" }}
                 getHistoryGame={(id) => (id === oldGameId ? oldGame : undefined)}
                 items={items}
                 variations={[makeVariation()]}

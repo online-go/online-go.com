@@ -80,3 +80,55 @@ test("preserves completed notices, ordinary chat, other system messages and game
     ];
     expect(getVisibleKibitzStreamItems({ ...room, preset: undefined }, items)).toEqual(items);
 });
+
+describe("game lines of games nobody commented on", () => {
+    const watching: KibitzRoomSummary = {
+        ...room,
+        current_game: { game_id: 50 } as KibitzRoomSummary["current_game"],
+        preset: { ...room.preset!, selection_status: "watching", pending_game_id: null },
+    };
+
+    function line(
+        id: string,
+        gameId: number | undefined,
+        type: KibitzStreamItem["type"] = "system",
+    ) {
+        return {
+            id,
+            room_id: room.id,
+            type,
+            created_at: 100,
+            game_id: gameId,
+            text: id,
+        } as KibitzStreamItem;
+    }
+
+    test("hides them in preset rooms, and keeps commented, current and unknown games", () => {
+        const items = [
+            line("changed-to-41", 41),
+            line("result-41", 41),
+            line("changed-to-42", 42),
+            line("comment-42", 42, "chat"),
+            line("changed-to-43", 43),
+            line("variation-43", 43, "variation_posted"),
+            line("changed-to-50", 50),
+            line("no-game", undefined),
+            { ...line("game-chat-41", 41), source: "game-chat" as const },
+        ];
+        expect(getVisibleKibitzStreamItems(watching, items).map(({ id }) => id)).toEqual([
+            "changed-to-42",
+            "comment-42",
+            "changed-to-43",
+            "variation-43",
+            "changed-to-50",
+            "no-game",
+            "game-chat-41",
+        ]);
+    });
+
+    test("keeps them in rooms people started", () => {
+        const userRoom: KibitzRoomSummary = { ...watching, kind: "user", preset: undefined };
+        const items = [line("changed-to-41", 41), line("result-41", 41)];
+        expect(getVisibleKibitzStreamItems(userRoom, items)).toEqual(items);
+    });
+});
