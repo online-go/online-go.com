@@ -115,6 +115,9 @@ export interface KibitzChatPanelProps {
     /** Reports the unread state of both chats so the tab bar can show a dot
      *  on the chat that is not on screen. */
     onUnreadChange?: (unread: { room: boolean; game: boolean }) => void;
+    /** Opens the create-room flow. Shown with the invitation in an empty
+     *  preset room; left out for readers who cannot create a room. */
+    onCreateRoom?: () => void;
 }
 
 /** Below this the log has no room to share, so the people list is not shown
@@ -297,6 +300,11 @@ function isAtBottom(container: HTMLDivElement | null): boolean {
     return container.scrollHeight - container.scrollTop - 10 < container.clientHeight;
 }
 
+/** A preset room that nobody but the reader is watching. */
+export function isEmptyPresetRoom(room: KibitzRoomSummary): boolean {
+    return room.kind === "preset" && room.viewer_count <= 1;
+}
+
 export function KibitzChatPanel({
     room,
     items,
@@ -313,6 +321,7 @@ export function KibitzChatPanel({
     mode,
     visible,
     onUnreadChange,
+    onCreateRoom,
 }: KibitzChatPanelProps): React.ReactElement {
     const user = useUser();
     const [hideRanks] = usePreference("hide-ranks");
@@ -1134,6 +1143,24 @@ export function KibitzChatPanel({
                 </div>
                 {showPeople && hasRoomForPeople ? <ChatUserList channel={room.channel} /> : null}
             </div>
+            {mode !== "game" && tab === "room" && isEmptyPresetRoom(room) ? (
+                <div className="KibitzChatPanel-emptyRoom">
+                    <span>
+                        {pgettext(
+                            "Shown in the chat of a preset Kibitz room that nobody else is watching",
+                            "Tip: you can start your own room for any game and invite others.",
+                        )}
+                    </span>
+                    {onCreateRoom ? (
+                        <button type="button" className="primary sm" onClick={onCreateRoom}>
+                            {pgettext(
+                                "Button in an empty preset Kibitz room that creates a room",
+                                "Create a room",
+                            )}
+                        </button>
+                    ) : null}
+                </div>
+            ) : null}
             {mode !== "game" && (
                 <div
                     className="KibitzChatPanel-composer chat-input-container input-group"

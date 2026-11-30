@@ -1510,6 +1510,7 @@ export function KibitzInner({ controller }: KibitzInnerProps): React.ReactElemen
                 }}
                 chat={{
                     room: resolvedRoom,
+                    onCreateRoom: canOpenCreateRoomFlow ? onOpenCreateRoom : undefined,
                     items: stream,
                     getHistoryGame,
                     variations: displayedVariations,
