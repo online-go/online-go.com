@@ -16,7 +16,8 @@
  */
 
 import * as React from "react";
-import { _ } from "@/lib/translate";
+import { _, interpolate } from "@/lib/translate";
+import * as data from "@/lib/data";
 
 import { errorAlerter } from "@/lib/misc";
 
@@ -27,6 +28,8 @@ export function BlockedPlayerPreferences(): React.ReactElement {
         Array<any> | null,
         (x: Array<any> | null) => void,
     ] = React.useState<Array<any> | null>(null);
+    const auto_block_new_accounts = data.get("user")?.auto_block_new_accounts;
+    const new_account_age_days = data.get("config.new_account_age_days");
 
     React.useEffect(() => {
         getAllBlocksWithUsernames()
@@ -41,6 +44,16 @@ export function BlockedPlayerPreferences(): React.ReactElement {
     return (
         <div id="BlockedPlayers">
             <h2>{_("Blocked players")}</h2>
+            {auto_block_new_accounts && (
+                <div className="auto-block-notice">
+                    {interpolate(
+                        _(
+                            "A moderator has set your account to block every account registered in the last {{days}} days: no chat or private messages, no games, no announcements. To unblock one of them, open their player card.",
+                        ),
+                        { days: new_account_age_days ?? "30" },
+                    )}
+                </div>
+            )}
             <div>
                 {blocked_players.map((block_state) => {
                     const user_id = block_state.blocked;

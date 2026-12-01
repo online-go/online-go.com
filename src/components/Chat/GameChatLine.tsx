@@ -18,6 +18,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { Player } from "@/components/Player";
+import { chatUserClassName } from "@/components/BlockPlayer";
 import { useGobanControllerOrNull } from "@/components/GobanView";
 import * as preferences from "@/lib/preferences";
 import { current_language, pgettext, interpolate, _ } from "@/lib/translate";
@@ -98,7 +99,7 @@ export function GameChatLine(props: GameChatLineProps): React.ReactElement {
                     </>
                 )}
                 <div
-                    className={`chat-line ${line.channel} ${isMe ? "third-person" : ""} chat-user-${line.player_id}`}
+                    className={`chat-line ${line.channel} ${isMe ? "third-person" : ""} ${chatUserClassName(line.player_id)}`}
                 >
                     {ts && (
                         <span className="timestamp">

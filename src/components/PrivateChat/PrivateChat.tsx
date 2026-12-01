@@ -23,7 +23,7 @@ import * as data from "@/lib/data";
 import ITC from "@/lib/ITC";
 import { splitOnBytes, unicodeFilter, sanitizeMessage } from "@/lib/misc";
 import { profanity_filter } from "@/lib/profanity_filter";
-import { player_is_ignored } from "@/components/BlockPlayer";
+import { chatUserClassName, player_is_ignored } from "@/components/BlockPlayer";
 import { emitNotification } from "@/components/Notifications/NotificationManager";
 import { PlayerCacheEntry } from "@/lib/player_cache";
 import * as player_cache from "@/lib/player_cache";
@@ -589,7 +589,7 @@ class PrivateChat {
 
         const line = document.createElement("div");
         line.classList.add("chat-line");
-        line.classList.add("chat-user-" + user_id);
+        line.classList.add(chatUserClassName(user_id));
 
         if (ts.toLocaleDateString(undefined, date_format) !== this.last_date) {
             this.last_date = ts.toLocaleDateString(undefined, date_format);

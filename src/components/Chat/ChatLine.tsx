@@ -18,6 +18,7 @@
 import { interpolate, pgettext } from "@/lib/translate";
 import * as React from "react";
 import * as data from "@/lib/data";
+import { chatUserClassName } from "@/components/BlockPlayer";
 import { Player } from "@/components/Player";
 import { chat_markup } from "./chat_markup";
 import { system_line_markup } from "./system_line_markup";
@@ -126,7 +127,9 @@ export function ChatLine(props: ChatLineInterface): React.ReactElement {
         <div
             className={
                 (third_person ? "chat-line third-person" : "chat-line") +
-                (user.id === data.get("config.user").id ? " self" : ` chat-user-${user.id}`) +
+                (user.id === data.get("config.user").id
+                    ? " self"
+                    : " " + chatUserClassName(user.id)) +
                 (mentions ? " mentions" : "")
             }
             data-chat-id={message.i}

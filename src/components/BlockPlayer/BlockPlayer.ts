@@ -29,14 +29,72 @@ export class BlockState {
     block_chat = false;
     block_games = false;
     block_announcements = false;
+    /**
+     * Not a block the player set: the auto-block rule for new accounts, which a
+     * moderator turned on for their account. Writing any block for this player
+     * replaces it with an explicit one.
+     */
+    automatic = false;
 
     constructor(blocked: number) {
         this.blocked = blocked;
     }
 }
 
+type BlockFlags = Pick<BlockState, "block_chat" | "block_games" | "block_announcements">;
+
 const ignores: { [player_id: number | string]: boolean } = {};
+// Players the auto-block rule hides from chat, registered as chat first shows each of them
+const auto_ignores: { [player_id: number | string]: boolean } = {};
 let block_states: { [player_id: number | string]: BlockState } = {};
+
+/**
+ * Whether the auto-block rule covers a player: the signed-in user's account
+ * auto-blocks new accounts, and the player's id is at or above the floor the
+ * server publishes for accounts newer than the site's threshold.
+ */
+function autoBlockApplies(player_id: number): boolean {
+    const user = data.get("user");
+    if (!user?.auto_block_new_accounts || user.id === player_id) {
+        return false;
+    }
+    const floor = data.get("config.new_account_id_floor");
+    return typeof floor === "number" && player_id >= floor;
+}
+
+function automaticBlock(player_id: number): BlockState {
+    const state = new BlockState(player_id);
+    state.block_chat = true;
+    state.block_games = true;
+    state.block_announcements = true;
+    state.automatic = true;
+    return state;
+}
+
+/**
+ * Record one block change locally and send it to the server. An automatic
+ * block is sent whole with the change applied, so it becomes an explicit block
+ * that still carries the two options the player did not touch.
+ */
+function writeBlock(player_id: number, change: Partial<BlockFlags>) {
+    const current = getBlocks(player_id);
+    const next = Object.assign(new BlockState(player_id), current, change, { automatic: false });
+    block_states[player_id] = next;
+
+    const flags: Array<keyof BlockFlags> = current.automatic
+        ? ["block_chat", "block_games", "block_announcements"]
+        : (Object.keys(change) as Array<keyof BlockFlags>);
+    const payload: { [flag: string]: 0 | 1 } = {};
+    for (const flag of flags) {
+        payload[flag] = next[flag] ? 1 : 0;
+    }
+
+    put(`players/${player_id}/block`, payload)
+        .then(() => {
+            ITC.send("update-blocks", true);
+        })
+        .catch(errorAlerter);
+}
 
 export function setIgnore(player_id: number, tf: boolean) {
     if (tf) {
@@ -46,51 +104,34 @@ export function setIgnore(player_id: number, tf: boolean) {
     }
 
     if (player_id > 0) {
-        if (!(player_id in block_states)) {
-            block_states[player_id] = new BlockState(player_id);
-        }
-        block_states[player_id].block_chat = tf;
-        put(`players/${player_id}/block`, { block_chat: tf ? 1 : 0 })
-            .then(() => {
-                ITC.send("update-blocks", true);
-            })
-            .catch(errorAlerter);
+        writeBlock(player_id, { block_chat: tf });
     }
 }
 
 export function setGameBlock(player_id: number, tf: boolean) {
     if (player_id > 0) {
-        if (!(player_id in block_states)) {
-            block_states[player_id] = new BlockState(player_id);
-        }
-        block_states[player_id].block_games = tf;
-        put(`players/${player_id}/block`, { block_games: tf ? 1 : 0 })
-            .then(() => {
-                ITC.send("update-blocks", true);
-            })
-            .catch(errorAlerter);
+        writeBlock(player_id, { block_games: tf });
     }
 }
 
 export function setAnnouncementBlock(player_id: number, tf: boolean) {
     if (player_id > 0) {
-        if (!(player_id in block_states)) {
-            block_states[player_id] = new BlockState(player_id);
-        }
-        block_states[player_id].block_announcements = tf;
-        put(`players/${player_id}/block`, { block_announcements: tf ? 1 : 0 })
-            .then(() => {
-                ITC.send("update-blocks", true);
-            })
-            .catch(errorAlerter);
+        writeBlock(player_id, { block_announcements: tf });
     }
 }
 
 /**
- * Get blocks statuses for a given user
+ * Get blocks statuses for a given user: their explicit block state if they
+ * have one, otherwise an automatic block when the auto-block rule covers them.
  */
 export function getBlocks(user_id: number): BlockState {
-    return block_states[user_id] || new BlockState(user_id);
+    if (user_id in block_states) {
+        return block_states[user_id];
+    }
+    if (autoBlockApplies(user_id)) {
+        return automaticBlock(user_id);
+    }
+    return new BlockState(user_id);
 }
 
 export function getAllBlocks(): BlockState[] {
@@ -115,7 +156,20 @@ export function getAllBlocksWithUsernames(): Promise<BlockState[]> {
 }
 
 export function player_is_ignored(user_id: number) {
-    return user_id in ignores;
+    return user_id in ignores || (!(user_id in block_states) && autoBlockApplies(user_id));
+}
+
+/**
+ * The class a chat line carries so the per-player hide style can find it. The
+ * auto-block rule names no player until chat shows one, so a line from a
+ * player it covers also registers that style.
+ */
+export function chatUserClassName(user_id: number): string {
+    if (!(user_id in auto_ignores) && !(user_id in ignores) && player_is_ignored(user_id)) {
+        auto_ignores[user_id] = true;
+        createOrUpdateStyle(user_id, "none");
+    }
+    return `chat-user-${user_id}`;
 }
 
 function createOrUpdateStyle(uid: number, display: string) {
@@ -153,6 +207,7 @@ function ignoreUser(uid: number, dont_fetch = false) {
 
 function unIgnoreUser(uid: number) {
     delete ignores[uid];
+    delete auto_ignores[uid];
     createOrUpdateStyle(uid, "block");
 }
 
@@ -181,9 +236,29 @@ data.watch(cached.blocks, (blocks: BlockState[]) => {
                 unIgnoreUser(Number(uid));
             }
         }
+        // An explicit block now speaks for a player the auto-block rule was hiding
+        for (const uid in auto_ignores) {
+            if (uid in block_states) {
+                delete auto_ignores[uid];
+                if (!(uid in new_ignores)) {
+                    createOrUpdateStyle(Number(uid), "block");
+                }
+            }
+        }
     } catch (e) {
         console.error("Failed to set blocks. Blocks was ", blocks);
         console.error(e);
         data.remove(cached.blocks);
+    }
+});
+
+data.watch("user", (user) => {
+    if (user?.auto_block_new_accounts) {
+        return;
+    }
+    // The rule no longer applies to this user: the players it hid, and only those, come back
+    for (const uid in auto_ignores) {
+        delete auto_ignores[uid];
+        createOrUpdateStyle(Number(uid), "block");
     }
 });
