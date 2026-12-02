@@ -94,6 +94,7 @@ export function Settings(): React.ReactElement {
                         notifications_enabled: settings.notifications_enabled,
                         vacation_left: durationString(settings.profile.vacation_left),
                         hide_ui_class: settings.site_preferences.hide_ui_class,
+                        auto_block_new_accounts: settings.site_preferences.auto_block_new_accounts,
                         self_reported_account_linkages: settings.self_reported_account_linkages,
                     });
                     set_loaded(1);

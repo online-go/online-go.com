@@ -39,6 +39,7 @@ export interface SettingsState {
     notifications_enabled?: { email: boolean; mobile: boolean; desktop: boolean };
     vacation_left?: string;
     hide_ui_class?: boolean;
+    auto_block_new_accounts?: boolean;
     self_reported_account_linkages?: any;
 }
 

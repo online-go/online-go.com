@@ -16,10 +16,11 @@
  */
 
 /*
- * A moderator ticks "Auto-block new accounts" on a player's account. A freshly
+ * A player turns on "Block new accounts" in their settings. A freshly
  * registered account then cannot challenge that player: the server refuses the
- * challenge and the challenger is told so. Once the moderator unticks the flag
- * the same challenge goes through. See docs/auto-block-new-accounts.md in ogs.
+ * challenge and the challenger is told so. A moderator sees the flag ticked on
+ * the player's account, and once the moderator unticks it the same challenge
+ * goes through. See docs/auto-block-new-accounts.md in ogs.
  *
  * Uses E2E_MODERATOR from init_e2e for the flag; requires E2E_MODERATOR_PASSWORD.
  */
@@ -42,8 +43,23 @@ import {
 
 const MODERATION_NOTE = "auto-block new accounts e2e";
 
-/** Open the ModerateUser modal from the player's profile and save the flag at `on`. */
-async function setAutoBlockNewAccounts(modPage: Page, username: string, on: boolean) {
+/** Turn on "Block new accounts" on the signed-in player's blocked players settings page. */
+async function blockNewAccountsInSettings(page: Page) {
+    await page.goto("/settings/blocked_players");
+    const toggle = page.locator('.PreferenceLine:has-text("Block new accounts") .Toggle');
+    await expect(toggle).toHaveClass(/off/);
+    await actAndWaitForResponse(page, { method: "PUT", path: /^\/api\/v1\/me\/settings$/ }, () =>
+        toggle.click(),
+    );
+    await expect(toggle).toHaveClass(/on/);
+    log("Block new accounts turned on in settings ✓");
+}
+
+/**
+ * Open the ModerateUser modal from the player's profile, check the flag shows `was`, and save
+ * it at `on`.
+ */
+async function setAutoBlockNewAccounts(modPage: Page, username: string, was: boolean, on: boolean) {
     await goToUsersProfile(modPage, username);
     const controls = await expectOGSClickableByName(modPage, /Moderator Controls/);
     await controls.click();
@@ -52,6 +68,7 @@ async function setAutoBlockNewAccounts(modPage: Page, username: string, on: bool
     const modal = modPage.locator(".Modal.ModerateUser");
     await expect(modal.locator(".body")).toBeVisible();
     const checkbox = modal.locator("#auto-block-new-accounts");
+    await expect(checkbox).toBeChecked({ checked: was });
     await checkbox.setChecked(on);
     await expect(checkbox).toBeChecked({ checked: on });
 
@@ -101,14 +118,12 @@ export const autoBlockNewAccountsTest = async ({
     const newcomerName = newTestUsername("ABNNewAcct");
 
     const { userPage: targetPage } = await prepareNewUser(createContext, targetName, "test");
-    await targetPage.close();
     const { userPage: newcomerPage } = await prepareNewUser(createContext, newcomerName, "test");
     log(`Target ${targetName} and newcomer ${newcomerName} registered ✓`);
 
-    const { seededModeratorPage: modPage } = await setupSeededModerator(createContext);
-
-    // 1. With the flag on, the newcomer's challenge is refused and they are told
-    await setAutoBlockNewAccounts(modPage, targetName, true);
+    // 1. Once the player turns the setting on, the newcomer's challenge is refused and they are told
+    await blockNewAccountsInSettings(targetPage);
+    await targetPage.close();
 
     const refused = await sendDirectChallenge(newcomerPage, targetName);
     expect(refused.status(), "the server refuses a new account's challenge").toBe(403);
@@ -117,8 +132,9 @@ export const autoBlockNewAccountsTest = async ({
     await ok.click();
     log("Newcomer's challenge refused ✓");
 
-    // 2. With the flag off, the same challenge is accepted by the server
-    await setAutoBlockNewAccounts(modPage, targetName, false);
+    // 2. A moderator sees the flag on, and with it off the same challenge is accepted by the server
+    const { seededModeratorPage: modPage } = await setupSeededModerator(createContext);
+    await setAutoBlockNewAccounts(modPage, targetName, true, false);
 
     const sent = await sendDirectChallenge(newcomerPage, targetName);
     expect(sent.status(), "the challenge goes through once the flag is off").toBe(200);

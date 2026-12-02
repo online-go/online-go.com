@@ -16,13 +16,16 @@
  */
 
 import * as React from "react";
-import { _ } from "@/lib/translate";
+import { _, pgettext } from "@/lib/translate";
+import { put } from "@/lib/requests";
 
 import { errorAlerter } from "@/lib/misc";
 
 import { BlockPlayerModal, getAllBlocksWithUsernames } from "@/components/BlockPlayer";
+import { Toggle } from "@/components/Toggle";
+import { PreferenceLine, SettingGroupPageProps } from "@/lib/SettingsCommon";
 
-export function BlockedPlayerPreferences(): React.ReactElement {
+export function BlockedPlayerPreferences(props: SettingGroupPageProps): React.ReactElement {
     const [blocked_players, setBlockedPlayers]: [
         Array<any> | null,
         (x: Array<any> | null) => void,
@@ -41,6 +44,24 @@ export function BlockedPlayerPreferences(): React.ReactElement {
     return (
         <div id="BlockedPlayers">
             <h2>{_("Blocked players")}</h2>
+            <PreferenceLine
+                title={pgettext("Blocked players setting", "Block new accounts")}
+                description={pgettext(
+                    "Blocked players setting",
+                    "Accounts less than 30 days old cannot challenge you, send you private messages or send you friend requests.",
+                )}
+            >
+                <Toggle
+                    checked={!!props.state.auto_block_new_accounts}
+                    onChange={(checked) => {
+                        put("me/settings", {
+                            site_preferences: { auto_block_new_accounts: checked },
+                        })
+                            .then(() => props.refresh())
+                            .catch(errorAlerter);
+                    }}
+                />
+            </PreferenceLine>
             <div>
                 {blocked_players.map((block_state) => {
                     const user_id = block_state.blocked;
