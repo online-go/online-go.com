@@ -373,11 +373,6 @@
         }
     }
 
-    #BlockedPlayers .auto-block-notice {
-        max-width: 40rem;
-        margin-bottom: 1rem;
-    }
-
     #BlockedPlayers,
     #AnnouncementPreferences {
         .blocked-player-row {

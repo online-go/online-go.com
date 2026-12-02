@@ -39,10 +39,7 @@ jest.mock("@/lib/preferences", () => ({ get: jest.fn() }));
 jest.mock("@/lib/player_cache", () => ({ update: jest.fn() }));
 jest.mock("@/lib/requests", () => ({ get: jest.fn() }));
 jest.mock("@/components/Notifications", () => ({ emitNotification: jest.fn() }));
-jest.mock("@/components/BlockPlayer", () => ({
-    getBlocks: () => ({ block_chat: false }),
-    chatUserClassName: (id: number) => `chat-user-${id}`,
-}));
+jest.mock("@/components/BlockPlayer", () => ({ getBlocks: () => ({ block_chat: false }) }));
 jest.mock("@/components/ErrcodeModal", () => ({}));
 jest.mock("@/lib/ogsHistory", () => ({}));
 jest.mock("@/lib/swal_config", () => ({}));

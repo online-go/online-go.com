@@ -79,10 +79,6 @@ export interface ConfigSchema {
     last_game?: Record<string, unknown>;
     whats_new?: WhatsNewConfig;
     peer_review?: PeerReviewConfig;
-    /** The auto-block rule for new accounts: accounts registered within this many days are new, and
-     * the lowest player id that is, so the client can apply the rule to the ids it sees */
-    new_account_age_days?: number;
-    new_account_id_floor?: number;
 }
 
 export interface WhatsNewConfig {

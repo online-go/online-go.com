@@ -16,7 +16,6 @@
  */
 
 import * as data from "@/lib/data";
-import { chatUserClassName } from "@/components/BlockPlayer";
 import * as preferences from "@/lib/preferences";
 import * as React from "react";
 import { LineText } from "@/components/misc-ui";
@@ -591,7 +590,7 @@ export function GameChatLine(props: GameChatLineProperties): React.ReactElement 
             {move_number}
             {show_date}
             <div
-                className={`chat-line ${line.channel} ${third_person} ${chatUserClassName(line.player_id)}`}
+                className={`chat-line ${line.channel} ${third_person} chat-user-${line.player_id}`}
             >
                 {ts && (
                     <span className="timestamp">

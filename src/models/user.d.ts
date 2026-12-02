@@ -75,8 +75,6 @@ declare namespace rest_api {
         email: string;
         email_validated: boolean | string; // VerifyEmail sets this to a Date string
         is_announcer: boolean;
-        /** A moderator set this account to block every account newer than the site's threshold */
-        auto_block_new_accounts?: boolean;
         has_active_warning_flag?: boolean;
         has_pending_warnings_system_message?: boolean;
         reports_handled_today?: number;
@@ -184,7 +182,6 @@ declare namespace rest_api {
         block: {
             block_chat: boolean;
             block_games: boolean;
-            block_announcements: boolean;
         };
         achievements: any[];
         ip?: string;

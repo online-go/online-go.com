@@ -46,20 +46,19 @@ export class BlockPlayerModal extends React.PureComponent<BlockPlayerModalProper
         }
     }
 
-    // Changing any option makes the block the player's own, so the automatic note goes
     toggleChatBlock = () => {
         setIgnore(this.props.playerId, !this.state.block_chat);
-        this.setState({ block_chat: !this.state.block_chat, automatic: false });
+        this.setState({ block_chat: !this.state.block_chat });
     };
 
     toggleGameBlock = () => {
         setGameBlock(this.props.playerId, !this.state.block_games);
-        this.setState({ block_games: !this.state.block_games, automatic: false });
+        this.setState({ block_games: !this.state.block_games });
     };
 
     toggleAnnouncementBlock = () => {
         setAnnouncementBlock(this.props.playerId, !this.state.block_announcements);
-        this.setState({ block_announcements: !this.state.block_announcements, automatic: false });
+        this.setState({ block_announcements: !this.state.block_announcements });
     };
 
     render() {
@@ -107,11 +106,6 @@ export class BlockPlayerModal extends React.PureComponent<BlockPlayerModalProper
                             <label htmlFor={"block-announcements-" + this.props.playerId}>
                                 {_("Block announcements from this person")}
                             </label>
-                        </div>
-                    )}
-                    {this.state.automatic && (
-                        <div className="automatic-block">
-                            {_("Blocked automatically because this account is new")}
                         </div>
                     )}
                 </div>
