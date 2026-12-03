@@ -19,10 +19,12 @@ import * as React from "react";
 import { useEffect, useState } from "react";
 import {
     Goban,
+    JGOFClock,
     JGOFClockWithTransmitting,
     JGOFPauseState,
     JGOFPlayerClock,
     JGOFTimeControl,
+    ThreeClockText,
 } from "goban";
 import { _, pgettext, interpolate, ngettext } from "@/lib/translate";
 import { TurnClock } from "@/components/TurnClock";
@@ -296,6 +298,40 @@ export function pauseText(pause_state: JGOFPauseState, player_id: number): strin
     }
 
     return pause_text;
+}
+
+/**
+ * One player's text for the 3D board's room clock, read like the site's clock: the time running
+ * down on top, and below it the byo-yomi periods or the Canadian block that comes after.
+ */
+export function threeClockText(
+    clock: JGOFClock,
+    color: "black" | "white",
+    time_control?: JGOFTimeControl,
+): ThreeClockText {
+    if (clock.start_mode && clock.current_player === color) {
+        return { main: prettyTime(clock.start_time_left || 0) };
+    }
+    const player = color === "black" ? clock.black_clock : clock.white_clock;
+    const system = time_control?.system;
+    const periods = player.periods_left || 0;
+    if (system === "byoyomi" && periods >= 1) {
+        const label =
+            periods === 1 ? pgettext("Final byo-yomi period (Sudden Death)", "SD") : `${periods}`;
+        return player.main_time > 0
+            ? {
+                  main: prettyTime(player.main_time),
+                  overtime: `+ ${prettyTime(player.period_time_left || 0)} (${label})`,
+              }
+            : { main: prettyTime(player.period_time_left || 0), overtime: `(${label})` };
+    }
+    if (system === "canadian") {
+        const block = `${prettyTime(player.block_time_left || 0)}/${player.moves_left ?? 0}`;
+        return player.main_time > 0
+            ? { main: prettyTime(player.main_time), overtime: `+ ${block}` }
+            : { main: block };
+    }
+    return { main: prettyTime(player.main_time) };
 }
 
 // exported for testing
