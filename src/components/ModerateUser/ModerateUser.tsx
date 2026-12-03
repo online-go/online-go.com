@@ -91,6 +91,7 @@ export class ModerateUser extends Modal<Events, ModerateUserProperties, any> {
                     "offered_moderator_powers",
                     "moderator_powers",
                     "mod_powers_rejected",
+                    "auto_block_new_accounts",
                 ];
 
                 const settings: any = {};
@@ -118,6 +119,8 @@ export class ModerateUser extends Modal<Events, ModerateUserProperties, any> {
     //setBanned = (ev) => this.setState({ is_banned: ev.target.checked });
     setShadowbanned = (ev: React.ChangeEvent<HTMLInputElement>) =>
         this.setState({ is_shadowbanned: ev.target.checked });
+    setAutoBlockNewAccounts = (ev: React.ChangeEvent<HTMLInputElement>) =>
+        this.setState({ auto_block_new_accounts: ev.target.checked });
     setBot = (ev: React.ChangeEvent<HTMLInputElement>) =>
         this.setState({ is_bot: ev.target.checked });
     setBotOwner = (ev: React.ChangeEvent<HTMLInputElement>) =>
@@ -341,6 +344,20 @@ export class ModerateUser extends Modal<Events, ModerateUserProperties, any> {
                                             type="checkbox"
                                             checked={user.is_shadowbanned}
                                             onChange={this.setShadowbanned}
+                                        />
+                                    </dd>
+
+                                    <dt>
+                                        <label htmlFor="auto-block-new-accounts">
+                                            Auto-block new accounts
+                                        </label>
+                                    </dt>
+                                    <dd>
+                                        <input
+                                            id="auto-block-new-accounts"
+                                            type="checkbox"
+                                            checked={user.auto_block_new_accounts || false}
+                                            onChange={this.setAutoBlockNewAccounts}
                                         />
                                     </dd>
                                 </dl>
