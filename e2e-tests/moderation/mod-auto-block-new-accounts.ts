@@ -16,11 +16,11 @@
  */
 
 /*
- * A player turns on "Block new accounts" in their settings. A freshly
+ * A moderator ticks "Auto-block new accounts" on a player's account. A freshly
  * registered account then cannot challenge that player: the server refuses the
- * challenge and the challenger is told so. A moderator sees the flag ticked on
- * the player's account, and once the moderator unticks it the same challenge
- * goes through. See docs/auto-block-new-accounts.md in ogs.
+ * challenge and the challenger is told so. The player's settings offer "Block
+ * new accounts" only while the flag is on, and once the player turns it off the
+ * same challenge goes through. See docs/auto-block-new-accounts.md in ogs.
  *
  * Uses E2E_MODERATOR from init_e2e for the flag; requires E2E_MODERATOR_PASSWORD.
  */
@@ -43,23 +43,15 @@ import {
 
 const MODERATION_NOTE = "auto-block new accounts e2e";
 
-/** Turn on "Block new accounts" on the signed-in player's blocked players settings page. */
-async function blockNewAccountsInSettings(page: Page) {
+/** Open the signed-in player's blocked players settings page and find its "Block new accounts" switch. */
+async function openBlockNewAccountsSetting(page: Page) {
     await page.goto("/settings/blocked_players");
-    const toggle = page.locator('.PreferenceLine:has-text("Block new accounts") .Toggle');
-    await expect(toggle).toHaveClass(/off/);
-    await actAndWaitForResponse(page, { method: "PUT", path: /^\/api\/v1\/me\/settings$/ }, () =>
-        toggle.click(),
-    );
-    await expect(toggle).toHaveClass(/on/);
-    log("Block new accounts turned on in settings ✓");
+    await expect(page.getByRole("heading", { name: "Blocked players" })).toBeVisible();
+    return page.locator('.PreferenceLine:has-text("Block new accounts") .Toggle');
 }
 
-/**
- * Open the ModerateUser modal from the player's profile, check the flag shows `was`, and save
- * it at `on`.
- */
-async function setAutoBlockNewAccounts(modPage: Page, username: string, was: boolean, on: boolean) {
+/** Open the ModerateUser modal from the player's profile and tick the flag. */
+async function tickAutoBlockNewAccounts(modPage: Page, username: string) {
     await goToUsersProfile(modPage, username);
     const controls = await expectOGSClickableByName(modPage, /Moderator Controls/);
     await controls.click();
@@ -68,9 +60,9 @@ async function setAutoBlockNewAccounts(modPage: Page, username: string, was: boo
     const modal = modPage.locator(".Modal.ModerateUser");
     await expect(modal.locator(".body")).toBeVisible();
     const checkbox = modal.locator("#auto-block-new-accounts");
-    await expect(checkbox).toBeChecked({ checked: was });
-    await checkbox.setChecked(on);
-    await expect(checkbox).toBeChecked({ checked: on });
+    await expect(checkbox).not.toBeChecked();
+    await checkbox.check();
+    await expect(checkbox).toBeChecked();
 
     const save = await expectOGSClickableByName(modal, /^Save$/);
     await save.click();
@@ -86,7 +78,7 @@ async function setAutoBlockNewAccounts(modPage: Page, username: string, was: boo
         () => modPage.locator(".swal2-confirm").click(),
     );
     await expect(modal).toBeHidden();
-    log(`Auto-block new accounts ${on ? "ticked" : "unticked"} for ${username} ✓`);
+    log(`Auto-block new accounts ticked for ${username} ✓`);
 }
 
 /** Send a default live direct challenge from the page's user and return the server's answer. */
@@ -121,9 +113,13 @@ export const autoBlockNewAccountsTest = async ({
     const { userPage: newcomerPage } = await prepareNewUser(createContext, newcomerName, "test");
     log(`Target ${targetName} and newcomer ${newcomerName} registered ✓`);
 
-    // 1. Once the player turns the setting on, the newcomer's challenge is refused and they are told
-    await blockNewAccountsInSettings(targetPage);
-    await targetPage.close();
+    // 1. With the flag off, the player's settings do not offer it
+    await expect(await openBlockNewAccountsSetting(targetPage)).toHaveCount(0);
+    log("Setting hidden while the flag is off ✓");
+
+    // 2. Once a moderator ticks the flag, the newcomer's challenge is refused and they are told
+    const { seededModeratorPage: modPage } = await setupSeededModerator(createContext);
+    await tickAutoBlockNewAccounts(modPage, targetName);
 
     const refused = await sendDirectChallenge(newcomerPage, targetName);
     expect(refused.status(), "the server refuses a new account's challenge").toBe(403);
@@ -132,9 +128,16 @@ export const autoBlockNewAccountsTest = async ({
     await ok.click();
     log("Newcomer's challenge refused ✓");
 
-    // 2. A moderator sees the flag on, and with it off the same challenge is accepted by the server
-    const { seededModeratorPage: modPage } = await setupSeededModerator(createContext);
-    await setAutoBlockNewAccounts(modPage, targetName, true, false);
+    // 3. The player turns it off, the setting goes away, and the same challenge is accepted
+    const toggle = await openBlockNewAccountsSetting(targetPage);
+    await expect(toggle).toHaveClass(/on/);
+    await actAndWaitForResponse(
+        targetPage,
+        { method: "PUT", path: /^\/api\/v1\/me\/settings$/ },
+        () => toggle.click(),
+    );
+    await expect(toggle).toHaveCount(0);
+    log("Player turned the flag off and the setting is hidden again ✓");
 
     const sent = await sendDirectChallenge(newcomerPage, targetName);
     expect(sent.status(), "the challenge goes through once the flag is off").toBe(200);

@@ -59,7 +59,7 @@ ogsTest.describe("@Mod Moderation Tests", () => {
     ogsTest("System PM button appears for non-suspended users", systemPMButtonTest);
     ogsTest("Harassment report tells the reporter the accused was blocked", reportBlockToastTest);
     ogsTest(
-        "Auto-block new accounts refuses a newcomer's challenge until the flag is unticked",
+        "Auto-block new accounts refuses a newcomer's challenge until the player turns it off",
         autoBlockNewAccountsTest,
     );
     // TODO: aiDetectionFastSMRReportTest needs assertion rework - temporarily disabled
