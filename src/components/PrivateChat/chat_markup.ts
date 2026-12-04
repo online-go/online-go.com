@@ -32,11 +32,11 @@ function createLink(href: string, text: string): HTMLAnchorElement {
 
 const rules: ChatMarkupRule[] = [
     {
-        pattern: /((?:ftp|http)s?:\/\/[^<> ]+)/gi,
+        pattern: /((?:ftp|http)s?:\/\/[^<>\s]+)/gi,
         render: (m) => createLink(m[1].replace("@", "%40"), m[1]),
     },
     {
-        pattern: /[^<> ]+[@][^<> ]+[.][^<> ]+/gi,
+        pattern: /[^<>\s]+[@][^<>\s]+[.][^<>\s]+/gi,
         render: (m) => createLink("mailto:" + m[0], m[0]),
     },
     {

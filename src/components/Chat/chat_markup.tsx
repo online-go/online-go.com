@@ -78,9 +78,9 @@ const global_replacements: TextReplacement[] = [
     },
     // links to the wiki
     {
-        split: /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki\/(?:[^\/<> ]+)(?:\/|\b))/i,
+        split: /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki\/(?:[^\/<>\s]+)(?:\/|\b))/i,
         pattern:
-            /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki\/([^\/<> ]+)(?:\/|\b))/i,
+            /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki\/([^\/<>\s]+)(?:\/|\b))/i,
         replacement: (m, idx) => (
             <a key={idx} href={m[1]}>
                 {"wiki: " + m[2].replace(/-/i, " ").replace(/#/i, " — ")}
@@ -88,9 +88,9 @@ const global_replacements: TextReplacement[] = [
         ),
     },
     {
-        split: /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki#(?:[^\/<> ]+)(?:\/|\b))/i,
+        split: /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki#(?:[^\/<>\s]+)(?:\/|\b))/i,
         pattern:
-            /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki#([^\/<> ]+)(?:\/|\b))/i,
+            /\b(https?:\/\/github\.com\/online-go\/online-go\.com\/wiki#([^\/<>\s]+)(?:\/|\b))/i,
         replacement: (m, idx) => (
             <a key={idx} href={m[1]}>
                 {"wiki: TOC " + m[2].replace(/-/i, " ").replace(/#/i, " — ")}
@@ -99,9 +99,9 @@ const global_replacements: TextReplacement[] = [
     },
     // Match forum links
     {
-        split: /\b(https?:\/\/forums\.online-go\.com\/t\/[a-zA-Z0-9-]+\/[0-9]+(?:\/[0-9]+)?(?:\?[^\/<> ]+)?(?:\/|\b))/i,
+        split: /\b(https?:\/\/forums\.online-go\.com\/t\/[a-zA-Z0-9-]+\/[0-9]+(?:\/[0-9]+)?(?:\?[^\/<>\s]+)?(?:\/|\b))/i,
         pattern:
-            /\b(https?:\/\/forums\.online-go\.com\/t\/([a-zA-Z0-9-]+)\/[0-9]+(?:\/[0-9]+)?(?:\?[^\/<> ]+)?(?:\/|\b))/i,
+            /\b(https?:\/\/forums\.online-go\.com\/t\/([a-zA-Z0-9-]+)\/[0-9]+(?:\/[0-9]+)?(?:\?[^\/<>\s]+)?(?:\/|\b))/i,
         replacement: (m, idx) => (
             <a
                 key={idx}
@@ -124,17 +124,17 @@ const global_replacements: TextReplacement[] = [
         ),
     },
     {
-        split: /\b((?:player |user )?https?:\/\/online-go\.com(?:\/player|\/user\/view)\/[0-9]+(?:\/[^\/<> ]+)*(?:\/|\b))/i,
+        split: /\b((?:player |user )?https?:\/\/online-go\.com(?:\/player|\/user\/view)\/[0-9]+(?:\/[^\/<>\s]+)*(?:\/|\b))/i,
         pattern:
-            /\b((player |user )?https?:\/\/online-go\.com(?:\/player|\/user\/view)\/([0-9]+)(?:\/[^\/<> ]+)*(?:\/|\b))/i,
+            /\b((player |user )?https?:\/\/online-go\.com(?:\/player|\/user\/view)\/([0-9]+)(?:\/[^\/<>\s]+)*(?:\/|\b))/i,
         replacement: (m, idx) => (
             <Player key={idx} user={{ id: Number(m[3]) }} rank={false} noextracontrols />
         ),
     },
     {
-        split: /\b((?:player |user )?https?:\/\/online-go\.com\/(?:u|user(?!\/(?:view|settings|supporter|verifyEmail)))\/(?:[^\/<> ]+)(?:\/|\b))/i,
+        split: /\b((?:player |user )?https?:\/\/online-go\.com\/(?:u|user(?!\/(?:view|settings|supporter|verifyEmail)))\/(?:[^\/<>\s]+)(?:\/|\b))/i,
         pattern:
-            /\b((player |user )?https?:\/\/online-go\.com\/(?:u|user(?!\/(?:view|settings|supporter|verifyEmail)))\/([^\/<> ]+)(?:\/|\b))/i,
+            /\b((player |user )?https?:\/\/online-go\.com\/(?:u|user(?!\/(?:view|settings|supporter|verifyEmail)))\/([^\/<>\s]+)(?:\/|\b))/i,
         replacement: (m, idx) => (
             <Player key={idx} user={{ id: -1, username: m[3] }} rank={false} noextracontrols />
         ),
@@ -273,8 +273,8 @@ const global_replacements: TextReplacement[] = [
         ),
     },
     {
-        split: /\b((?:group )?https?:\/\/online-go\.com\/group\/[0-9]+(?:\/[^\/<> ]+)*)/i,
-        pattern: /\b((group )?https?:\/\/online-go\.com\/group\/([0-9]+)(?:\/[^\/<> ]+)*)/i,
+        split: /\b((?:group )?https?:\/\/online-go\.com\/group\/[0-9]+(?:\/[^\/<>\s]+)*)/i,
+        pattern: /\b((group )?https?:\/\/online-go\.com\/group\/([0-9]+)(?:\/[^\/<>\s]+)*)/i,
         replacement: (m, idx) => (
             <Link key={idx} to={`/group/${m[3]}`}>
                 {(m[2] ? m[2] : "group ") + m[3]}
@@ -301,9 +301,9 @@ const global_replacements: TextReplacement[] = [
         ),
     },
     {
-        split: /\b((?:tournament |tournament-record )?https?:\/\/online-go\.com\/tournament-records?\/[0-9]+(?:\/[^\/<> ]+)*(?:\/|\b))/i,
+        split: /\b((?:tournament |tournament-record )?https?:\/\/online-go\.com\/tournament-records?\/[0-9]+(?:\/[^\/<>\s]+)*(?:\/|\b))/i,
         pattern:
-            /\b((tournament |tournament-record )?https?:\/\/online-go\.com\/tournament-records?\/([0-9]+)(?:\/[^\/<> ]+)*(?:\/|\b))/i,
+            /\b((tournament |tournament-record )?https?:\/\/online-go\.com\/tournament-records?\/([0-9]+)(?:\/[^\/<>\s]+)*(?:\/|\b))/i,
         replacement: (m, idx) => (
             <Link key={idx} to={`/tournament-records/${m[3]}`}>
                 {(m[2] ? m[2] : "tournament-record ") + m[3]}
@@ -363,8 +363,8 @@ const global_replacements: TextReplacement[] = [
     },
     // links to senseis
     {
-        split: /\b(https?:\/\/senseis\.xmp\.net\/\?(?:[^\/<> ]+)*(?:\/|\b))/i,
-        pattern: /\b(https?:\/\/senseis\.xmp\.net\/\?([^\/<> ]+)(?:\/|\b))/i,
+        split: /\b(https?:\/\/senseis\.xmp\.net\/\?(?:[^\/<>\s]+)*(?:\/|\b))/i,
+        pattern: /\b(https?:\/\/senseis\.xmp\.net\/\?([^\/<>\s]+)(?:\/|\b))/i,
         replacement: (m, idx) => (
             <a
                 key={idx}
@@ -396,8 +396,8 @@ const global_replacements: TextReplacement[] = [
     // general urls
     // replaces any url not matched above
     {
-        split: /(https?:\/\/[^<> ]+)/i,
-        pattern: /(https?:\/\/[^<> ]+)/i,
+        split: /(https?:\/\/[^<>\s]+)/i,
+        pattern: /(https?:\/\/[^<>\s]+)/i,
         replacement: (m, idx) => (
             <a
                 key={idx}
