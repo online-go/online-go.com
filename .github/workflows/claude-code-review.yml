@@ -53,6 +53,14 @@ jobs:
           # Bots such as Cursor push commits to PRs, which makes them the actor of
           # the synchronize event. The action rejects bot actors by default.
           allowed_bots: '*'
+          # Review pull requests from forks, which is how most independent
+          # contributors work. Since November 2026 the action skips forks by
+          # default. In agent mode (a `prompt` is set) the action checks out
+          # nothing, so the workspace holds only the base branch. Claude reads
+          # the PR through `gh pr diff` and `gh pr view`, and runs no PR code.
+          # Do not add a `ref:` to the checkout step, and do not give Claude
+          # tools that write files or run programs.
+          allow_fork_prs: 'true'
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
