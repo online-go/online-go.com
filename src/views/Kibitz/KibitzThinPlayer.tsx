@@ -16,25 +16,34 @@ import { subscribeAllEvents } from "@/components/GobanView";
 import { usePhase, usePlayerToMoveOnOfficialBranch } from "@/views/Game/GameHooks";
 import { interpolate, npgettext, pgettext } from "@/lib/translate";
 import type { GobanController } from "@/lib/GobanController";
+import type { KibitzRoomUser } from "@/models/kibitz";
 import "./KibitzThinPlayer.css";
 
 export function KibitzThinPlayer({
     controller,
     color,
+    fallbackPlayer,
 }: {
     controller: GobanController;
     color: "black" | "white";
+    fallbackPlayer?: Pick<KibitzRoomUser, "id" | "username">;
 }): React.ReactElement {
     const goban = controller.goban;
     const phase = usePhase(goban);
     const playerToMove = usePlayerToMoveOnOfficialBranch(goban);
-    const readPlayer = React.useCallback(
-        () => ({
-            player: { ...goban.engine.players[color] },
+    const fallbackId = fallbackPlayer?.id;
+    const fallbackUsername = fallbackPlayer?.username;
+    const readPlayer = React.useCallback(() => {
+        const player = goban.engine.players[color];
+        return {
+            player: {
+                ...player,
+                id: player.id ?? fallbackId,
+                username: player.username || fallbackUsername,
+            },
             captures: goban.engine.computeScore(true)[color].prisoners,
-        }),
-        [goban, color],
-    );
+        };
+    }, [goban, color, fallbackId, fallbackUsername]);
     const [state, setState] = React.useState(readPlayer);
     const [paused, setPaused] = React.useState(false);
     const [compactCaptures, setCompactCaptures] = React.useState(false);

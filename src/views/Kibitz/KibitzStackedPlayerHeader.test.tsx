@@ -13,6 +13,7 @@ import * as React from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 import { GobanController } from "@/lib/GobanController";
+import type { KibitzRoomUser } from "@/models/kibitz";
 import { GobanControllerContext } from "@/components/GobanView";
 import type { GameLayoutSnapshot } from "@/components/GobanView";
 import type { JGOFClockWithTransmitting } from "goban";
@@ -67,15 +68,31 @@ function controller(game_id = 123456, moves: Array<[number, number]> = []) {
     });
 }
 
-function header(game: GobanController) {
+function header(
+    game: GobanController,
+    fallbackPlayers?: {
+        black: Pick<KibitzRoomUser, "id" | "username">;
+        white: Pick<KibitzRoomUser, "id" | "username">;
+    },
+) {
     return (
         <BrowserRouter>
             <GobanControllerContext.Provider value={game}>
-                <KibitzStackedPlayerHeader controller={game} estimatingScore={false} />
+                <KibitzStackedPlayerHeader
+                    controller={game}
+                    estimatingScore={false}
+                    fallbackBlackPlayer={fallbackPlayers?.black}
+                    fallbackWhitePlayer={fallbackPlayers?.white}
+                />
             </GobanControllerContext.Provider>
         </BrowserRouter>
     );
 }
+
+const fallbackPlayers = {
+    black: { id: 31, username: "Demo Black" },
+    white: { id: 32, username: "Demo White" },
+};
 
 function tick(game: GobanController, overrides: Partial<JGOFClockWithTransmitting> = {}) {
     game.goban.emit("clock", {
@@ -122,6 +139,51 @@ test.each([
         getByRole("button", { name: startsThin ? "Use compact header" : "Use original header" }),
     );
     expect(Boolean(container.querySelector(".KibitzThinPlayer"))).toBe(startsThin);
+    game.destroy();
+});
+
+test("uses room player details for both colors when Goban data is missing", () => {
+    setSize(375, 667);
+    const game = controller();
+    Object.assign(game.goban.engine.players.black, { id: undefined, username: "" });
+    Object.assign(game.goban.engine.players.white, { id: undefined, username: "" });
+    const { container } = render(header(game, fallbackPlayers));
+
+    for (const [color, player] of [
+        ["black", fallbackPlayers.black],
+        ["white", fallbackPlayers.white],
+    ] as const) {
+        const row = container.querySelector(`.KibitzThinPlayer.${color}`)!;
+        expect(row.querySelector(".Player")).toHaveAttribute("data-player-id", `${player.id}`);
+        expect(row.querySelector(".Player-username")).toHaveTextContent(player.username);
+    }
+    game.destroy();
+});
+
+test("keeps Goban player details ahead of room fallbacks", () => {
+    setSize(375, 667);
+    const game = controller();
+    const { container } = render(header(game, fallbackPlayers));
+
+    for (const [color, id, username] of [
+        ["black", 11, "Kuro"],
+        ["white", 22, "Shiro"],
+    ] as const) {
+        const row = container.querySelector(`.KibitzThinPlayer.${color}`)!;
+        expect(row.querySelector(".Player")).toHaveAttribute("data-player-id", `${id}`);
+        expect(row.querySelector(".Player-username")).toHaveTextContent(username);
+    }
+    game.destroy();
+});
+
+test("keeps the desktop header on Goban player details", () => {
+    setSize(1440, 900);
+    const game = controller();
+    const { container } = render(header(game, fallbackPlayers));
+
+    expect(container.querySelector(".CompactPlayerHeader")).toHaveTextContent("Kuro");
+    expect(container.querySelector(".CompactPlayerHeader")).toHaveTextContent("Shiro");
+    expect(container.querySelector(".KibitzThinPlayer")).toBeNull();
     game.destroy();
 });
 

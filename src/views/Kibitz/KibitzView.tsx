@@ -761,6 +761,8 @@ export function KibitzView(props: KibitzViewProps): React.ReactElement | null {
             aboveBoard={
                 <KibitzStackedPlayerHeader
                     controller={playerInfoController}
+                    fallbackBlackPlayer={room.current_game?.black}
+                    fallbackWhitePlayer={room.current_game?.white}
                     estimatingScore={
                         scoreEstimation.estimating && playerInfoController === gobans.center
                     }
