@@ -3,9 +3,9 @@
  * Copyright (C)  Benjamin P. Jones
  */
 
-import { Clock, prettyTime } from "./Clock";
+import { Clock, prettyTime, threeClockText } from "./Clock";
 import * as React from "react";
-import { TestGoban } from "goban";
+import { JGOFClock, JGOFPlayerClock, JGOFTimeControl, TestGoban } from "goban";
 import { act, render } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
@@ -68,4 +68,80 @@ test("prettyTime bad input", () => {
     expect(prettyTime(NaN)).toBe("0.0");
     expect(prettyTime(-1)).toBe("0.0");
     expect(prettyTime(Infinity)).toBe("Infinity Days");
+});
+
+describe("threeClockText", () => {
+    const clock = (black: Partial<JGOFPlayerClock>, extra: Partial<JGOFClock> = {}): JGOFClock =>
+        ({
+            game_id: 1,
+            current_player: "white",
+            current_player_id: "2",
+            time_of_last_move: 0,
+            paused_since: 0,
+            black_clock: { main_time: 0, ...black },
+            white_clock: { main_time: 0 },
+            ...extra,
+        }) as JGOFClock;
+
+    test("shows main time alone for Fischer and simple clocks", () => {
+        const fischer = { system: "fischer" } as JGOFTimeControl;
+        expect(threeClockText(clock({ main_time: 3.3e5 }), "black", fischer)).toEqual({
+            main: "5:30",
+        });
+    });
+
+    test("shows byo-yomi periods under the main time, then the period time once it runs out", () => {
+        const byoyomi = { system: "byoyomi" } as JGOFTimeControl;
+        expect(
+            threeClockText(
+                clock({ main_time: 3.3e5, period_time_left: 30000, periods_left: 5 }),
+                "black",
+                byoyomi,
+            ),
+        ).toEqual({ main: "5:30", overtime: "+ 0:30 (5)" });
+        expect(
+            threeClockText(
+                clock({ main_time: 0, period_time_left: 25000, periods_left: 3 }),
+                "black",
+                byoyomi,
+            ),
+        ).toEqual({ main: "0:25", overtime: "(3)" });
+        expect(
+            threeClockText(
+                clock({ main_time: 0, period_time_left: 9000, periods_left: 1 }),
+                "black",
+                byoyomi,
+            ),
+        ).toEqual({ main: "0:09", overtime: "(SD)" });
+    });
+
+    test("shows the Canadian block under the main time, then on its own", () => {
+        const canadian = { system: "canadian" } as JGOFTimeControl;
+        expect(
+            threeClockText(
+                clock({ main_time: 6e4, block_time_left: 3e5, moves_left: 10 }),
+                "black",
+                canadian,
+            ),
+        ).toEqual({ main: "1:00", overtime: "+ 5:00/10" });
+        expect(
+            threeClockText(
+                clock({ main_time: 0, block_time_left: 1.2e5, moves_left: 4 }),
+                "black",
+                canadian,
+            ),
+        ).toEqual({ main: "2:00/4" });
+    });
+
+    test("shows the time left to make the first move", () => {
+        expect(
+            threeClockText(
+                clock(
+                    { main_time: 3.3e5 },
+                    { start_mode: true, current_player: "black", start_time_left: 20000 },
+                ),
+                "black",
+            ),
+        ).toEqual({ main: "0:20" });
+    });
 });
