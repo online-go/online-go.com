@@ -147,3 +147,20 @@ test("mixed content keeps ordering and text", () => {
     ]);
     expect(textOf(nodes)).toBe("##123 #456 player 789 http://a.com text");
 });
+
+test("a url ends at a line break", () => {
+    for (const sep of ["\n", "\r\n", "\n\n", "\t"]) {
+        const nodes = chat_markup(`http://example.com${sep}hello there`);
+        const links = linkNodes(nodes);
+        expect(links).toHaveLength(1);
+        expect(links[0].getAttribute("href")).toBe("http://example.com");
+        expect(textOf(nodes)).toBe(`http://example.com${sep}hello there`);
+    }
+});
+
+test("an e-mail address ends at a line break", () => {
+    const nodes = chat_markup("a@b.com\nhello");
+    const links = linkNodes(nodes);
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute("href")).toBe("mailto:a@b.com");
+});
