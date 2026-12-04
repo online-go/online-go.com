@@ -11,6 +11,7 @@ import * as React from "react";
 import { useGobanViewLayout } from "@/components/GobanView";
 import { CompactPlayerHeader } from "@/views/Game/CompactPlayerHeader";
 import type { GobanController } from "@/lib/GobanController";
+import type { KibitzRoomUser } from "@/models/kibitz";
 import { pgettext } from "@/lib/translate";
 import { KibitzThinPlayer } from "./KibitzThinPlayer";
 import { setKibitzHeaderOverride, useKibitzThinHeader } from "./kibitzThinHeader";
@@ -19,9 +20,13 @@ import "./KibitzStackedPlayerHeader.css";
 export function KibitzStackedPlayerHeader({
     controller,
     estimatingScore,
+    fallbackBlackPlayer,
+    fallbackWhitePlayer,
 }: {
     controller: GobanController | null;
     estimatingScore: boolean;
+    fallbackBlackPlayer?: Pick<KibitzRoomUser, "id" | "username">;
+    fallbackWhitePlayer?: Pick<KibitzRoomUser, "id" | "username">;
 }): React.ReactElement | null {
     const { mode } = useGobanViewLayout();
     const thin = useKibitzThinHeader();
@@ -47,11 +52,13 @@ export function KibitzStackedPlayerHeader({
                         key={`black-${controller.goban.game_id}`}
                         controller={controller}
                         color="black"
+                        fallbackPlayer={fallbackBlackPlayer}
                     />
                     <KibitzThinPlayer
                         key={`white-${controller.goban.game_id}`}
                         controller={controller}
                         color="white"
+                        fallbackPlayer={fallbackWhitePlayer}
                     />
                 </div>
             ) : (

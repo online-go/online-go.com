@@ -74,6 +74,32 @@ jest.mock("@/views/Game/CompactPlayerHeader", () => ({
         />
     ),
 }));
+jest.mock("./KibitzStackedPlayerHeader", () => ({
+    __esModule: true,
+    KibitzStackedPlayerHeader: ({
+        controller,
+        fallbackBlackPlayer,
+        fallbackWhitePlayer,
+    }: {
+        controller?: { goban?: { config?: { game_id?: number } } } | null;
+        fallbackBlackPlayer?: { id: number; username: string };
+        fallbackWhitePlayer?: { id: number; username: string };
+    }) => (
+        <>
+            <div
+                data-testid="stacked-player-header"
+                data-black-id={fallbackBlackPlayer?.id}
+                data-black-username={fallbackBlackPlayer?.username}
+                data-white-id={fallbackWhitePlayer?.id}
+                data-white-username={fallbackWhitePlayer?.username}
+            />
+            <div
+                data-testid="compact-player-header"
+                data-game-id={controller?.goban?.config?.game_id ?? ""}
+            />
+        </>
+    ),
+}));
 jest.mock("@/views/Game/PlayerCards", () => ({
     __esModule: true,
     PlayerCards: ({
@@ -607,7 +633,7 @@ describe("KibitzView", () => {
             expect(screen.queryByTestId("left-aside")).toBeNull();
         });
 
-        test("uses stacked layout and the selected controller for the compact header", () => {
+        test("uses room fallbacks and the selected controller for the compact header", () => {
             const previousSize = {
                 width: window.innerWidth,
                 height: window.innerHeight,
@@ -630,6 +656,14 @@ describe("KibitzView", () => {
             // truth for player placement; GobanView resolves this viewport
             // as stacked even when that flag is false.
             const props = baseProps({ isPortrait: false });
+            props.room = {
+                ...props.room,
+                current_game: makeWatchedGame({
+                    game_id: 100,
+                    black: makeRoomUser(31, "Demo Black"),
+                    white: makeRoomUser(32, "Demo White"),
+                }),
+            };
             const main = props.gobans.main!;
             const otherGame = fakeController();
             otherGame.goban.config.game_id = 200;
@@ -647,6 +681,11 @@ describe("KibitzView", () => {
                     "data-game-id",
                     "100",
                 );
+                const playerHeader = screen.getByTestId("stacked-player-header");
+                expect(playerHeader).toHaveAttribute("data-black-id", "31");
+                expect(playerHeader).toHaveAttribute("data-black-username", "Demo Black");
+                expect(playerHeader).toHaveAttribute("data-white-id", "32");
+                expect(playerHeader).toHaveAttribute("data-white-username", "Demo White");
                 expect(screen.queryByTestId("player-cards")).toBeNull();
                 expect(screen.queryByTestId("bar-black")).toBeNull();
                 expect(screen.queryByTestId("bar-white")).toBeNull();
