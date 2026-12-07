@@ -30,6 +30,53 @@ function makeMoveNode(move_number: number, trunk_next?: MoveTree): MoveTree {
 }
 
 describe("GobanController", () => {
+    it("explains which moves are removed when deleting a branch", async () => {
+        const controller = new GobanController({
+            width: 9,
+            height: 9,
+            move_tree: {
+                x: -1,
+                y: -1,
+                trunk_next: {
+                    x: 3,
+                    y: 3,
+                    branches: [
+                        {
+                            x: 4,
+                            y: 4,
+                            branches: [{ x: 5, y: 5 }],
+                        },
+                    ],
+                },
+            },
+        });
+        const branch = controller.goban.engine.move_tree.trunk_next?.branches[0];
+        if (!branch) {
+            throw new Error("Expected test move tree to contain a variation");
+        }
+        controller.goban.setMode("analyze");
+        controller.goban.engine.jumpTo(branch);
+
+        jest.spyOn(window, "getSelection").mockReturnValue({ isCollapsed: true } as Selection);
+        jest.spyOn(alert, "fire").mockResolvedValue({ value: false } as Awaited<
+            ReturnType<typeof alert.fire>
+        >);
+        const deleteBranch = jest.spyOn(controller.goban, "deleteBranch");
+
+        try {
+            controller.deleteBranch();
+            await Promise.resolve();
+
+            expect(alert.fire).toHaveBeenCalledWith({
+                text: "This will remove the current move and every move that follows it, including any variations. Other branches will not be affected.",
+                showCancelButton: true,
+            });
+            expect(deleteBranch).not.toHaveBeenCalled();
+        } finally {
+            jest.restoreAllMocks();
+        }
+    });
+
     it("finds the actual trunk tail even when a variation exists", () => {
         const tail = makeMoveNode(7);
         const trunk = makeMoveNode(6, tail);
