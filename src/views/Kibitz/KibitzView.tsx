@@ -186,6 +186,25 @@ export function KibitzView(props: KibitzViewProps): React.ReactElement | null {
     const { room, gobans, isPortrait, isStacked } = props;
     const help = useKibitzHelp(isStacked, gobans.centerMode === "variation");
     const thinHeader = useKibitzThinHeader();
+    const [coordinateModifierDown, setCoordinateModifierDown] = React.useState(false);
+
+    React.useEffect(() => {
+        const updateCoordinateModifier = (event: KeyboardEvent) => {
+            setCoordinateModifierDown(event.ctrlKey || event.metaKey || event.altKey);
+        };
+        const clearCoordinateModifier = () => setCoordinateModifierDown(false);
+
+        window.addEventListener("keydown", updateCoordinateModifier);
+        window.addEventListener("keyup", updateCoordinateModifier);
+        window.addEventListener("blur", clearCoordinateModifier);
+
+        return () => {
+            window.removeEventListener("keydown", updateCoordinateModifier);
+            window.removeEventListener("keyup", updateCoordinateModifier);
+            window.removeEventListener("blur", clearCoordinateModifier);
+        };
+    }, []);
+
     React.useEffect(() => {
         document.documentElement.classList.toggle("kibitz-thin-header", thinHeader);
         return () => document.documentElement.classList.remove("kibitz-thin-header");
@@ -690,7 +709,9 @@ export function KibitzView(props: KibitzViewProps): React.ReactElement | null {
             ref={gobanViewRef}
             controller={gobans.center}
             onWheel={onWheel}
-            className={`Kibitz${thinHeader ? " Kibitz-thin-header" : ""}`}
+            className={`Kibitz${thinHeader ? " Kibitz-thin-header" : ""}${
+                coordinateModifierDown ? " Kibitz-coordinate-shortcut-active" : ""
+            }`}
             header={
                 // The header says what the centre is showing. Watching the
                 // game that is the room and its result; showing a variation,
