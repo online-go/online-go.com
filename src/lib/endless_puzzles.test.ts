@@ -79,6 +79,7 @@ describe("finishAttempt", () => {
         },
         rating: 1500,
         deviation: 100,
+        stars_average: null,
     };
     const flipH = new TransformSettings(false, true, false, false);
 

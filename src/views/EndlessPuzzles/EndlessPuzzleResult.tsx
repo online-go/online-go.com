@@ -24,15 +24,24 @@ import "./EndlessPuzzleResult.css";
 interface EndlessPuzzleResultProps {
     /** Null when the result could not be recorded. */
     result: ResultResponse | null;
+    /** The Correct! or Incorrect banner shown above, if any. */
+    feedback: "correct" | "wrong" | null;
 }
 
 function signed(n: number): string {
     return n > 0 ? `+${n}` : `${n}`;
 }
 
-/** The rated result of the first try: solved or not, the rating change and the new rank. */
-export function EndlessPuzzleResult({ result }: EndlessPuzzleResultProps): React.ReactElement {
+/**
+ * The rated result of the first try: solved or not, the rating change and the new rank. The
+ * outcome line is left out when the banner above already says the same.
+ */
+export function EndlessPuzzleResult({
+    result,
+    feedback,
+}: EndlessPuzzleResultProps): React.ReactElement {
     const solved = result?.outcome === "solved";
+    const bannerSaysOutcome = feedback === (solved ? "correct" : "wrong");
     const ratingChange =
         result?.rating_before !== undefined && result?.rating_after !== undefined
             ? Math.round(result.rating_after - result.rating_before)
@@ -41,12 +50,16 @@ export function EndlessPuzzleResult({ result }: EndlessPuzzleResultProps): React
     return (
         <div className="EndlessPuzzleResult">
             {result ? (
-                <div className={"outcome " + (solved ? "solved" : "failed")}>
-                    <i className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")} />{" "}
-                    {solved
-                        ? pgettext("Endless puzzle outcome", "Solved")
-                        : pgettext("Endless puzzle outcome", "Not solved")}
-                </div>
+                !bannerSaysOutcome && (
+                    <div className={"outcome " + (solved ? "solved" : "failed")}>
+                        <i
+                            className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")}
+                        />{" "}
+                        {solved
+                            ? pgettext("Endless puzzle outcome", "Solved")
+                            : pgettext("Endless puzzle outcome", "Not solved")}
+                    </div>
+                )
             ) : (
                 <div className="outcome">
                     {pgettext("Endless puzzle outcome", "Your result could not be recorded.")}
