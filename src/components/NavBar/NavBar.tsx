@@ -78,6 +78,10 @@ export function NavBar(): React.ReactElement {
     const [force_nav_close, setForceNavClose] = React.useState(false);
     const [banned_user_id] = useData("appeals.banned_user_id");
     const peerReviewAvailable = usePeerReviewAvailability().available;
+    const canModerateEndlessPuzzles =
+        user.is_moderator ||
+        user.is_superuser ||
+        (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0;
 
     const { registerTargetItem } = React.useContext(DynamicHelp.Api);
 
@@ -423,6 +427,13 @@ export function NavBar(): React.ReactElement {
                                     title={_("Fair Play Actions")}
                                     to="/moderator/fair-play-actions"
                                     icon={<i className="fa fa-gavel" />}
+                                />
+                            )}
+                            {canModerateEndlessPuzzles && (
+                                <MenuLink
+                                    title={_("Endless Puzzles")}
+                                    to="/moderator/endless-puzzles"
+                                    icon={<i className="fa fa-puzzle-piece" />}
                                 />
                             )}
                             {user.is_moderator && (
