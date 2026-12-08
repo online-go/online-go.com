@@ -15,12 +15,15 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import * as React from "react";
+import * as DynamicHelp from "react-dynamic-help";
+import { Collapsible } from "@/components/Collapsible/Collapsible";
 import { format_message } from "@/components/Errcode";
 import { useUser } from "@/lib/hooks";
 import type { MessageId } from "@/lib/messages";
 import { errorAlerter, ignore } from "@/lib/misc";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { fetchReviewFeedbackStatus, markReviewSeen, saveFeedback } from "@/views/PeerReview/api";
+import { RatingGuidelines } from "@/views/PeerReview/RatingGuidelines";
 import { StarRating } from "@/views/PeerReview/StarRating";
 import type { ReviewFeedbackStatus } from "@/views/PeerReview/types";
 import "./PeerReviewFeedbackPanel.css";
@@ -40,6 +43,9 @@ export function PeerReviewFeedbackPanel({
     const [busy, setBusy] = React.useState(false);
     const touched = React.useRef(false);
     const anonymous = useUser().anonymous;
+    const { registerTargetItem, triggerFlow } = React.useContext(DynamicHelp.Api);
+    const { ref: panelRef } = registerTargetItem("peer-review-feedback-panel");
+    const introShown = React.useRef(false);
 
     const apply = React.useCallback((s: ReviewFeedbackStatus) => {
         setStatus(s);
@@ -74,6 +80,13 @@ export function PeerReviewFeedbackPanel({
             cancelled = true;
         };
     }, [reviewId, apply, anonymous]);
+
+    React.useEffect(() => {
+        if (status?.role === "requester" && status.state === "submitted" && !introShown.current) {
+            introShown.current = true;
+            triggerFlow("peer-review-feedback-intro");
+        }
+    }, [status, triggerFlow]);
 
     if (anonymous || !status || status.state !== "submitted") {
         return null;
@@ -121,13 +134,21 @@ export function PeerReviewFeedbackPanel({
             .finally(() => setBusy(false));
     };
     return (
-        <div className="PeerReviewFeedbackPanel requester">
+        <div className="PeerReviewFeedbackPanel requester" ref={panelRef}>
             <h4>
                 {pgettext(
                     "Heading over the form where a requester rates a peer review",
                     "Rate this review",
                 )}
             </h4>
+            <Collapsible
+                summary={pgettext(
+                    "Toggle for the peer review rating guidelines",
+                    "Expand here to see the rating guidelines",
+                )}
+            >
+                <RatingGuidelines />
+            </Collapsible>
             <StarRating
                 value={score}
                 onChange={
