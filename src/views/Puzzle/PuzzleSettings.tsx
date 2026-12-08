@@ -30,8 +30,9 @@ interface PuzzleSettingsProps {
     transform_color: boolean;
     zoom: boolean;
     zoomable: boolean;
-    position_transform_enabled: boolean;
-    color_transform_enabled: boolean;
+    /** The collection's transform flags. Without a collection, every transform is allowed. */
+    position_transform_enabled?: boolean;
+    color_transform_enabled?: boolean;
     label_positioning: string;
     owner_id?: number;
     /** Gates the collection settings — see the server's owner-only checks. */
@@ -45,9 +46,10 @@ interface PuzzleSettingsProps {
     onToggleTransformColor: () => void;
     onToggleZoom: () => void;
     onToggleCoordinates: () => void;
-    onRandomizeChange: () => void;
-    /** Updates a single collection flag server-side; parent re-fetches. */
-    onToggleCollectionFlag: (
+    /** Called after a randomize preference changes. */
+    onRandomizeChange?: () => void;
+    /** Updates a single collection flag server-side; parent re-fetches. Omitted without a collection. */
+    onToggleCollectionFlag?: (
         flag: "private" | "position_transform_enabled" | "color_transform_enabled",
         value: boolean,
     ) => void;
@@ -69,8 +71,8 @@ export function PuzzleSettings({
     transform_color,
     zoom,
     zoomable,
-    position_transform_enabled,
-    color_transform_enabled,
+    position_transform_enabled = true,
+    color_transform_enabled = true,
     label_positioning,
     owner_id,
     is_collection_owner,
@@ -98,18 +100,19 @@ export function PuzzleSettings({
     // The debug rows are local-only; the collection settings hit the server,
     // which accepts the collection's owner alone.
     const show_debug_toggle = !!user && (user.is_moderator || user.id === owner_id);
-    const show_collection_settings = !!is_collection_owner && collection_id !== undefined;
+    const show_collection_settings =
+        !!is_collection_owner && collection_id !== undefined && !!onToggleCollectionFlag;
 
     const handleRandomizeTransform = (checked: boolean) => {
         preferences.set("puzzle.randomize.transform", checked);
         setRandomizeTransform(checked);
-        onRandomizeChange();
+        onRandomizeChange?.();
     };
 
     const handleRandomizeColor = (checked: boolean) => {
         preferences.set("puzzle.randomize.color", checked);
         setRandomizeColor(checked);
-        onRandomizeChange();
+        onRandomizeChange?.();
     };
 
     const handleSound = (checked: boolean) => {
@@ -179,21 +182,21 @@ export function PuzzleSettings({
             icon: "fa fa-random",
             label: _("Allow position transforms"),
             checked: position_transform_enabled,
-            onChange: (v) => onToggleCollectionFlag("position_transform_enabled", v),
+            onChange: (v) => onToggleCollectionFlag?.("position_transform_enabled", v),
         },
         {
             key: "collection_color_transform",
             icon: "fa fa-adjust",
             label: _("Allow color transforms"),
             checked: color_transform_enabled,
-            onChange: (v) => onToggleCollectionFlag("color_transform_enabled", v),
+            onChange: (v) => onToggleCollectionFlag?.("color_transform_enabled", v),
         },
         {
             key: "collection_private",
             icon: "fa fa-lock",
             label: _("Private"),
             checked: !!collection_private,
-            onChange: (v) => onToggleCollectionFlag("private", v),
+            onChange: (v) => onToggleCollectionFlag?.("private", v),
         },
     ];
 
