@@ -98,6 +98,8 @@ export interface EndlessPuzzle {
     content: EndlessPuzzleContent;
     rating: number;
     deviation: number;
+    /** The players' average star rating; null when nobody has rated it. */
+    stars_average: number | null;
 }
 
 /** `puzzle` is null when no puzzle is available for the player. */
@@ -130,7 +132,10 @@ export interface AnonymousRating {
 
 /** A goban puzzle config without the endless-mode fields, and the marks and crop for it. */
 export interface EndlessBoard {
-    puzzle: PuzzleConfig;
+    puzzle: Omit<
+        EndlessPuzzleContent,
+        "goal" | "target" | "rival" | "bounds" | "region" | "last_move"
+    >;
     /** Packed coordinates: the target (triangle), the rival group (square), the last move (circle). */
     marks: { triangle?: string; square?: string; circle?: string };
     bounds?: GobanBounds;

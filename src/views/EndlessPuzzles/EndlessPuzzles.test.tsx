@@ -105,6 +105,7 @@ const SIGNED_IN_NEXT = {
         revision: 1,
         rating: 1600,
         deviation: 90,
+        stars_average: 3.5,
         content: {
             width: 9,
             height: 9,
@@ -212,7 +213,7 @@ test("on a transformed board the goal names the colour on screen", async () => {
         lastGoban().emit("puzzle-correct-answer");
     });
 
-    await screen.findByText("Solved");
+    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({
             solved: true,
@@ -260,9 +261,15 @@ test("a signed-in player rates the puzzle of the attempt with stars", async () =
         lastGoban().emit("puzzle-correct-answer");
     });
     await screen.findByText("Rate puzzle");
-    fireEvent.click(container.querySelectorAll(".rate-puzzle .StarRating i")[3]);
+    const rating = () =>
+        container.querySelector(".rate-puzzle:not(.rate-puzzle-compact) .StarRating")!;
+    expect(rating()).toHaveClass("unrated");
+    expect(rating().querySelectorAll(".fa-star")).toHaveLength(3);
+    fireEvent.click(rating().querySelectorAll("i")[3]);
 
     expect(mockPostRating).toHaveBeenCalledWith(5, 4);
+    expect(rating()).toHaveClass("rated");
+    expect(rating().querySelectorAll(".fa-star")).toHaveLength(4);
 });
 
 test("an anonymous player can neither rate nor report", async () => {
@@ -275,7 +282,11 @@ test("an anonymous player can neither rate nor report", async () => {
         lastGoban().emit("puzzle-correct-answer");
     });
 
-    expect(await screen.findByText("Solved")).toBeInTheDocument();
+    expect(
+        await screen.findByText(
+            "You can keep playing, or step through the moves to see the solution.",
+        ),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
 });
@@ -300,10 +311,29 @@ test("Correct! loads the next puzzle only once the result is in", async () => {
     await act(async () => {
         resolveFinish({ outcome: "solved" });
     });
-    await screen.findByText("Solved");
+    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
     fireEvent.click(screen.getByText("Correct!"));
 
     await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
+});
+
+test("the outcome line is shown only when the banner does not already say it", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
+    expect(screen.queryByText("Solved")).not.toBeInTheDocument();
+
+    // Stepping back leaves the position the banner was about.
+    act(() => {
+        lastGoban().emit("cur_move", { move_number: -1 });
+    });
+    expect(screen.getByText("Solved")).toBeInTheDocument();
 });
 
 test("the target and rival stones are marked again on every move shown", async () => {
