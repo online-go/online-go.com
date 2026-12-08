@@ -26,6 +26,7 @@ import { rankList } from "@/lib/rank_utils";
 import {
     GobanRendererConfig,
     GobanRenderer,
+    LabelPosition,
     MoveTree,
     PuzzleConfig,
     PuzzlePlacementSetting,
@@ -105,7 +106,6 @@ interface PuzzleState {
     transform_h: boolean;
     transform_v: boolean;
     transform_x: boolean;
-    label_positioning: string;
 }
 
 const ranks = rankList(0, 38, false);
@@ -129,7 +129,6 @@ function createInitialState(): PuzzleState {
         transform_h: false,
         transform_v: false,
         transform_x: false,
-        label_positioning: preferences.get("label-positioning-puzzles"),
     };
 }
 
@@ -1089,23 +1088,8 @@ export function Puzzle(): React.ReactElement {
         }
     }, []);
 
-    const toggleCoordinates = React.useCallback(() => {
-        const goban = gobanRef.current;
-        if (!goban) {
-            return;
-        }
-
-        let label_position = preferences.get("label-positioning-puzzles");
-        switch (label_position) {
-            case "all":
-                label_position = "none";
-                break;
-            default:
-                label_position = "all";
-        }
-        preferences.set("label-positioning-puzzles", label_position);
-        goban.setLabelPosition(label_position);
-        setState({ label_positioning: label_position });
+    const setLabelPosition = React.useCallback((label_position: LabelPosition) => {
+        gobanRef.current?.setLabelPosition(label_position);
     }, []);
 
     const setSetupColorBlack = React.useCallback(() => setSetupColor("black"), [setSetupColor]);
@@ -1192,23 +1176,23 @@ export function Puzzle(): React.ReactElement {
                         transform_color={state.transform_color}
                         zoom={state.zoom}
                         zoomable={!!state.zoomable}
-                        position_transform_enabled={
-                            !!playState.collection.position_transform_enabled
-                        }
-                        color_transform_enabled={!!playState.collection.color_transform_enabled}
-                        label_positioning={state.label_positioning}
                         owner_id={loadedState.owner.id}
-                        is_collection_owner={is_collection_owner}
-                        collection_id={playState.collection.id}
-                        collection_private={!!playState.collection.private}
+                        collection={{
+                            id: playState.collection.id,
+                            is_owner: is_collection_owner,
+                            private: !!playState.collection.private,
+                            position_transform_enabled:
+                                !!playState.collection.position_transform_enabled,
+                            color_transform_enabled: !!playState.collection.color_transform_enabled,
+                            onToggleFlag: toggleCollectionFlag,
+                        }}
                         onToggleTransformX={toggle_transform_x}
                         onToggleTransformH={toggle_transform_h}
                         onToggleTransformV={toggle_transform_v}
                         onToggleTransformColor={toggle_transform_color}
                         onToggleZoom={toggle_transform_zoom}
-                        onToggleCoordinates={toggleCoordinates}
+                        onCoordinatesChange={setLabelPosition}
                         onRandomizeChange={onRandomizeChange}
-                        onToggleCollectionFlag={toggleCollectionFlag}
                     />
                 </GobanView.Tab>
 

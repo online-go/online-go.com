@@ -35,16 +35,9 @@ export function PuzzleRating({
     onChange,
     compact,
 }: PuzzleRatingProps): React.ReactElement {
-    if (compact) {
-        return (
-            <div className="rate-puzzle rate-puzzle-compact">
-                <StarRating value={value} rated={rated} onChange={onChange} />
-            </div>
-        );
-    }
     return (
-        <div className="rate-puzzle">
-            <div className="rate-puzzle-label">{_("Rate puzzle")}</div>
+        <div className={"rate-puzzle" + (compact ? " rate-puzzle-compact" : "")}>
+            {!compact && <div className="rate-puzzle-label">{_("Rate puzzle")}</div>}
             <StarRating value={value} rated={rated} onChange={onChange} />
         </div>
     );
