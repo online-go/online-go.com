@@ -55,13 +55,6 @@ class MockGoban {
             getMoveStringToThisPoint: () => "aa",
             findBranchesWithCorrectAnswer: () => [],
         },
-        decodeMoves: (moves: string) => {
-            const out = [];
-            for (let i = 0; i + 1 < moves.length; i += 2) {
-                out.push({ x: moves.charCodeAt(i) - 97, y: moves.charCodeAt(i + 1) - 97 });
-            }
-            return out;
-        },
     };
     on(event: string, listener: Listener) {
         (this.listeners[event] ??= []).push(listener);

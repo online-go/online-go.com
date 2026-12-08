@@ -28,6 +28,7 @@ import type {
     GobanViewBoardAlignment,
     MoveControlsPosition,
 } from "@/components/GobanView/layout";
+import type { EndlessDifficulty } from "@/lib/endless_puzzles";
 
 export const defaults = {
     "ai-review-enabled": true,
@@ -122,7 +123,7 @@ export const defaults = {
     "one-click-submit-correspondence": false,
     "one-click-submit-live": true,
     "profanity-filter": { en: true } as { [cc: string]: true },
-    "endless-puzzles.difficulty": "normal" as "easier" | "normal" | "harder",
+    "endless-puzzles.difficulty": "normal" as EndlessDifficulty,
     "puzzle.randomize.color": true,
     "puzzle.randomize.transform": true,
     "puzzle.sound": true,

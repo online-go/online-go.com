@@ -296,10 +296,11 @@ export function EndlessPuzzles(): React.ReactElement {
 
         // goban keeps marks per move, so the group marks are put on every move shown.
         const goban = controllerRef.current?.goban;
-        const marks = currentRef.current?.board.marks;
-        if (goban && marks) {
+        const cur = currentRef.current;
+        if (goban && cur) {
+            const { width, height } = cur.puzzle.content;
             for (const mark of ["triangle", "square"] as const) {
-                for (const { x, y } of goban.engine.decodeMoves(marks[mark] ?? "")) {
+                for (const { x, y } of decodeMoves(cur.board.marks[mark] ?? "", width, height)) {
                     goban.setCustomMark(x, y, mark, true);
                 }
             }
