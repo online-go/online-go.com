@@ -17,36 +17,13 @@
 
 import * as React from "react";
 import { PlayerColor } from "goban";
-import { pgettext } from "@/lib/translate";
-import { EndlessGoal } from "@/lib/endless_puzzles";
+import { EndlessGoal, goalText } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleGoal.css";
 
 interface EndlessPuzzleGoalProps {
     goal: EndlessGoal;
     /** The colour to play on the board as shown, after any colour swap. */
     color: PlayerColor;
-}
-
-function goalText(goal: EndlessGoal, color: PlayerColor): string {
-    const black = color === "black";
-    switch (goal) {
-        case "kill":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: kill the marked stones")
-                : pgettext("Endless puzzle goal", "White to play: kill the marked stones");
-        case "live":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: save the marked stones")
-                : pgettext("Endless puzzle goal", "White to play: save the marked stones");
-        case "race":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: win the capturing race")
-                : pgettext("Endless puzzle goal", "White to play: win the capturing race");
-        case "gain":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: find the best move")
-                : pgettext("Endless puzzle goal", "White to play: find the best move");
-    }
 }
 
 export function EndlessPuzzleGoal({ goal, color }: EndlessPuzzleGoalProps): React.ReactElement {
