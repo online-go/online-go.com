@@ -78,6 +78,7 @@ describe("REPORT_CHECKLISTS resolved lists", () => {
         // not_reportable in Report.tsx today, but listed so the table stays complete —
         // see the doc comment on REPORT_CHECKLISTS.
         ["assess_ai_play", ["report.game_identified"]],
+        ["endless_puzzle", ["report.description_length"]],
         // moderator-only, no report-type requirements of their own.
         ["warning", []],
         ["troll", []],
