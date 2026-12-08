@@ -332,6 +332,7 @@ export interface DataSchema
     "announcement.last-type": string;
     "announcement.last-duration": number;
     "demo.settings": DemoSettings;
+    "endless-puzzles.anonymous-rating": { rating: number; deviation: number };
 
     "preferred-game-settings": rest_api.ChallengeDetails[];
 

@@ -122,6 +122,7 @@ export const defaults = {
     "one-click-submit-correspondence": false,
     "one-click-submit-live": true,
     "profanity-filter": { en: true } as { [cc: string]: true },
+    "endless-puzzles.difficulty": "normal" as "easier" | "normal" | "harder",
     "puzzle.randomize.color": true,
     "puzzle.randomize.transform": true,
     "puzzle.sound": true,

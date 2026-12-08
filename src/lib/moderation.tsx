@@ -38,6 +38,7 @@ export enum MODERATOR_POWERS {
     HANDLE_SANDBAGGING = 0b10000000,
     HANDLE_MALICIOUS_REPORT = 0b100000000,
     MODERATE_PEER_REVIEW = 0b1000000000,
+    HANDLE_ENDLESS_PUZZLES = 0b10000000000,
 }
 
 export const MOD_POWER_NAMES: { [key in MODERATOR_POWERS]: string } = {
@@ -75,6 +76,10 @@ export const MOD_POWER_NAMES: { [key in MODERATOR_POWERS]: string } = {
     [MODERATOR_POWERS.MODERATE_PEER_REVIEW]: pgettext(
         "A label for a moderator power",
         "Moderate Peer Review System",
+    ),
+    [MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES]: pgettext(
+        "A label for a moderator power",
+        "Handle endless puzzle reports",
     ),
 };
 
