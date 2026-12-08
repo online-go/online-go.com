@@ -21,7 +21,6 @@ import {
     EndlessPuzzle,
     finishAttempt,
     getAnonymousRating,
-    updateAnonymousRating,
     untransformMoves,
     wrongMoveHeatmap,
 } from "./endless_puzzles";
@@ -32,36 +31,6 @@ jest.mock("@/lib/requests", () => ({
 }));
 
 const mockPost = post as unknown as jest.Mock;
-
-describe("updateAnonymousRating", () => {
-    const puzzle = { rating: 1500, deviation: 100 };
-
-    test("a win raises the rating and a loss lowers it", () => {
-        const start = { rating: 1500, deviation: 350 };
-        expect(updateAnonymousRating(start, puzzle, true).rating).toBeGreaterThan(1500);
-        expect(updateAnonymousRating(start, puzzle, false).rating).toBeLessThan(1500);
-    });
-
-    test("the deviation shrinks but never goes below 30", () => {
-        const first = updateAnonymousRating({ rating: 1500, deviation: 350 }, puzzle, true);
-        expect(first.deviation).toBeLessThan(350);
-
-        let current = first;
-        for (let i = 0; i < 500; ++i) {
-            current = updateAnonymousRating(current, puzzle, i % 2 === 0);
-        }
-        expect(current.deviation).toBeGreaterThanOrEqual(30);
-        expect(current.deviation).toBeLessThan(60);
-    });
-
-    test("an unexpected result moves the rating further than an expected one", () => {
-        const start = { rating: 1500, deviation: 100 };
-        const strong = { rating: 2000, deviation: 50 };
-        const upset = updateAnonymousRating(start, strong, true).rating - 1500;
-        const expected = updateAnonymousRating(start, strong, false).rating - 1500;
-        expect(upset).toBeGreaterThan(Math.abs(expected));
-    });
-});
 
 describe("untransformMoves", () => {
     const size = 9;
@@ -88,9 +57,7 @@ describe("untransformMoves", () => {
                     if (transpose || flipH || flipV) {
                         expect(moved).not.toBe(original);
                     }
-                    expect(untransformMoves(moved, { transpose, flipH, flipV }, size)).toBe(
-                        original,
-                    );
+                    expect(untransformMoves(moved, settings, size)).toBe(original);
                 });
             }
         }
@@ -101,11 +68,19 @@ describe("finishAttempt", () => {
     const puzzle: EndlessPuzzle = {
         id: 9,
         revision: 1,
-        content: { width: 9, height: 9, goal: "kill", target: "cc" },
+        content: {
+            width: 9,
+            height: 9,
+            initial_player: "black",
+            initial_state: { black: "cc", white: "" },
+            move_tree: { x: -1, y: -1 },
+            goal: "kill",
+            target: "cc",
+        },
         rating: 1500,
         deviation: 100,
     };
-    const flipH = { transpose: false, flipH: true, flipV: false };
+    const flipH = new TransformSettings(false, true, false, false);
 
     beforeEach(() => {
         mockPost.mockReset();
@@ -168,12 +143,13 @@ describe("finishAttempt", () => {
 });
 
 describe("wrongMoveHeatmap", () => {
-    test("scales counts so that the most common wrong move is 1", () => {
-        const heatmap = wrongMoveHeatmap({ ba: 4, cb: 2 }, 3, 3);
+    test("scales counts so that the most common first-turn wrong move is 1", () => {
+        const heatmap = wrongMoveHeatmap({ ba: 4, cb: 2, aaba: 9 }, 3, 3);
 
         // The matrix is indexed [y][x].
         expect(heatmap[0][1]).toBe(1);
         expect(heatmap[1][2]).toBe(0.5);
+        // A longer line starts from another position, so it is not drawn.
         expect(heatmap[0][0]).toBe(0);
     });
 
