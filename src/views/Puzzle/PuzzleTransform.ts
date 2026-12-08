@@ -18,6 +18,7 @@
 /* spell-checker: disable */
 
 import { decodeMoves, encodeMoves, prettyCoordinates } from "goban";
+import * as preferences from "@/lib/preferences";
 
 export class TransformSettings {
     constructor(
@@ -35,6 +36,24 @@ export class TransformSettings {
         this.transform_x = false;
         this.zoom = false;
     }
+}
+
+/**
+ * Random transform flags from the randomize preferences. Each flag is a coin flip when its
+ * preference is on and the transform is allowed; zoom is left out.
+ */
+export function randomTransformFlags(
+    position_allowed: boolean = true,
+    color_allowed: boolean = true,
+): Pick<TransformSettings, "transform_color" | "transform_h" | "transform_v" | "transform_x"> {
+    const position = preferences.get("puzzle.randomize.transform") && position_allowed;
+    const color = preferences.get("puzzle.randomize.color") && color_allowed;
+    return {
+        transform_color: color && Math.random() > 0.5,
+        transform_h: position && Math.random() > 0.5,
+        transform_v: position && Math.random() > 0.5,
+        transform_x: position && Math.random() > 0.5,
+    };
 }
 
 export class PuzzleTransform {
