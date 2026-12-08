@@ -229,3 +229,34 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
         finish.hintUsed,
     );
 }
+
+/**
+ * Builds a goban heatmap, indexed [y][x], from counts of first wrong moves keyed by packed
+ * coordinate. The most common move maps to 1 and the others scale linearly. Coordinates that
+ * are malformed or off the board are ignored.
+ */
+export function wrongMoveHeatmap(
+    wrong_moves: Record<string, number>,
+    width: number,
+    height: number,
+): number[][] {
+    const heatmap: number[][] = Array.from({ length: height }, () => Array(width).fill(0));
+    let max = 0;
+    const points: Array<{ x: number; y: number; count: number }> = [];
+    for (const [move, count] of Object.entries(wrong_moves)) {
+        if (move.length !== 2 || !(count > 0)) {
+            continue;
+        }
+        const x = move.charCodeAt(0) - 97;
+        const y = move.charCodeAt(1) - 97;
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            continue;
+        }
+        points.push({ x, y, count });
+        max = Math.max(max, count);
+    }
+    for (const { x, y, count } of points) {
+        heatmap[y][x] = count / max;
+    }
+    return heatmap;
+}

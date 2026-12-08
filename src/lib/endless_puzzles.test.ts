@@ -23,6 +23,7 @@ import {
     getAnonymousRating,
     updateAnonymousRating,
     untransformMoves,
+    wrongMoveHeatmap,
 } from "./endless_puzzles";
 
 jest.mock("@/lib/requests", () => ({
@@ -163,5 +164,32 @@ describe("finishAttempt", () => {
         expect(mockPost).not.toHaveBeenCalled();
         expect(result.outcome).toBe("failed");
         expect(result.rating_after).toBeLessThan(before.rating);
+    });
+});
+
+describe("wrongMoveHeatmap", () => {
+    test("scales counts so that the most common wrong move is 1", () => {
+        const heatmap = wrongMoveHeatmap({ ba: 4, cb: 2 }, 3, 3);
+
+        // The matrix is indexed [y][x].
+        expect(heatmap[0][1]).toBe(1);
+        expect(heatmap[1][2]).toBe(0.5);
+        expect(heatmap[0][0]).toBe(0);
+    });
+
+    test("is all zeros when no wrong moves are recorded", () => {
+        expect(wrongMoveHeatmap({}, 2, 2)).toEqual([
+            [0, 0],
+            [0, 0],
+        ]);
+    });
+
+    test("ignores coordinates that are off the board or malformed", () => {
+        const heatmap = wrongMoveHeatmap({ zz: 10, a: 3, aa: 1 }, 2, 2);
+
+        expect(heatmap).toEqual([
+            [1, 0],
+            [0, 0],
+        ]);
     });
 });
