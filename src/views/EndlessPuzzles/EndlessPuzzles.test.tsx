@@ -19,7 +19,7 @@ import * as React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchNext, finishAttempt, NextResponse } from "@/lib/endless_puzzles";
+import { fetchNext, finishAttempt, NextResponse, postRating } from "@/lib/endless_puzzles";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
 import { toast } from "@/lib/toast";
@@ -30,7 +30,7 @@ jest.mock("@/lib/endless_puzzles", () => ({
     ...jest.requireActual("@/lib/endless_puzzles"),
     fetchNext: jest.fn(),
     finishAttempt: jest.fn(),
-    postVote: jest.fn(),
+    postRating: jest.fn(),
 }));
 
 jest.mock("@/lib/misc", () => ({
@@ -94,6 +94,7 @@ jest.mock("@/components/GobanView", () => {
 
 const mockFetchNext = fetchNext as unknown as jest.Mock;
 const mockFinishAttempt = finishAttempt as unknown as jest.Mock;
+const mockPostRating = postRating as unknown as jest.Mock;
 
 const SIGNED_IN_NEXT = {
     attempt_id: 5,
@@ -132,6 +133,7 @@ beforeEach(() => {
     mockGobans.length = 0;
     mockFetchNext.mockReset();
     mockFinishAttempt.mockReset();
+    mockPostRating.mockReset().mockResolvedValue(undefined);
     (toast as jest.Mock).mockReset();
     (errorAlerter as jest.Mock).mockReset();
     preferences.set("puzzle.randomize.color", true);
@@ -229,11 +231,11 @@ test("if loading fails after a void result, Next is offered again", async () => 
         lastGoban().emit("puzzle-correct-answer");
     });
 
-    expect(await screen.findByText("Next")).toBeInTheDocument();
+    expect(await screen.findAllByRole("button", { name: "Next" })).not.toHaveLength(0);
     expect(errorAlerter).toHaveBeenCalledTimes(1);
 });
 
-test("when the result is not recorded, Report is offered but not voting", async () => {
+test("when the result is not recorded, Report is offered but not rating", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockRejectedValue(new Error("down"));
     renderPage();
@@ -243,9 +245,65 @@ test("when the result is not recorded, Report is offered but not voting", async 
         lastGoban().emit("puzzle-wrong-answer");
     });
 
-    expect(await screen.findByText("Report")).toBeInTheDocument();
-    expect(screen.queryByTitle("Good puzzle")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Bad puzzle")).not.toBeInTheDocument();
+    expect(await screen.findByText("Your result could not be recorded.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
+    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+});
+
+test("a signed-in player rates the puzzle of the attempt with stars", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    const { container } = renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+    await screen.findByText("Rate puzzle");
+    fireEvent.click(container.querySelectorAll(".rate-puzzle .StarRating i")[3]);
+
+    expect(mockPostRating).toHaveBeenCalledWith(5, 4);
+});
+
+test("an anonymous player can neither rate nor report", async () => {
+    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    expect(await screen.findByText("Solved")).toBeInTheDocument();
+    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
+});
+
+test("Correct! loads the next puzzle only once the result is in", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    let resolveFinish: (value: { outcome: string }) => void = () => undefined;
+    mockFinishAttempt.mockReturnValue(
+        new Promise((resolve) => {
+            resolveFinish = resolve;
+        }),
+    );
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+    fireEvent.click(screen.getByText("Correct!"));
+    expect(mockFetchNext).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+        resolveFinish({ outcome: "solved" });
+    });
+    await screen.findByText("Solved");
+    fireEvent.click(screen.getByText("Correct!"));
+
+    await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
 });
 
 test("the target and rival stones are marked again on every move shown", async () => {

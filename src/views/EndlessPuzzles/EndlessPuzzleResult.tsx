@@ -17,52 +17,21 @@
 
 import * as React from "react";
 import { interpolate, pgettext } from "@/lib/translate";
-import { errorAlerter } from "@/lib/misc";
 import { rankString } from "@/lib/rank_utils";
-import { postVote, ResultResponse } from "@/lib/endless_puzzles";
-import { openReport } from "@/components/Report";
+import { ResultResponse } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleResult.css";
 
 interface EndlessPuzzleResultProps {
     /** Null when the result could not be recorded. */
     result: ResultResponse | null;
-    /** Null for anonymous players, who cannot vote or report. Voting also needs a recorded result. */
-    attemptId: number | null;
-    puzzleId: number;
-    loadingNext: boolean;
-    onNext: () => void;
 }
-
-type Vote = -1 | 0 | 1;
 
 function signed(n: number): string {
     return n > 0 ? `+${n}` : `${n}`;
 }
 
-export function EndlessPuzzleResult({
-    result,
-    attemptId,
-    puzzleId,
-    loadingNext,
-    onNext,
-}: EndlessPuzzleResultProps): React.ReactElement {
-    const [vote, setVote] = React.useState<Vote>(0);
-    const signedIn = attemptId !== null;
-
-    const castVote = (value: Vote) => {
-        if (!signedIn) {
-            return;
-        }
-        const next: Vote = vote === value ? 0 : value;
-        postVote(attemptId, next)
-            .then(() => setVote(next))
-            .catch(errorAlerter);
-    };
-
-    const report = () => {
-        openReport({ reported_endless_puzzle_id: puzzleId, report_type: "endless_puzzle" });
-    };
-
+/** The rated result of the first try: solved or not, the rating change and the new rank. */
+export function EndlessPuzzleResult({ result }: EndlessPuzzleResultProps): React.ReactElement {
     const solved = result?.outcome === "solved";
     const ratingChange =
         result?.rating_before !== undefined && result?.rating_after !== undefined
@@ -104,35 +73,6 @@ export function EndlessPuzzleResult({
                     "Endless puzzles: shown after the result is recorded",
                     "You can keep playing, or step through the moves to see the solution.",
                 )}
-            </div>
-
-            <div className="actions">
-                {signedIn && result && (
-                    <>
-                        <button
-                            className={"vote" + (vote === 1 ? " active" : "")}
-                            title={pgettext("Vote for an endless puzzle", "Good puzzle")}
-                            onClick={() => castVote(1)}
-                        >
-                            <i className="fa fa-thumbs-o-up" />
-                        </button>
-                        <button
-                            className={"vote" + (vote === -1 ? " active" : "")}
-                            title={pgettext("Vote against an endless puzzle", "Bad puzzle")}
-                            onClick={() => castVote(-1)}
-                        >
-                            <i className="fa fa-thumbs-o-down" />
-                        </button>
-                    </>
-                )}
-                {signedIn && (
-                    <button className="report" onClick={report}>
-                        {pgettext("Report an endless puzzle", "Report")}
-                    </button>
-                )}
-                <button className="primary next" onClick={onNext} disabled={loadingNext}>
-                    {pgettext("Go to the next endless puzzle", "Next")}
-                </button>
             </div>
         </div>
     );

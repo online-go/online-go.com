@@ -230,8 +230,9 @@ export async function postResult(
     return post(`${BASE}/attempts/${attemptId}/result`, { moves, hint_used: hintUsed });
 }
 
-export async function postVote(attemptId: number, vote: -1 | 0 | 1): Promise<void> {
-    await post(`${BASE}/attempts/${attemptId}/vote`, { vote });
+/** Rates the puzzle of a finished attempt, 1 to 5 stars. Rating again replaces the earlier stars. */
+export async function postRating(attemptId: number, stars: number): Promise<void> {
+    await post(`${BASE}/attempts/${attemptId}/rate`, { stars });
 }
 
 /**
