@@ -22,6 +22,7 @@ import {
     encodeMoves,
     GobanBounds,
     GobanRendererConfig,
+    LabelPosition,
     MoveTree,
     PlayerColor,
     PuzzleConfig,
@@ -189,9 +190,6 @@ function createGobanDiv(): HTMLDivElement {
 export function EndlessPuzzles(): React.ReactElement {
     const [difficulty, setDifficulty] = preferences.usePreference("endless-puzzles.difficulty");
     const [zoom, setZoom] = preferences.usePreference("puzzle.zoom");
-    const [labelPositioning, setLabelPositioning] = preferences.usePreference(
-        "label-positioning-puzzles",
-    );
     const [phase, setPhase] = React.useState<Phase>("loading");
     const [current, setCurrent] = React.useState<Current | null>(null);
     const [result, setResult] = React.useState<ResultResponse | null>(null);
@@ -476,9 +474,7 @@ export function EndlessPuzzles(): React.ReactElement {
         resetBoard();
     };
 
-    const toggleCoordinates = () => {
-        const label_position = labelPositioning === "all" ? "none" : "all";
-        setLabelPositioning(label_position);
+    const setLabelPosition = (label_position: LabelPosition) => {
         controllerRef.current?.goban.setLabelPosition(label_position);
     };
 
@@ -559,13 +555,12 @@ export function EndlessPuzzles(): React.ReactElement {
                     transform_color={current.transform.transform_color}
                     zoom={zoom}
                     zoomable={!!current.board.bounds}
-                    label_positioning={labelPositioning}
                     onToggleTransformX={() => toggleTransform("transform_x")}
                     onToggleTransformH={() => toggleTransform("transform_h")}
                     onToggleTransformV={() => toggleTransform("transform_v")}
                     onToggleTransformColor={() => toggleTransform("transform_color")}
                     onToggleZoom={toggleZoom}
-                    onToggleCoordinates={toggleCoordinates}
+                    onCoordinatesChange={setLabelPosition}
                 />
             </GobanView.Tab>
 
