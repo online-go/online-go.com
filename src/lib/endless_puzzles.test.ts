@@ -16,7 +16,21 @@
  */
 
 import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
-import { updateAnonymousRating, untransformMoves } from "./endless_puzzles";
+import { post } from "@/lib/requests";
+import {
+    EndlessPuzzle,
+    finishAttempt,
+    getAnonymousRating,
+    updateAnonymousRating,
+    untransformMoves,
+} from "./endless_puzzles";
+
+jest.mock("@/lib/requests", () => ({
+    get: jest.fn(),
+    post: jest.fn(),
+}));
+
+const mockPost = post as unknown as jest.Mock;
 
 describe("updateAnonymousRating", () => {
     const puzzle = { rating: 1500, deviation: 100 };
@@ -80,4 +94,74 @@ describe("untransformMoves", () => {
             }
         }
     }
+});
+
+describe("finishAttempt", () => {
+    const puzzle: EndlessPuzzle = {
+        id: 9,
+        revision: 1,
+        content: { width: 9, height: 9, goal: "kill", target: "cc" },
+        rating: 1500,
+        deviation: 100,
+    };
+    const flipH = { transpose: false, flipH: true, flipV: false };
+
+    beforeEach(() => {
+        mockPost.mockReset();
+    });
+
+    test("a signed-in player posts the moves in the served orientation", async () => {
+        mockPost.mockResolvedValue({ outcome: "void" });
+
+        const result = await finishAttempt({
+            attemptId: 5,
+            puzzle,
+            moves: "iabb",
+            transform: flipH,
+            solved: true,
+            hintUsed: true,
+        });
+
+        expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/result", {
+            moves: "aahb",
+            hint_used: true,
+        });
+        expect(result).toEqual({ outcome: "void" });
+    });
+
+    test("an anonymous player is graded locally and nothing is posted", async () => {
+        const before = getAnonymousRating();
+
+        const result = await finishAttempt({
+            attemptId: null,
+            puzzle,
+            moves: "aa",
+            transform: flipH,
+            solved: true,
+            hintUsed: false,
+        });
+
+        expect(mockPost).not.toHaveBeenCalled();
+        expect(result.outcome).toBe("solved");
+        expect(result.rating_before).toBe(before.rating);
+        expect(result.rating_after).toBeGreaterThan(before.rating);
+        expect(getAnonymousRating().rating).toBe(result.rating_after);
+    });
+
+    test("an anonymous player who used a hint fails, even with a correct answer", async () => {
+        const before = getAnonymousRating();
+
+        const result = await finishAttempt({
+            attemptId: null,
+            puzzle,
+            moves: "aa",
+            transform: flipH,
+            solved: true,
+            hintUsed: true,
+        });
+
+        expect(mockPost).not.toHaveBeenCalled();
+        expect(result.outcome).toBe("failed");
+        expect(result.rating_after).toBeLessThan(before.rating);
+    });
 });

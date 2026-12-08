@@ -18,6 +18,7 @@
 import { PuzzleConfig } from "goban";
 import * as data from "@/lib/data";
 import { get, post } from "@/lib/requests";
+import { rating_to_rank } from "@/lib/rank_utils";
 
 export type EndlessDifficulty = "easier" | "normal" | "harder";
 export type EndlessGoal = "live" | "kill" | "race" | "gain";
@@ -76,6 +77,19 @@ export interface MoveTransform {
     transpose: boolean;
     flipH: boolean;
     flipV: boolean;
+}
+
+export interface AttemptFinish {
+    /** Null for anonymous players, whose attempts the server does not record. */
+    attemptId: number | null | undefined;
+    puzzle: EndlessPuzzle;
+    /** The packed moves as played on the board on screen. */
+    moves: string;
+    /** The transform applied to the board on screen. */
+    transform: MoveTransform;
+    /** True when goban reported a correct answer. */
+    solved: boolean;
+    hintUsed: boolean;
 }
 
 const ANONYMOUS_RATING_KEY = "endless-puzzles.anonymous-rating";
@@ -180,4 +194,38 @@ export function untransformMoves(moves: string, t: MoveTransform, size: number):
         out += String.fromCharCode(97 + x, 97 + y);
     }
     return out;
+}
+
+/**
+ * Records the end of an attempt. A signed-in player's moves are mapped back to the served
+ * orientation and posted, and the server grades them. An anonymous player is graded here:
+ * only the local rating changes, and nothing is posted. A hint counts as a loss.
+ */
+export async function finishAttempt(finish: AttemptFinish): Promise<ResultResponse> {
+    const { attemptId, puzzle } = finish;
+    if (attemptId === null || attemptId === undefined) {
+        const solved = finish.solved && !finish.hintUsed;
+        const outcome = solved ? "solved" : "failed";
+        if (puzzle.rating === undefined || puzzle.deviation === undefined) {
+            return { outcome };
+        }
+        const before = getAnonymousRating();
+        const after = updateAnonymousRating(
+            before,
+            { rating: puzzle.rating, deviation: puzzle.deviation },
+            solved,
+        );
+        return {
+            outcome,
+            rating_before: before.rating,
+            rating_after: after.rating,
+            rank: rating_to_rank(after.rating),
+        };
+    }
+    const size = puzzle.content.width ?? 19;
+    return postResult(
+        attemptId,
+        untransformMoves(finish.moves, finish.transform, size),
+        finish.hintUsed,
+    );
 }
