@@ -161,6 +161,7 @@ export async function postVote(attemptId: number, vote: -1 | 0 | 1): Promise<voi
  * Maps packed moves played on a transformed board back to the served orientation.
  * `PuzzleTransform` transposes, then flips horizontally, then flips vertically, so the
  * inverse applies the flips in the opposite order and transposes last.
+ * Assumes a square board of the given `size`.
  */
 export function untransformMoves(moves: string, t: MoveTransform, size: number): string {
     let out = "";

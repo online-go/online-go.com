@@ -16,10 +16,10 @@
  */
 
 import * as React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import * as data from "@/lib/data";
-import { get } from "@/lib/requests";
+import { get, post } from "@/lib/requests";
 import { Report } from "./Report";
 
 // jest.mock is hoisted above the imports, so `get` is already the mock by the time
@@ -111,4 +111,27 @@ test("a preset type the dialog does offer survives the wait for the game data", 
 
     await waitFor(() => expect(offeredTypes()).toContain("sandbagging_assessment"));
     expect(typePicker().value).toBe("sandbagging_assessment");
+});
+
+test("an endless puzzle report needs no reported user and sends the puzzle id", async () => {
+    (post as unknown as jest.Mock).mockResolvedValue({});
+    render(<Report reported_endless_puzzle_id={42} report_type="endless_puzzle" />);
+
+    const button = await screen.findByRole("button", { name: "Report Puzzle" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    const [url, payload] = (post as unknown as jest.Mock).mock.calls[0];
+    expect(url).toBe("moderation/incident");
+    expect(payload).toMatchObject({
+        report_type: "endless_puzzle",
+        reported_endless_puzzle_id: 42,
+    });
+});
+
+test("endless_puzzle is not offered without a puzzle id", async () => {
+    render(<Report reported_user_id={ACCUSED} />);
+    await waitFor(() => expect(offeredTypes().length).toBeGreaterThan(0));
+    expect(offeredTypes()).not.toContain("endless_puzzle");
 });
