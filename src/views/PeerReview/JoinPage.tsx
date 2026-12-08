@@ -21,7 +21,7 @@ import { useUser } from "@/lib/hooks";
 import { errorAlerter, ignore } from "@/lib/misc";
 import { browserHistory } from "@/lib/ogsHistory";
 import { alert } from "@/lib/swal_config";
-import { _, interpolate, llm_pgettext, pgettext } from "@/lib/translate";
+import { _, interpolate, llm_pgettext, npgettext, pgettext } from "@/lib/translate";
 import { AvailabilityNotice } from "./AvailabilityNotice";
 import { fetchMyProfile, joinPool, patchProfile } from "./api";
 import { HonorificTable } from "./HonorificTable";
@@ -110,6 +110,9 @@ export function JoinPage(): React.ReactElement {
     );
 
     const guide = "Peer review guide, a DO or DON'T for volunteer reviewers";
+    // The copy's numbers stand in until the live values arrive.
+    const claimHours = rules ? rules.claim_hours : 48;
+    const graceHours = rules ? rules.grace_hours : 24;
     const couldNotLoad = pgettext(
         "Shown in place of a peer review table when the server values could not be loaded",
         "The current values could not be loaded.",
@@ -180,14 +183,26 @@ export function JoinPage(): React.ReactElement {
                 </p>
                 <p>
                     {interpolate(
-                        pgettext(
-                            "Peer review guide, a DO for volunteer reviewers; {{hours}} and {{grace}} are numbers of hours",
-                            "Please complete each review within {{hours}} hours. The site will show you a clock on your OGS user page. If you go over the limit, you will have {{grace}} hours before your review times out and returns to the queue.",
+                        npgettext(
+                            "Peer review guide, a DO for volunteer reviewers; {{hours}} is a number of hours",
+                            "Please complete each review within {{hours}} hour.",
+                            "Please complete each review within {{hours}} hours.",
+                            claimHours,
                         ),
-                        {
-                            hours: rules ? rules.claim_hours : 48,
-                            grace: rules ? rules.grace_hours : 24,
-                        },
+                        { hours: claimHours },
+                    )}{" "}
+                    {pgettext(
+                        "Peer review guide, a DO for volunteer reviewers",
+                        "The site will show you a clock on your My queue tab.",
+                    )}{" "}
+                    {interpolate(
+                        npgettext(
+                            "Peer review guide, a DO for volunteer reviewers; {{grace}} is a number of hours",
+                            "If you go over the limit, you will have {{grace}} hour before your review times out and returns to the queue.",
+                            "If you go over the limit, you will have {{grace}} hours before your review times out and returns to the queue.",
+                            graceHours,
+                        ),
+                        { grace: graceHours },
                     )}
                 </p>
                 <p>
@@ -247,7 +262,7 @@ export function JoinPage(): React.ReactElement {
             <p>
                 {llm_pgettext(
                     "On the become a peer reviewer page, above the join button",
-                    "When you are ready, please click the Join button below. You will then be taken to your own queue tab, where you can pick the range of games you want to review, and then see the current requests updated in real time.",
+                    "When you are ready, please click the Join button below. You will then be taken to your own queue tab, where you can pick the range of games you want to review, and then see the current requests.",
                 )}
             </p>
             {joinControls}

@@ -28,6 +28,14 @@ import { StarRating } from "@/views/PeerReview/StarRating";
 import type { ReviewFeedbackStatus } from "@/views/PeerReview/types";
 import "./PeerReviewFeedbackPanel.css";
 
+/** Whether the requester can no longer change their rating: delivered, lodged as none, or the window has closed. */
+function feedbackFrozen(status: ReviewFeedbackStatus): boolean {
+    const fb = status.feedback;
+    const closed =
+        status.feedback_due_at !== null && new Date(status.feedback_due_at).getTime() <= Date.now();
+    return (fb !== null && (fb.delivered || fb.none_provided)) || (closed && fb === null);
+}
+
 interface PeerReviewFeedbackPanelProps {
     reviewId: number;
 }
@@ -82,7 +90,12 @@ export function PeerReviewFeedbackPanel({
     }, [reviewId, apply, anonymous]);
 
     React.useEffect(() => {
-        if (status?.role === "requester" && status.state === "submitted" && !introShown.current) {
+        if (
+            status?.role === "requester" &&
+            status.state === "submitted" &&
+            !feedbackFrozen(status) &&
+            !introShown.current
+        ) {
             introShown.current = true;
             triggerFlow("peer-review-feedback-intro");
         }
@@ -117,9 +130,7 @@ export function PeerReviewFeedbackPanel({
     }
 
     const fb = status.feedback;
-    const closed =
-        status.feedback_due_at !== null && new Date(status.feedback_due_at).getTime() <= Date.now();
-    const frozen = (fb !== null && (fb.delivered || fb.none_provided)) || (closed && fb === null);
+    const frozen = feedbackFrozen(status);
     const save = () => {
         if (score === null) {
             return;

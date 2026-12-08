@@ -167,3 +167,19 @@ test("reviewer: no guidelines pulldown and no flow", async () => {
     ).toBeNull();
     expect(triggerFlow).not.toHaveBeenCalled();
 });
+
+test("requester whose feedback is already delivered: pulldown present, no intro flow", async () => {
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({
+        ...base,
+        role: "requester",
+        review_seen_at: "x",
+        feedback: { score: 4, text: "", none_provided: false, delivered: true },
+    });
+    const triggerFlow = jest.fn();
+    renderPanel(triggerFlow);
+    await flush();
+    expect(
+        screen.getByRole("button", { name: "Expand here to see the rating guidelines" }),
+    ).toBeTruthy();
+    expect(triggerFlow).not.toHaveBeenCalled();
+});

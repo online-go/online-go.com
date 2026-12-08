@@ -20,7 +20,7 @@ import { Link } from "react-router-dom";
 import { Collapsible } from "@/components/Collapsible/Collapsible";
 import { useUser } from "@/lib/hooks";
 import { longRankString } from "@/lib/rank_utils";
-import { _, interpolate, llm_pgettext, pgettext } from "@/lib/translate";
+import { _, interpolate, llm_pgettext, npgettext, pgettext } from "@/lib/translate";
 import { AvailabilityNotice } from "./AvailabilityNotice";
 import { PeerReviewIntro } from "./PeerReviewIntro";
 import { usePeerReviewRules } from "./usePeerReviewRules";
@@ -76,9 +76,11 @@ export function RequestInfoPage(): React.ReactElement {
             <p>
                 {rules
                     ? interpolate(
-                          pgettext(
-                              "On the request a peer review page",
+                          npgettext(
+                              "On the request a peer review page; {{days}} is a number of days",
+                              "You can request one review every day.",
                               "You can request one review every {{days}} days.",
+                              rules.cooldown_days,
                           ),
                           { days: rules.cooldown_days },
                       )

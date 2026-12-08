@@ -27,6 +27,7 @@ jest.mock("@/lib/translate", () => ({
     _: (s: string) => s,
     pgettext: (_c: string, s: string) => s,
     llm_pgettext: (_c: string, s: string) => s,
+    npgettext: (_c: string, one: string, many: string, n: number) => (n === 1 ? one : many),
     interpolate: (s: string, p: Record<string, unknown> | unknown[]) =>
         Array.isArray(p)
             ? s.replace(/%s/g, () => String(p.shift()))
@@ -119,4 +120,26 @@ test("anonymous: sign-in line, no join button, prose present", async () => {
     expect(screen.getByText("Sign in to join the reviewer pool.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "I agree, join the pool" })).toBeNull();
     expect(screen.getByText(/On the board, we are adversaries/)).toBeTruthy();
+});
+
+test("a one hour claim or grace reads in the singular", async () => {
+    mockedHook.usePeerReviewRules.mockReturnValue({
+        rules: { ...live, claim_hours: 1, grace_hours: 1 },
+        loaded: true,
+    });
+    renderPage();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Expand here to see the DOs and DON'Ts" }));
+    expect(screen.getByText(/within 1 hour\./)).toBeTruthy();
+    expect(screen.getByText(/1 hour before your review times out/)).toBeTruthy();
+});
+
+test("the guide describes the clock's real home and does not promise live updates", async () => {
+    mockedHook.usePeerReviewRules.mockReturnValue({ rules: live, loaded: true });
+    renderPage();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Expand here to see the DOs and DON'Ts" }));
+    expect(screen.getByText(/clock on your My queue tab/)).toBeTruthy();
+    expect(screen.queryByText(/on your OGS user page/)).toBeNull();
+    expect(screen.queryByText(/updated in real time/)).toBeNull();
 });

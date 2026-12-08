@@ -26,6 +26,7 @@ jest.mock("@/lib/translate", () => ({
     _: (s: string) => s,
     pgettext: (_c: string, s: string) => s,
     llm_pgettext: (_c: string, s: string) => s,
+    npgettext: (_c: string, one: string, many: string, n: number) => (n === 1 ? one : many),
     interpolate: (s: string, p: Record<string, unknown> | unknown[]) =>
         Array.isArray(p)
             ? s.replace(/%s/g, () => String(p.shift()))
@@ -93,4 +94,14 @@ test("anonymous: step 1 is plain text", () => {
     renderPage();
     expect(screen.queryByRole("link", { name: "Go to your OGS user page" })).toBeNull();
     expect(screen.getByText("Go to your OGS user page")).toBeTruthy();
+});
+
+test("a one day cooldown reads in the singular", () => {
+    mockedHook.usePeerReviewRules.mockReturnValue({
+        rules: { ...live, cooldown_days: 1 },
+        loaded: true,
+    });
+    renderPage();
+    expect(screen.getByText(/one review every day\./)).toBeTruthy();
+    expect(screen.queryByText(/1 days/)).toBeNull();
 });
