@@ -708,8 +708,9 @@ Import `expectOGSClickableByName` from `@helpers/matchers` if the file does not 
 - [ ] **Step 2: Run the e2e test against the local stack**
 
 Precondition: the Task 1 endpoint is running in the local Django container (the `ogs` checkout is on the same branch; `make django-hup` from the ogs root if the route 404s). Run from the ogs-ui root:
-`yarn test:e2e -- --grep "peer review"`
-Expected: the peer review spec passes.
+`yarn test:e2e -- e2e-tests/peer-review/peer-review.spec.ts`
+Expected: both tests in the peer review spec pass. (A `--grep "peer review"` matches only the
+first of them.)
 
 - [ ] **Step 3: Check by hand in the browser at http://localhost:8080**: `/peer-review/request` and `/peer-review/join` show the prose with the pulldowns collapsed; expanding the rank table shows the long rank names; open a submitted peer review as its requester and confirm the help flow appears once, and does not appear on reload.
 
