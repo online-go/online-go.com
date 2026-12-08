@@ -434,7 +434,7 @@ Structure, in order inside `<div className="RequestInfoPage container">`:
 1. `<h2>` "Request a peer review" (existing string), `<AvailabilityNotice />`.
 2. `<PeerReviewIntro />`.
 3. `<h3>` copy "Requesting a Peer Review is easy:" then `<ol>` of the four steps (copy). Step 1 wraps "Go to your OGS user page" in `<Link to={/user/view/${user.id}}>` when signed in, plain text when anonymous.
-4. `<p>` "You can request one review every {{days}} days. You will receive a site notification when your review is claimed, and another when it is complete." with `cooldown_days`; while `rules` is null: "You can request one review at a time. You will receive ..." (the one-at-a-time rule is unconditional).
+4. `<p>` "You can request one review every {{days}} days." (`npgettext`, singular "every day") then "You will receive a site notification when your review is claimed, and another when it is complete." with `cooldown_days`; while `rules` is null: "You can request one review at a time. You will receive ..." (the one-at-a-time rule is unconditional).
 5. `<p>` "Take a look at the <Link to="/peer-review">Peer Review Queue</Link> for current wait times."
 6. `<Collapsible summary="Expand here for more information">` with `<p>` copy "In order to request a peer review, your game must meet the following criteria:" and `<ul>`:
    - copy: "Be A% complete. We want to give our reviewers enough moves to work with." (placeholder comment)
@@ -533,8 +533,8 @@ Structure inside `<div className="JoinPage container">`:
 2. `<h3>` copy "Becoming a Peer Reviewer is easy:" and `<ol>`: "Read through the Peer Review Guide below", "Click the Join button at the bottom". (The copy's "Click LEARN MORE" step is dropped: the guide is on this page.)
 3. `<h3>` "Peer review guide".
    - `<h4>` "1. Rank differential", `<p>` copy paragraph, `<Collapsible summary="Expand to see the rank table">`: `<RankTable rules={rules} />` when rules, else `<p>` "The current rank table could not be loaded."
-   - `<h4>` "2. Peer review guide", `<p>` copy paragraph, `<Collapsible summary="Expand here to see the DOs and DON'Ts">`: `<h5>` "DO", the six DO paragraphs, `<h5>` "DON'T", the four DON'T paragraphs (copy). The second DO paragraph is interpolated: "Please complete each review within {{hours}} hours. The site will show you a clock on your OGS user page. If you go over the limit, you will have {{grace}} hours before your review times out and returns to the queue." with `claim_hours` and `grace_hours`; while rules is null use 48 and 24 (the copy's numbers).
-4. `<h3>` "Become a peer reviewer", `<p>` copy "When you are ready, please click the Join button below. ...", then the existing join controls block unchanged (anonymous text, "I agree, join the pool", "Rejoin the pool", "Open my queue" + "Leave the pool").
+   - `<h4>` "2. Peer review guide", `<p>` copy paragraph, `<Collapsible summary="Expand here to see the DOs and DON'Ts">`: `<h5>` "DO", the six DO paragraphs, `<h5>` "DON'T", the four DON'T paragraphs (copy). The second DO paragraph is three sentences, the first and last pluralised with `npgettext` on the count: "Please complete each review within {{hours}} hour(s)." / "The site will show you a clock on your My queue tab." / "If you go over the limit, you will have {{grace}} hour(s) before your review times out and returns to the queue." with `claim_hours` and `grace_hours`; while rules is null use 48 and 24 (the copy's numbers). The copy says "on your OGS user page", but the claim clock lives on the My queue tab, so the page says that.
+4. `<h3>` "Become a peer reviewer", `<p>` copy "When you are ready, please click the Join button below. ..." with its closing "updated in real time" dropped (the queue loads on demand; there is no live update), then the existing join controls block unchanged (anonymous text, "I agree, join the pool", "Rejoin the pool", "Open my queue" + "Leave the pool").
 5. `<Collapsible summary="Expand here to learn about the review rating and honorific system">`: `<h4>` "Reviewer feedback and rank system", the copy's two-form paragraph and bullet pair, `<p>` "These are the rating guidelines provided to requesters:", `<RatingGuidelines />`, the two "Reviewer Rank is the average" and "Reviewer Honorific" paragraphs, `<p>` "The honorifics are awarded in the following manner:", `<HonorificTable rows={rules.honorific_table} />` when rules, else the could-not-load line.
 
 Remove the old three-bullet guidelines list and the old intro paragraph.
@@ -645,7 +645,7 @@ test("reviewer: no guidelines pulldown and no flow", async () => {
 });
 ```
 
-The first test's `markReviewSeen` resolution re-applies status after the first; the `toHaveBeenCalledTimes(1)` pins Review Focus 4.
+The first test's `markReviewSeen` resolution re-applies status after the first; the `toHaveBeenCalledTimes(1)` pins Review Focus 4. A third test gives a requester whose feedback is already `delivered` and asserts the flow is not triggered: the intro is for a review the requester can still rate, so the trigger condition also requires the feedback not to be frozen.
 
 - [ ] **Step 2: Run them to verify they fail.** Run: `yarn jest src/views/Game/PeerReviewFeedbackPanel`. Expected: the two new tests FAIL, the four existing ones PASS.
 
