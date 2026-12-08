@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { _, moment } from "@/lib/translate";
+import { _, moment, pgettext } from "@/lib/translate";
 import { PaginatedTable } from "@/components/PaginatedTable";
 import { Player } from "@/components/Player";
 import { MiniGoban } from "@/components/MiniGoban";
@@ -57,6 +57,10 @@ export class PuzzleList extends React.PureComponent<{}, PuzzleListState> {
                             </h2>
 
                             <div>
+                                <Link to="/puzzles/endless" className="endless-puzzles-link">
+                                    {pgettext("Link to the endless puzzle page", "Endless puzzles")}
+                                </Link>
+
                                 {(!user.anonymous || null) && (
                                     <Link to={`/puzzle-collections/${user.id}`}>
                                         {_("My puzzles")}
