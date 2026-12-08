@@ -348,7 +348,7 @@ export function Report(props: ReportProperties): React.ReactElement {
             return false;
         }
 
-        if (!reported_user_id) {
+        if (!reported_user_id && category.type !== "endless_puzzle") {
             return false;
         }
 
@@ -461,6 +461,12 @@ export function Report(props: ReportProperties): React.ReactElement {
                             {_("Player")}: {username}
                         </>
                     )}
+                    {(reported_endless_puzzle_id || null) && (
+                        <div>
+                            {pgettext("Label of the reported endless puzzle", "Puzzle")}:{" "}
+                            {reported_endless_puzzle_id}
+                        </div>
+                    )}
                     {(game_id || null) && (
                         <div>
                             {_("Game")}: {game_id}
@@ -541,7 +547,9 @@ export function Report(props: ReportProperties): React.ReactElement {
                     </button>
                 ) : (
                     <button className="primary" onClick={createReport} disabled={!canSubmit()}>
-                        {_("Report User")}
+                        {category?.type === "endless_puzzle"
+                            ? pgettext("Button to report an endless puzzle", "Report Puzzle")
+                            : _("Report User")}
                     </button>
                 )}
             </div>
