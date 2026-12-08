@@ -38,15 +38,4 @@
         font-size: 0.9rem;
         text-align: center;
     }
-
-    .actions {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 0.5rem;
-    }
-
-    .vote.active {
-        color: var(--primary);
-    }
 }

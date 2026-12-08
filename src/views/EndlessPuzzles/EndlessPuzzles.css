@@ -23,31 +23,19 @@
         gap: 1rem;
     }
 
-    .submitting,
-    .standing {
+    .submitting {
         text-align: center;
         padding: 0.5rem;
     }
 
-    .feedback {
-        text-align: center;
-        font-weight: 700;
-
-        &.correct {
-            color: var(--success);
-        }
-
-        &.wrong {
-            color: var(--reject);
-        }
-    }
-
-    .endless-puzzle-bottom {
+    .endless-puzzle-info {
         display: flex;
         flex-direction: column;
         align-items: center;
         gap: 0.5rem;
         padding: 0.5rem;
+        color: var(--shade1);
+        font-size: 0.9rem;
     }
 }
 
