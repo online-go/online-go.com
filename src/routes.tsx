@@ -91,6 +91,7 @@ import { useData } from "./lib/hooks";
 import { MainSection } from "@/components/MainSection";
 import { AccessibilityMenu } from "@/components/AccessibilityMenu";
 import { RecentlyBlocked } from "@moderator-ui/RecentlyBlocked";
+import { EndlessPuzzleDetail, EndlessPuzzleList } from "@moderator-ui/EndlessPuzzles";
 import {
     FairPlay,
     FairPlayActions,
@@ -453,6 +454,11 @@ export const routes = (
                 <Route path="/moderator/fair-play-search" element={<FairPlaySearch />} />
                 <Route path="/moderator/fair-play-actions" element={<FairPlayActions />} />
                 <Route path="/moderator/fair-play-logic-dump" element={<FairPlayLogicDump />} />
+                <Route path="/moderator/endless-puzzles" element={<EndlessPuzzleList />} />
+                <Route
+                    path="/moderator/endless-puzzles/:puzzle_id"
+                    element={<EndlessPuzzleDetail />}
+                />
                 <Route path="/admin/firewall" element={<Firewall />} />
                 <Route path="/admin/online_leagues" element={<OnlineLeaguesAdmin />} />
                 <Route path="/whats-new" element={<WhatsNew />} />

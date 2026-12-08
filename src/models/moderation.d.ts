@@ -112,7 +112,9 @@ declare namespace rest_api {
             | "no_thrown_game"
             | "not_thrown_game_cancel"
             | "informal_warn_escaper"
-            | "informal_warn_escaper_and_annul";
+            | "informal_warn_escaper_and_annul"
+            | "retire_endless_puzzle"
+            | "endless_puzzle_ok";
 
         // Regrettably, there's another definition of Vote in goban ServerToClient.ts
         // I wonder how we unify the rest_api and goban interfaces...
@@ -145,6 +147,7 @@ declare namespace rest_api {
             reported_game_black?: number;
             reported_game_move?: number;
             reported_review: number;
+            reported_endless_puzzle?: number | null;
             reported_conversation: ReportedConversation;
             url: string;
             moderator: PlayerCacheEntry;
