@@ -33,8 +33,6 @@ import {
 import type { PlayerCacheEntry } from "@/lib/player_cache";
 import { GobanController } from "@/lib/GobanController";
 import { goban_view_mode, GobanView, GobanViewRef } from "@/components/GobanView";
-import { Markdown } from "@/components/Markdown";
-import { StarRating } from "@/components/StarRating";
 import { Resizable } from "@/components/Resizable";
 import * as preferences from "@/lib/preferences";
 import * as data from "@/lib/data";
@@ -46,6 +44,9 @@ import { alert } from "@/lib/swal_config";
 import { PuzzleInfo } from "./PuzzleInfo";
 import { PuzzleLibrary } from "./PuzzleLibrary";
 import { PuzzleSettings } from "./PuzzleSettings";
+import { PuzzleControls } from "./PuzzleControls";
+import { PuzzleFeedback } from "./PuzzleFeedback";
+import { PuzzleRating } from "./PuzzleRating";
 import "./Puzzle.css";
 
 type TransformationOptions = "x" | "h" | "v" | "color" | "zoom";
@@ -210,7 +211,6 @@ export function Puzzle(): React.ReactElement {
     const ref_collection = React.useRef<HTMLSelectElement>(null);
     const ref_name = React.useRef<HTMLInputElement>(null);
     const ref_puzzle_type = React.useRef<HTMLSelectElement>(null);
-    const next_link = React.useRef<HTMLAnchorElement>(null);
 
     // Refs for values needed inside goban callbacks (avoid stale closures)
     const stateRef = React.useRef(state);
@@ -1254,29 +1254,29 @@ export function Puzzle(): React.ReactElement {
                 )}
 
                 <GobanView.Tab id="puzzle-controls" type="always">
-                    <div className="puzzle-controls-top">
-                        {!show_correct && !state.show_wrong && (
-                            <div className="game-state">{turn_text}</div>
-                        )}
-                        {(have_content || null) && renderPuzzleContent(show_correct)}
-                    </div>
-                    <div className="puzzle-controls-bottom">
-                        {state.rated && (
-                            <div className="rate-puzzle rate-puzzle-compact">
-                                <StarRating
-                                    value={state.my_rating}
-                                    rated={state.rated}
-                                    onChange={ratePuzzle}
+                    <PuzzleControls
+                        heading={!show_correct && !state.show_wrong ? turn_text : undefined}
+                        bottom={
+                            <>
+                                {state.rated && (
+                                    <PuzzleRating
+                                        compact
+                                        value={state.my_rating}
+                                        rated={state.rated}
+                                        onChange={ratePuzzle}
+                                    />
+                                )}
+                                <PuzzleInfo
+                                    name={state.name}
+                                    collection_name={playState.collection.name}
+                                    owner={loadedState.owner}
+                                    rank={state.rank || 0}
                                 />
-                            </div>
-                        )}
-                        <PuzzleInfo
-                            name={state.name}
-                            collection_name={playState.collection.name}
-                            owner={loadedState.owner}
-                            rank={state.rank || 0}
-                        />
-                    </div>
+                            </>
+                        }
+                    >
+                        {(have_content || null) && renderPuzzleContent(show_correct)}
+                    </PuzzleControls>
                 </GobanView.Tab>
 
                 <GobanView.Tab
@@ -1331,52 +1331,23 @@ export function Puzzle(): React.ReactElement {
         const next_id = findSiblingPuzzleId(state.puzzle_collection_summary, state.id, 1);
 
         return (
-            <div className="puzzle-node-content">
-                {(show_correct || null) && (
-                    <Link to={next_id ? `/puzzle/${next_id}` : `#`} className="success">
-                        <i className="fa fa-check-circle-o"></i> {_("Correct!")}
-                    </Link>
-                )}
-
-                {(state.show_wrong || null) && (
-                    <>
-                        <div className="incorrect">
-                            <i className="fa fa-times-circle-o reject-text"></i> {_("Incorrect")}
-                        </div>
-                        <div className="try-again">
-                            <button className="try-again-button" onClick={doReset}>
-                                <i className="fa fa-refresh"></i> {_("Try again")}
-                            </button>
-                        </div>
-                    </>
-                )}
-
-                <div className="content">
-                    {(goban.engine.cur_move.parent == null || null) && (
-                        <Markdown source={goban.engine.puzzle_description} />
-                    )}
-                    {(goban.engine.cur_move.text || null) && (
-                        <Markdown source={goban.engine.cur_move.text} />
-                    )}
-                </div>
-
+            <PuzzleFeedback
+                goban={goban}
+                show_correct={show_correct}
+                show_wrong={state.show_wrong}
+                next_to={next_id ? `/puzzle/${next_id}` : undefined}
+                onTryAgain={doReset}
+            >
                 {(show_correct || null) && (
                     <>
-                        <div className="rate-puzzle">
-                            <div className="rate-puzzle-label">{_("Rate puzzle")}</div>
-                            <StarRating
-                                value={state.rated ? state.my_rating : (state.rating ?? 0)}
-                                rated={state.rated}
-                                onChange={ratePuzzle}
-                            />
-                        </div>
+                        <PuzzleRating
+                            value={state.rated ? state.my_rating : (state.rating ?? 0)}
+                            rated={state.rated}
+                            onChange={ratePuzzle}
+                        />
                         <div className="actions">
                             {((next_id !== 0 && next_id !== state.id) || null) && (
-                                <Link
-                                    ref={next_link}
-                                    to={`/puzzle/${next_id}`}
-                                    className="btn primary"
-                                >
+                                <Link to={`/puzzle/${next_id}`} className="btn primary">
                                     {_("Next")}
                                 </Link>
                             )}
@@ -1391,7 +1362,7 @@ export function Puzzle(): React.ReactElement {
                         </div>
                     </>
                 )}
-            </div>
+            </PuzzleFeedback>
         );
     }
 
