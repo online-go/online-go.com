@@ -27,7 +27,7 @@ interface EndlessPuzzleResultProps {
     /** Null when the result could not be recorded. */
     result: ResultResponse | null;
     /** Null for anonymous players, who cannot vote or report. Voting also needs a recorded result. */
-    attemptId: number | null | undefined;
+    attemptId: number | null;
     puzzleId: number;
     loadingNext: boolean;
     onNext: () => void;
@@ -47,7 +47,7 @@ export function EndlessPuzzleResult({
     onNext,
 }: EndlessPuzzleResultProps): React.ReactElement {
     const [vote, setVote] = React.useState<Vote>(0);
-    const signedIn = attemptId !== null && attemptId !== undefined;
+    const signedIn = attemptId !== null;
 
     const castVote = (value: Vote) => {
         if (!signedIn) {

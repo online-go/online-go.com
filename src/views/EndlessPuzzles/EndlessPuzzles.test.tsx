@@ -23,13 +23,14 @@ import { fetchNext, finishAttempt, NextResponse } from "@/lib/endless_puzzles";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
 import { toast } from "@/lib/toast";
+import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
 jest.mock("@/lib/endless_puzzles", () => ({
+    ...jest.requireActual("@/lib/endless_puzzles"),
     fetchNext: jest.fn(),
     finishAttempt: jest.fn(),
     postVote: jest.fn(),
-    getAnonymousRating: () => ({ rating: 1500, deviation: 350 }),
 }));
 
 jest.mock("@/lib/misc", () => ({
@@ -101,13 +102,15 @@ jest.mock("@/components/GobanView", () => {
 const mockFetchNext = fetchNext as unknown as jest.Mock;
 const mockFinishAttempt = finishAttempt as unknown as jest.Mock;
 
-const SIGNED_IN_NEXT: NextResponse = {
+const SIGNED_IN_NEXT = {
     attempt_id: 5,
-    rank: 20,
+    rating: 1500,
     deviation: 100,
     puzzle: {
         id: 9,
         revision: 1,
+        rating: 1600,
+        deviation: 90,
         content: {
             width: 9,
             height: 9,
@@ -118,7 +121,7 @@ const SIGNED_IN_NEXT: NextResponse = {
             target: "dd",
         },
     },
-};
+} satisfies NextResponse;
 
 function renderPage() {
     return render(
@@ -218,7 +221,7 @@ test("on a transformed board the goal names the colour on screen", async () => {
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({
             solved: true,
-            transform: { transpose: true, flipH: true, flipV: true, swapColors: true },
+            transform: new TransformSettings(true, true, true, true),
         }),
     );
 });
@@ -252,14 +255,19 @@ test("when the result is not recorded, Report is offered but not voting", async 
     expect(screen.queryByTitle("Bad puzzle")).not.toBeInTheDocument();
 });
 
-test("the target stones are marked again on every move shown", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+test("the target and rival stones are marked again on every move shown", async () => {
+    const puzzle = SIGNED_IN_NEXT.puzzle;
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        puzzle: { ...puzzle, content: { ...puzzle.content, goal: "race", rival: "cc" } },
+    });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: win the capturing race");
 
     act(() => {
         lastGoban().emit("cur_move", { move_number: 1 });
     });
 
     expect(lastGoban().setCustomMark).toHaveBeenCalledWith(3, 3, "triangle", true);
+    expect(lastGoban().setCustomMark).toHaveBeenCalledWith(2, 2, "square", true);
 });

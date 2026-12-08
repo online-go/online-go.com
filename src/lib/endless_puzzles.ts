@@ -15,24 +15,54 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { PuzzleConfig } from "goban";
+import {
+    decodeMoves,
+    encodeMoves,
+    GobanBounds,
+    GobanEngineInitialState,
+    MoveTreeJson,
+    PlayerColor,
+    PuzzleConfig,
+} from "goban";
 import * as data from "@/lib/data";
+import { dup } from "@/lib/misc";
 import { get, post } from "@/lib/requests";
 import { rating_to_rank } from "@/lib/rank_utils";
+import { pgettext } from "@/lib/translate";
+import { Glicko2Entry, glicko2_update } from "@/views/RatingCalculator/glicko2";
+import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 
 export type EndlessDifficulty = "easier" | "normal" | "harder";
 export type EndlessGoal = "live" | "kill" | "race" | "gain";
 export type EndlessOutcome = "solved" | "failed" | "void";
 
+export const DIFFICULTIES: EndlessDifficulty[] = ["easier", "normal", "harder"];
+
+export function difficultyLabel(difficulty: EndlessDifficulty): string {
+    switch (difficulty) {
+        case "easier":
+            return pgettext("Endless puzzle difficulty", "Easier");
+        case "normal":
+            return pgettext("Endless puzzle difficulty", "Normal");
+        case "harder":
+            return pgettext("Endless puzzle difficulty", "Harder");
+    }
+}
+
 /** A puzzle as stored by the server: a goban PuzzleConfig plus the endless-mode fields. */
 export interface EndlessPuzzleContent extends PuzzleConfig {
+    width: number;
+    height: number;
+    initial_player: PlayerColor;
+    initial_state: GobanEngineInitialState;
+    move_tree: MoveTreeJson;
     goal: EndlessGoal;
-    /** Packed coordinates of the stones the goal is about. */
-    target: string;
+    /** Packed coordinates of the stones the goal is about. Absent for `gain`. */
+    target?: string;
     /** Packed coordinates of the opposing group, for `race`. */
     rival?: string;
     /** The crop, or absent for the whole board. */
-    bounds?: { top: number; bottom: number; left: number; right: number };
+    bounds?: GobanBounds;
     /** Packed coordinates of the area of the fight. */
     region?: string;
     /** Packed coordinate of the last move played. */
@@ -43,25 +73,27 @@ export interface EndlessPuzzle {
     id: number;
     revision: number;
     content: EndlessPuzzleContent;
-    /** Present for anonymous players only. */
-    rating?: number;
-    deviation?: number;
+    rating: number;
+    deviation: number;
 }
 
 /** `puzzle` is null when no puzzle is available for the player. */
-export interface NextResponse {
-    puzzle: EndlessPuzzle | null;
-    /** Null for anonymous players. */
-    attempt_id?: number | null;
-    /** The signed-in player's current rank index (v5 scale). */
-    rank?: number;
-    deviation?: number;
-}
+export type NextResponse =
+    | { puzzle: null }
+    | {
+          puzzle: EndlessPuzzle;
+          /** Null for anonymous players. */
+          attempt_id: number | null;
+          /** The player's rating and deviation, in rating points. */
+          rating: number;
+          deviation: number;
+      };
 
 /** For a `void` outcome the server sends only `outcome`. */
 export interface ResultResponse {
     outcome: EndlessOutcome;
-    first_wrong_move?: string | null;
+    /** Packed moves from the root through the first wrong move; empty when there was none. */
+    wrong_line?: string;
     rating_before?: number;
     rating_after?: number;
     rank?: number;
@@ -73,35 +105,54 @@ export interface AnonymousRating {
     deviation: number;
 }
 
-export interface MoveTransform {
-    transpose: boolean;
-    flipH: boolean;
-    flipV: boolean;
+/** A goban puzzle config without the endless-mode fields, and the marks and crop for it. */
+export interface EndlessBoard {
+    puzzle: PuzzleConfig;
+    /** Packed coordinates: the target (triangle), the rival group (square), the last move (circle). */
+    marks: { triangle?: string; square?: string; circle?: string };
+    bounds?: GobanBounds;
 }
 
 export interface AttemptFinish {
     /** Null for anonymous players, whose attempts the server does not record. */
-    attemptId: number | null | undefined;
+    attemptId: number | null;
     puzzle: EndlessPuzzle;
     /** The packed moves as played on the board on screen. */
     moves: string;
     /** The transform applied to the board on screen. */
-    transform: MoveTransform;
+    transform: TransformSettings;
     /** True when goban reported a correct answer. */
     solved: boolean;
     hintUsed: boolean;
 }
 
 const ANONYMOUS_RATING_KEY = "endless-puzzles.anonymous-rating";
-const DEFAULT_RATING = 1500;
-const DEFAULT_DEVIATION = 350;
-const MIN_DEVIATION = 30;
-const MAX_DEVIATION = 350;
-const MIN_RATING = 100;
-const MAX_RATING = 6000;
-const GLICKO_Q = Math.LN10 / 400;
 
 const BASE = "endless_puzzles";
+
+/** Splits stored content into the goban puzzle, the marks and the crop. */
+export function splitContent(content: EndlessPuzzleContent): EndlessBoard {
+    const {
+        goal: _goal,
+        target,
+        rival,
+        bounds,
+        region: _region,
+        last_move,
+        ...puzzle
+    } = dup(content);
+    const marks: EndlessBoard["marks"] = {};
+    if (target) {
+        marks.triangle = target;
+    }
+    if (rival) {
+        marks.square = rival;
+    }
+    if (last_move) {
+        marks.circle = last_move;
+    }
+    return { puzzle, marks, bounds };
+}
 
 export function getAnonymousRating(): AnonymousRating {
     const stored = data.get(ANONYMOUS_RATING_KEY);
@@ -113,38 +164,27 @@ export function getAnonymousRating(): AnonymousRating {
     ) {
         return { rating: stored.rating, deviation: stored.deviation };
     }
-    return { rating: DEFAULT_RATING, deviation: DEFAULT_DEVIATION };
-}
-
-function glickoG(deviation: number): number {
-    return (
-        1 / Math.sqrt(1 + (3 * GLICKO_Q * GLICKO_Q * deviation * deviation) / (Math.PI * Math.PI))
-    );
+    const { rating, deviation } = new Glicko2Entry();
+    return { rating, deviation };
 }
 
 /**
- * A single-match Glicko-1 update of the anonymous player's rating, stored locally.
- * A hint counts as a loss, so callers pass `solved = false` for it.
+ * A one-match Glicko-2 update of the anonymous player's rating, stored locally.
+ * glicko2_update clamps to the same bounds as the server's anonymous clamps. The volatility
+ * is not stored, so each update starts from the default; its step 6 widens the deviation
+ * before the match, which keeps the rating moving after many puzzles.
  */
-export function updateAnonymousRating(
+function updateAnonymousRating(
     current: AnonymousRating,
-    puzzle: { rating: number; deviation: number },
+    puzzle: EndlessPuzzle,
     solved: boolean,
 ): AnonymousRating {
-    const g = glickoG(puzzle.deviation);
-    const expected = 1 / (1 + Math.pow(10, (-g * (current.rating - puzzle.rating)) / 400));
-    const d2_inverse = GLICKO_Q * GLICKO_Q * g * g * expected * (1 - expected);
-    const precision = 1 / (current.deviation * current.deviation) + d2_inverse;
-
-    const rating = current.rating + (GLICKO_Q / precision) * g * ((solved ? 1 : 0) - expected);
-    const deviation = Math.sqrt(1 / precision);
-
-    const updated = {
-        rating: Math.min(MAX_RATING, Math.max(MIN_RATING, rating)),
-        deviation: Math.min(MAX_DEVIATION, Math.max(MIN_DEVIATION, deviation)),
-    };
-    data.set(ANONYMOUS_RATING_KEY, updated);
-    return updated;
+    const { rating, deviation } = glicko2_update(
+        new Glicko2Entry(current.rating, current.deviation),
+        [[new Glicko2Entry(puzzle.rating, puzzle.deviation), solved ? 1 : 0]],
+    );
+    data.set(ANONYMOUS_RATING_KEY, { rating, deviation });
+    return { rating, deviation };
 }
 
 export async function fetchNext(difficulty: EndlessDifficulty): Promise<NextResponse> {
@@ -177,23 +217,18 @@ export async function postVote(attemptId: number, vote: -1 | 0 | 1): Promise<voi
  * inverse applies the flips in the opposite order and transposes last.
  * Assumes a square board of the given `size`.
  */
-export function untransformMoves(moves: string, t: MoveTransform, size: number): string {
-    let out = "";
-    for (let i = 0; i + 1 < moves.length; i += 2) {
-        let x = moves.charCodeAt(i) - 97;
-        let y = moves.charCodeAt(i + 1) - 97;
-        if (t.flipV) {
-            y = size - 1 - y;
-        }
-        if (t.flipH) {
-            x = size - 1 - x;
-        }
-        if (t.transpose) {
-            [x, y] = [y, x];
-        }
-        out += String.fromCharCode(97 + x, 97 + y);
-    }
-    return out;
+export function untransformMoves(moves: string, settings: TransformSettings, size: number): string {
+    return encodeMoves(
+        decodeMoves(moves, size, size).map(({ x, y }) => {
+            if (settings.transform_v) {
+                y = size - 1 - y;
+            }
+            if (settings.transform_h) {
+                x = size - 1 - x;
+            }
+            return settings.transform_x ? { x: y, y: x } : { x, y };
+        }),
+    );
 }
 
 /**
@@ -203,53 +238,44 @@ export function untransformMoves(moves: string, t: MoveTransform, size: number):
  */
 export async function finishAttempt(finish: AttemptFinish): Promise<ResultResponse> {
     const { attemptId, puzzle } = finish;
-    if (attemptId === null || attemptId === undefined) {
+    if (attemptId === null) {
         const solved = finish.solved && !finish.hintUsed;
-        const outcome = solved ? "solved" : "failed";
-        if (puzzle.rating === undefined || puzzle.deviation === undefined) {
-            return { outcome };
-        }
         const before = getAnonymousRating();
-        const after = updateAnonymousRating(
-            before,
-            { rating: puzzle.rating, deviation: puzzle.deviation },
-            solved,
-        );
+        const after = updateAnonymousRating(before, puzzle, solved);
         return {
-            outcome,
+            outcome: solved ? "solved" : "failed",
             rating_before: before.rating,
             rating_after: after.rating,
             rank: rating_to_rank(after.rating),
         };
     }
-    const size = puzzle.content.width ?? 19;
     return postResult(
         attemptId,
-        untransformMoves(finish.moves, finish.transform, size),
+        untransformMoves(finish.moves, finish.transform, puzzle.content.width),
         finish.hintUsed,
     );
 }
 
 /**
- * Builds a goban heatmap, indexed [y][x], from counts of first wrong moves keyed by packed
- * coordinate. The most common move maps to 1 and the others scale linearly. Coordinates that
- * are malformed or off the board are ignored.
+ * Builds a goban heatmap, indexed [y][x], of the first-turn wrong moves: the wrong lines of
+ * one move. Longer lines start from other positions, so they are not drawn on the initial
+ * position. The most common move maps to 1 and the others scale linearly. Moves that are
+ * off the board are ignored.
  */
 export function wrongMoveHeatmap(
-    wrong_moves: Record<string, number>,
+    wrong_lines: Record<string, number>,
     width: number,
     height: number,
 ): number[][] {
     const heatmap: number[][] = Array.from({ length: height }, () => Array(width).fill(0));
     let max = 0;
     const points: Array<{ x: number; y: number; count: number }> = [];
-    for (const [move, count] of Object.entries(wrong_moves)) {
-        if (move.length !== 2 || !(count > 0)) {
+    for (const [line, count] of Object.entries(wrong_lines)) {
+        if (line.length !== 2 || !(count > 0)) {
             continue;
         }
-        const x = move.charCodeAt(0) - 97;
-        const y = move.charCodeAt(1) - 97;
-        if (x < 0 || x >= width || y < 0 || y >= height) {
+        const [{ x, y }] = decodeMoves(line, width, height);
+        if (x < 0 || y < 0) {
             continue;
         }
         points.push({ x, y, count });

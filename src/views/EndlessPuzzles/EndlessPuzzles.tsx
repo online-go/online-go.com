@@ -29,54 +29,56 @@ import {
 import { interpolate, pgettext } from "@/lib/translate";
 import { dup, errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
-import { rank_deviation, rank_to_rating, rankString, rating_to_rank } from "@/lib/rank_utils";
+import { rank_deviation, rankString, rating_to_rank } from "@/lib/rank_utils";
 import { sfx } from "@/lib/sfx";
 import { toast } from "@/lib/toast";
 import { GobanController } from "@/lib/GobanController";
 import { GobanView } from "@/components/GobanView";
 import {
+    DIFFICULTIES,
+    difficultyLabel,
+    EndlessBoard,
     EndlessDifficulty,
     EndlessPuzzle,
-    EndlessPuzzleContent,
     fetchNext,
     finishAttempt,
-    getAnonymousRating,
-    MoveTransform,
     ResultResponse,
+    splitContent,
 } from "@/lib/endless_puzzles";
 import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
 import "./EndlessPuzzles.css";
 
-interface BoardTransform extends MoveTransform {
-    swapColors: boolean;
-}
-
+/** The attempt in progress. */
 interface Current {
     puzzle: EndlessPuzzle;
     /** Null for anonymous players. */
-    attemptId: number | null | undefined;
-    transform: BoardTransform;
+    attemptId: number | null;
+    transform: TransformSettings;
+    /** The puzzle, marks and crop as shown, with the transform applied. */
+    board: EndlessBoard;
+    /** Set once the result has been sent; play after that is not rated. */
+    finished: boolean;
 }
 
-/** The player's puzzle rank, and its uncertainty in ranks when it is known. */
+/** The player's puzzle rank, and its uncertainty in ranks. */
 interface Standing {
     rank: number;
-    deviation?: number;
+    deviation: number;
 }
 
 type Phase = "loading" | "empty" | "error" | "playing" | "submitting" | "finished";
 
-function randomTransform(): BoardTransform {
+function randomTransform(): TransformSettings {
     const position = preferences.get("puzzle.randomize.transform");
     const color = preferences.get("puzzle.randomize.color");
-    return {
-        transpose: position && Math.random() > 0.5,
-        flipH: position && Math.random() > 0.5,
-        flipV: position && Math.random() > 0.5,
-        swapColors: color && Math.random() > 0.5,
-    };
+    return new TransformSettings(
+        color && Math.random() > 0.5,
+        position && Math.random() > 0.5,
+        position && Math.random() > 0.5,
+        position && Math.random() > 0.5,
+    );
 }
 
 function transformPacked(
@@ -112,43 +114,38 @@ function transformBounds(
 }
 
 function colorOnScreen(current: Current): PlayerColor {
-    const served = current.puzzle.content.initial_player ?? "black";
-    if (!current.transform.swapColors) {
+    const served = current.puzzle.content.initial_player;
+    if (!current.transform.transform_color) {
         return served;
     }
     return served === "black" ? "white" : "black";
 }
 
-function gobanConfig(current: Current, board_div: HTMLDivElement): GobanRendererConfig {
-    const content: EndlessPuzzleContent = dup(current.puzzle.content);
-    const {
-        goal: _goal,
-        target,
-        rival: _rival,
-        bounds,
-        region: _region,
-        last_move,
-        ...served
-    } = content;
-    served.initial_player = served.initial_player ?? "black";
-    served.initial_state = served.initial_state ?? { black: "", white: "" };
-    const width = served.width ?? 19;
-    const height = served.height ?? 19;
-
-    const { transpose, flipH, flipV, swapColors } = current.transform;
-    const transform = new PuzzleTransform(
-        new TransformSettings(swapColors, flipH, transpose, flipV),
-    );
-    transform.transformPuzzle(served);
-
-    const marks: { [mark: string]: string } = {};
-    if (target) {
-        marks.triangle = transformPacked(transform, served, target, width, height);
+/** The served puzzle, its marks and its crop, as shown with the transform applied. */
+function transformedBoard(puzzle: EndlessPuzzle, settings: TransformSettings): EndlessBoard {
+    const { width, height } = puzzle.content;
+    const board = splitContent(puzzle.content);
+    const transform = new PuzzleTransform(settings);
+    transform.transformPuzzle(board.puzzle);
+    const marks: EndlessBoard["marks"] = {};
+    for (const [mark, moves] of Object.entries(board.marks)) {
+        marks[mark as keyof EndlessBoard["marks"]] = transformPacked(
+            transform,
+            board.puzzle,
+            moves,
+            width,
+            height,
+        );
     }
-    if (last_move) {
-        marks.circle = transformPacked(transform, served, last_move, width, height);
-    }
+    return {
+        puzzle: board.puzzle,
+        marks,
+        bounds:
+            board.bounds && transformBounds(transform, board.puzzle, board.bounds, width, height),
+    };
+}
 
+function gobanConfig(board: EndlessBoard, board_div: HTMLDivElement): GobanRendererConfig {
     const label_position = preferences.get("label-positioning-puzzles");
     return {
         draw_top_labels: label_position === "all" || label_position.indexOf("top") >= 0,
@@ -159,22 +156,18 @@ function gobanConfig(current: Current, board_div: HTMLDivElement): GobanRenderer
         server_socket: undefined,
         square_size: 4,
         puzzle_player_move_mode: "free",
-        ...served,
+        ...dup(board.puzzle),
         board_div,
         interactive: true,
         mode: "puzzle",
         puzzle_opponent_move_mode: "automatic",
         getPuzzlePlacementSetting: () => ({ mode: "play" }),
-        bounds:
-            bounds && preferences.get("puzzle.zoom")
-                ? transformBounds(transform, served, bounds, width, height)
-                : undefined,
-        marks,
+        bounds: preferences.get("puzzle.zoom") ? board.bounds : undefined,
+        marks: { ...board.marks },
     };
 }
 
-function anonymousStanding(): Standing {
-    const { rating, deviation } = getAnonymousRating();
+function toStanding(rating: number, deviation: number): Standing {
     return { rank: rating_to_rank(rating), deviation: rank_deviation(rating, deviation) };
 }
 
@@ -201,14 +194,10 @@ export function EndlessPuzzles(): React.ReactElement {
     }
     const controllerRef = React.useRef<GobanController | null>(null);
     const currentRef = React.useRef<Current | null>(null);
-    /** Set once the attempt's result has been sent; play after that is not rated. */
-    const finishedRef = React.useRef(false);
     /** Bumped by every load and on unmount, so that late responses are dropped. */
     const loadTokenRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
     const loadNextRef = React.useRef<() => void>(() => undefined);
-    /** Packed coordinates of the target stones on the board as shown. */
-    const targetRef = React.useRef("");
 
     const destroyBoard = React.useCallback(() => {
         controllerRef.current?.destroy();
@@ -218,10 +207,10 @@ export function EndlessPuzzles(): React.ReactElement {
     const finish = React.useCallback((solved: boolean, hintUsed: boolean) => {
         const cur = currentRef.current;
         const goban = controllerRef.current?.goban;
-        if (finishedRef.current || !cur || !goban) {
+        if (!cur || cur.finished || !goban) {
             return;
         }
-        finishedRef.current = true;
+        cur.finished = true;
         setPhase("submitting");
         const token = loadTokenRef.current;
         finishAttempt({
@@ -281,7 +270,7 @@ export function EndlessPuzzles(): React.ReactElement {
         if (preferences.get("puzzle.sound")) {
             sfx.play("tutorial-pass");
         }
-        if (finishedRef.current) {
+        if (currentRef.current?.finished) {
             setFeedback("correct");
         } else {
             finish(true, false);
@@ -292,7 +281,7 @@ export function EndlessPuzzles(): React.ReactElement {
         if (preferences.get("puzzle.sound")) {
             sfx.play("tutorial-fail");
         }
-        if (finishedRef.current) {
+        if (currentRef.current?.finished) {
             setFeedback("wrong");
         } else {
             finish(false, false);
@@ -305,11 +294,14 @@ export function EndlessPuzzles(): React.ReactElement {
         }
         lastMoveNumberRef.current = move.move_number;
 
-        // goban keeps marks per move, so the target marks are put on every move shown.
+        // goban keeps marks per move, so the group marks are put on every move shown.
         const goban = controllerRef.current?.goban;
-        if (goban && targetRef.current) {
-            for (const { x, y } of goban.engine.decodeMoves(targetRef.current)) {
-                goban.setCustomMark(x, y, "triangle", true);
+        const marks = currentRef.current?.board.marks;
+        if (goban && marks) {
+            for (const mark of ["triangle", "square"] as const) {
+                for (const { x, y } of goban.engine.decodeMoves(marks[mark] ?? "")) {
+                    goban.setCustomMark(x, y, mark, true);
+                }
             }
         }
     }, []);
@@ -321,9 +313,7 @@ export function EndlessPuzzles(): React.ReactElement {
             while (div.firstChild) {
                 div.removeChild(div.firstChild);
             }
-            const config = gobanConfig(cur, div);
-            targetRef.current = config.marks?.triangle ?? "";
-            const controller = new GobanController(config);
+            const controller = new GobanController(gobanConfig(cur.board, div));
             controllerRef.current = controller;
             const goban = controller.goban;
             goban.setMode("puzzle");
@@ -355,27 +345,19 @@ export function EndlessPuzzles(): React.ReactElement {
                     setPhase("empty");
                     return;
                 }
+                const transform = randomTransform();
                 const cur: Current = {
                     puzzle: response.puzzle,
                     attemptId: response.attempt_id,
-                    transform: randomTransform(),
+                    transform,
+                    board: transformedBoard(response.puzzle, transform),
+                    finished: false,
                 };
                 currentRef.current = cur;
-                finishedRef.current = false;
                 buildBoard(cur);
                 setCurrent(cur);
                 setPhase("playing");
-                if (response.rank !== undefined) {
-                    setStanding({
-                        rank: response.rank,
-                        deviation:
-                            response.deviation !== undefined
-                                ? rank_deviation(rank_to_rating(response.rank), response.deviation)
-                                : undefined,
-                    });
-                } else {
-                    setStanding(anonymousStanding());
-                }
+                setStanding(toStanding(response.rating, response.deviation));
             })
             .catch((err: unknown) => {
                 if (token !== loadTokenRef.current) {
@@ -440,9 +422,11 @@ export function EndlessPuzzles(): React.ReactElement {
         <label className="difficulty">
             {pgettext("Endless puzzle difficulty setting", "Difficulty")}{" "}
             <select value={difficulty} onChange={changeDifficulty}>
-                <option value="easier">{pgettext("Endless puzzle difficulty", "Easier")}</option>
-                <option value="normal">{pgettext("Endless puzzle difficulty", "Normal")}</option>
-                <option value="harder">{pgettext("Endless puzzle difficulty", "Harder")}</option>
+                {DIFFICULTIES.map((d) => (
+                    <option key={d} value={d}>
+                        {difficultyLabel(d)}
+                    </option>
+                ))}
             </select>
         </label>
     );
@@ -522,21 +506,13 @@ export function EndlessPuzzles(): React.ReactElement {
                 <div className="endless-puzzle-bottom">
                     {!finished && standing && (
                         <div className="standing">
-                            {standing.deviation !== undefined
-                                ? interpolate(
-                                      pgettext(
-                                          "Endless puzzles: rank and uncertainty in ranks",
-                                          "Your puzzle rank: %s ± %s",
-                                      ),
-                                      [
-                                          rankString(standing.rank, true),
-                                          standing.deviation.toFixed(1),
-                                      ],
-                                  )
-                                : interpolate(
-                                      pgettext("Endless puzzles: rank", "Your puzzle rank: %s"),
-                                      [rankString(standing.rank, true)],
-                                  )}
+                            {interpolate(
+                                pgettext(
+                                    "Endless puzzles: rank and uncertainty in ranks",
+                                    "Your puzzle rank: %s ± %s",
+                                ),
+                                [rankString(standing.rank, true), standing.deviation.toFixed(1)],
+                            )}
                         </div>
                     )}
                     {difficultySelect}
