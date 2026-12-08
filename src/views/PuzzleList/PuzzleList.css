@@ -75,9 +75,8 @@
     }
 
     .rating {
-        .fa-star,
-        .fa-star-half-o {
-            color: #ffb74d;
+        .fa-star, .fa-star-half-o {
+            color: #FFB74D;
         }
     }
 }

@@ -54,15 +54,22 @@ class MockGoban {
             getMoveStringToThisPoint: () => "aa",
             findBranchesWithCorrectAnswer: () => [],
         },
+        decodeMoves: (moves: string) => {
+            const out = [];
+            for (let i = 0; i + 1 < moves.length; i += 2) {
+                out.push({ x: moves.charCodeAt(i) - 97, y: moves.charCodeAt(i + 1) - 97 });
+            }
+            return out;
+        },
     };
     on(event: string, listener: Listener) {
         (this.listeners[event] ??= []).push(listener);
     }
-    emit(event: string) {
-        (this.listeners[event] ?? []).forEach((listener) => listener());
+    emit(event: string, ...args: unknown[]) {
+        (this.listeners[event] ?? []).forEach((listener) => listener(...args));
     }
     setMode() {}
-    setCustomMark() {}
+    setCustomMark = jest.fn();
     deleteCustomMark() {}
 }
 
@@ -214,4 +221,45 @@ test("on a transformed board the goal names the colour on screen", async () => {
             transform: { transpose: true, flipH: true, flipV: true, swapColors: true },
         }),
     );
+});
+
+test("if loading fails after a void result, Next is offered again", async () => {
+    mockFetchNext.mockResolvedValueOnce(SIGNED_IN_NEXT).mockRejectedValueOnce(new Error("down"));
+    mockFinishAttempt.mockResolvedValue({ outcome: "void" });
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    expect(await screen.findByText("Next")).toBeInTheDocument();
+    expect(errorAlerter).toHaveBeenCalledTimes(1);
+});
+
+test("when the result is not recorded, Report is offered but not voting", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockRejectedValue(new Error("down"));
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-wrong-answer");
+    });
+
+    expect(await screen.findByText("Report")).toBeInTheDocument();
+    expect(screen.queryByTitle("Good puzzle")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Bad puzzle")).not.toBeInTheDocument();
+});
+
+test("the target stones are marked again on every move shown", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("cur_move", { move_number: 1 });
+    });
+
+    expect(lastGoban().setCustomMark).toHaveBeenCalledWith(3, 3, "triangle", true);
 });

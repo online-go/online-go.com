@@ -207,6 +207,8 @@ export function EndlessPuzzles(): React.ReactElement {
     const loadTokenRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
     const loadNextRef = React.useRef<() => void>(() => undefined);
+    /** Packed coordinates of the target stones on the board as shown. */
+    const targetRef = React.useRef("");
 
     const destroyBoard = React.useCallback(() => {
         controllerRef.current?.destroy();
@@ -302,6 +304,14 @@ export function EndlessPuzzles(): React.ReactElement {
             setFeedback(null);
         }
         lastMoveNumberRef.current = move.move_number;
+
+        // goban keeps marks per move, so the target marks are put on every move shown.
+        const goban = controllerRef.current?.goban;
+        if (goban && targetRef.current) {
+            for (const { x, y } of goban.engine.decodeMoves(targetRef.current)) {
+                goban.setCustomMark(x, y, "triangle", true);
+            }
+        }
     }, []);
 
     const buildBoard = React.useCallback(
@@ -311,7 +321,9 @@ export function EndlessPuzzles(): React.ReactElement {
             while (div.firstChild) {
                 div.removeChild(div.firstChild);
             }
-            const controller = new GobanController(gobanConfig(cur, div));
+            const config = gobanConfig(cur, div);
+            targetRef.current = config.marks?.triangle ?? "";
+            const controller = new GobanController(config);
             controllerRef.current = controller;
             const goban = controller.goban;
             goban.setMode("puzzle");
@@ -373,6 +385,9 @@ export function EndlessPuzzles(): React.ReactElement {
                 errorAlerter(err);
                 if (!currentRef.current) {
                     setPhase("error");
+                } else {
+                    // After a void result the old board is still up; offer Next again.
+                    setPhase((p) => (p === "submitting" ? "finished" : p));
                 }
             });
     }, [buildBoard, destroyBoard]);
