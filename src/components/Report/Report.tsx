@@ -57,7 +57,8 @@ export type ReportType =
     | "other"
     | "warning" // for moderators only
     | "troll" // system generated, for moderators only
-    | "malicious_report";
+    | "malicious_report"
+    | "endless_puzzle";
 
 export interface ReportDescription {
     type: ReportType;
@@ -78,6 +79,7 @@ interface ReportProperties {
     reported_user_id?: number;
     reported_game_id?: number;
     reported_review_id?: number;
+    reported_endless_puzzle_id?: number;
     report_type?: ReportType;
     reported_conversation?: ReportedConversation;
     onClose?: () => void;
@@ -165,6 +167,14 @@ export const report_categories: ReportDescription[] = [
         not_reportable: true, // Reports of this type result from the AI detector process, not from a player
     },
     {
+        type: "endless_puzzle",
+        title: pgettext("Report an endless puzzle", "Broken Puzzle"),
+        description: pgettext(
+            "Report an endless puzzle",
+            "The puzzle is wrong, unclear or does not have a single correct answer. Please describe the problem in the text box below.",
+        ),
+    },
+    {
         type: "other",
         title: pgettext("User is reporting something else", "Other"),
         description: pgettext(
@@ -202,6 +212,7 @@ export function Report(props: ReportProperties): React.ReactElement {
         reported_conversation,
         reported_game_id,
         reported_review_id,
+        reported_endless_puzzle_id,
     } = props;
 
     const [username, set_username] = React.useState<string>(
@@ -241,6 +252,8 @@ export function Report(props: ReportProperties): React.ReactElement {
         .filter((x) => has_moderator_powers || !x.cm_only)
         // malicious_report is offered only while viewing a score-cheating report
         .filter((x) => x.type !== "malicious_report" || source_report_type === "score_cheating")
+        // endless_puzzle is offered only when a puzzle is being reported
+        .filter((x) => x.type !== "endless_puzzle" || reported_endless_puzzle_id !== undefined)
         .filter((x) => !isSandbaggingReportType(x.type) || x.type === sandbagging_type);
 
     // A type the dialog does not offer counts as no selection, whether a caller
@@ -370,6 +383,7 @@ export function Report(props: ReportProperties): React.ReactElement {
             reported_user_id: reported_user_id,
             reported_game_id: game_id,
             reported_review_id: review_id,
+            reported_endless_puzzle_id,
         };
         if (report_type === "malicious_report" && source_report_url_ref.current) {
             payload.url = source_report_url_ref.current;
