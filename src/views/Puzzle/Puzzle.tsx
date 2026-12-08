@@ -36,11 +36,11 @@ import { goban_view_mode, GobanView, GobanViewRef } from "@/components/GobanView
 import { Resizable } from "@/components/Resizable";
 import * as preferences from "@/lib/preferences";
 import * as data from "@/lib/data";
-import { sfx } from "@/lib/sfx";
 import { TransformSettings, PuzzleTransform } from "./PuzzleTransform";
 import { PuzzleNavigation } from "./PuzzleNavigation";
 import { PuzzleEditor, getAllPuzzleCollections } from "./PuzzleEditing";
 import { alert } from "@/lib/swal_config";
+import { clearHintMarks, playPuzzleSound, showHintMarks } from "./puzzlePlay";
 import { PuzzleInfo } from "./PuzzleInfo";
 import { PuzzleLibrary } from "./PuzzleLibrary";
 import { PuzzleSettings } from "./PuzzleSettings";
@@ -223,8 +223,7 @@ export function Puzzle(): React.ReactElement {
     const removeHints = React.useCallback(() => {
         const goban = gobanRef.current;
         if (goban) {
-            const move = goban.engine.cur_move;
-            move.branches.forEach((item) => goban.deleteCustomMark(item.x, item.y, "hint", true));
+            clearHintMarks(goban);
         }
         setState({ hintsOn: false });
     }, []);
@@ -251,9 +250,7 @@ export function Puzzle(): React.ReactElement {
     }, [removeHints, syncState]);
 
     const onWrongAnswer = React.useCallback(() => {
-        if (preferences.get("puzzle.sound")) {
-            sfx.play("tutorial-fail");
-        }
+        playPuzzleSound(false);
         setState({
             show_correct: false,
             show_wrong: true,
@@ -283,9 +280,7 @@ export function Puzzle(): React.ReactElement {
             return;
         }
 
-        if (preferences.get("puzzle.sound")) {
-            sfx.play("tutorial-pass");
-        }
+        playPuzzleSound(true);
 
         post(`puzzles/${pid}/solutions`, {
             time_elapsed: Date.now() - solveTimeStartRef.current,
@@ -1081,11 +1076,7 @@ export function Puzzle(): React.ReactElement {
 
         if (stateRef.current.hintsOn) {
             removeHints();
-        } else if (!goban.engine.cur_move.correct_answer) {
-            const branches = goban.engine.cur_move.findBranchesWithCorrectAnswer();
-            branches.forEach((branch) => {
-                goban.setCustomMark(branch.x, branch.y, "hint", true);
-            });
+        } else if (showHintMarks(goban)) {
             setState({ hintsOn: true });
         }
     }, [removeHints]);
