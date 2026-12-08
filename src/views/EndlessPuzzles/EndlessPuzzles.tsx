@@ -75,6 +75,9 @@ interface Current {
     board: EndlessBoard;
     /** Set once the result has been sent; play after that is not rated. */
     resultSent: boolean;
+    /** The player reached a correct answer or saw a hint; either lets them go to the next puzzle. */
+    solved: boolean;
+    hintShown: boolean;
 }
 
 type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform_color";
@@ -148,6 +151,7 @@ function gobanConfig(board: EndlessBoard, board_div: HTMLDivElement): GobanRende
             board_div,
             preferences.get("puzzle.zoom") ? board.bounds : undefined,
         ),
+        puzzle_description: "",
         puzzle_player_move_mode: puzzle.puzzle_player_move_mode ?? "free",
         puzzle_opponent_move_mode: "automatic",
         marks: { ...board.marks },
@@ -250,6 +254,9 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const onCorrectAnswer = React.useCallback(() => {
         playPuzzleSound(true);
+        if (currentRef.current) {
+            currentRef.current.solved = true;
+        }
         setFeedback("correct");
         finish(true, false);
     }, [finish]);
@@ -327,6 +334,8 @@ export function EndlessPuzzles(): React.ReactElement {
                     transform,
                     board: transformedBoard(response.puzzle, transform),
                     resultSent: false,
+                    solved: false,
+                    hintShown: false,
                 };
                 currentRef.current = cur;
                 buildBoard(cur);
@@ -365,6 +374,9 @@ export function EndlessPuzzles(): React.ReactElement {
         if (hintsOn) {
             removeHints();
         } else if (showHintMarks(goban)) {
+            if (currentRef.current) {
+                currentRef.current.hintShown = true;
+            }
             setHintsOn(true);
             finish(false, true);
         }
@@ -384,11 +396,14 @@ export function EndlessPuzzles(): React.ReactElement {
         controllerRef.current?.goban.showPrevious();
     }, []);
 
-    const next = React.useCallback(() => {
-        if (phase === "finished" && !loadingNext) {
+    const canMoveOn = (cur: Current | null): boolean =>
+        phase === "finished" && !!cur && (cur.solved || cur.hintShown || result === null);
+
+    const next = () => {
+        if (canMoveOn(currentRef.current) && !loadingNext) {
             loadNext();
         }
-    }, [phase, loadingNext, loadNext]);
+    };
 
     const rate = (value: number) => {
         const attemptId = currentRef.current?.attemptId;
@@ -484,7 +499,9 @@ export function EndlessPuzzles(): React.ReactElement {
     const goban = controller.goban;
     const finished = phase === "finished";
     const signedIn = current.attemptId !== null;
-    const canRate = signedIn && finished && result !== null;
+    const movingOn = canMoveOn(current);
+    const offerNext = movingOn && feedback !== "wrong";
+    const canRate = signedIn && result !== null && offerNext;
     const atStart = !goban.engine.cur_move.parent;
 
     return (
@@ -552,7 +569,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         </>
                     }
                 >
-                    {(feedback || phase !== "playing") && (
+                    {(feedback || phase === "submitting" || offerNext) && (
                         <PuzzleFeedback
                             goban={goban}
                             show_correct={feedback === "correct"}
@@ -578,7 +595,7 @@ export function EndlessPuzzles(): React.ReactElement {
                                     onChange={rate}
                                 />
                             )}
-                            {finished && (
+                            {offerNext && (
                                 <div className="actions">
                                     <button
                                         className="btn primary"
@@ -628,7 +645,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 type="action"
                 align="right"
                 title={_("Next")}
-                disabled={!finished || loadingNext}
+                disabled={!movingOn || loadingNext}
                 onClick={next}
             />
 

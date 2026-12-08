@@ -82,13 +82,20 @@ jest.mock("@/lib/GobanController", () => ({
 interface MockTabProps {
     title?: string;
     onClick?: () => void;
+    disabled?: boolean;
     children?: React.ReactNode;
 }
 
 jest.mock("@/components/GobanView", () => {
     const GobanView = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
-    GobanView.Tab = ({ title, onClick, children }: MockTabProps) =>
-        onClick ? <button onClick={onClick}>{title}</button> : <div>{children}</div>;
+    GobanView.Tab = ({ title, onClick, disabled, children }: MockTabProps) =>
+        onClick ? (
+            <button onClick={onClick} disabled={disabled}>
+                {title}
+            </button>
+        ) : (
+            <div>{children}</div>
+        );
     return { GobanView };
 });
 
@@ -124,6 +131,12 @@ function renderPage() {
             <EndlessPuzzles />
         </MemoryRouter>,
     );
+}
+
+function enabledNextButtons(): HTMLElement[] {
+    return screen
+        .queryAllByRole("button", { name: "Next" })
+        .filter((button) => !button.hasAttribute("disabled"));
 }
 
 function lastGoban(): MockGoban {
@@ -185,6 +198,30 @@ test("a hint ends the attempt as a hinted failure", async () => {
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
     );
+});
+
+test("a wrong answer offers Try again, not Next, until the player sees a hint", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: "failed",
+        rating_before: 1500,
+        rating_after: 1450,
+    });
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-wrong-answer");
+    });
+
+    expect(await screen.findByText("Rating change: -50")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
+    expect(enabledNextButtons()).toHaveLength(0);
+    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hint" }));
+
+    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
 });
 
 test("a void result says so and loads the next puzzle", async () => {
