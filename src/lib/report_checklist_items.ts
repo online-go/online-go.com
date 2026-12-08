@@ -443,6 +443,7 @@ export const REPORT_CHECKLISTS: Record<string, ChecklistItem[]> = {
     thrown_game: [gameIdentifiedItem, thrownGameAccusedLost, thrownGameThisGameOnly],
     sandbagging_assessment: [gameIdentifiedItem, sandbaggingOtherGamesLinked],
     assess_ai_play: [gameIdentifiedItem],
+    endless_puzzle: [descriptionLengthItem(10)],
 };
 
 /**

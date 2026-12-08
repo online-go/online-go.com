@@ -118,6 +118,10 @@ test("an endless puzzle report needs no reported user and sends the puzzle id", 
     render(<Report reported_endless_puzzle_id={42} report_type="endless_puzzle" />);
 
     const button = await screen.findByRole("button", { name: "Report Puzzle" });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "The refutation is wrong" },
+    });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
 
