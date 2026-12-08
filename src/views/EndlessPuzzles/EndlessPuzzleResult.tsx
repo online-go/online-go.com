@@ -26,7 +26,7 @@ import "./EndlessPuzzleResult.css";
 interface EndlessPuzzleResultProps {
     /** Null when the result could not be recorded. */
     result: ResultResponse | null;
-    /** Null for anonymous players, who cannot vote or report. */
+    /** Null for anonymous players, who cannot vote or report. Voting also needs a recorded result. */
     attemptId: number | null | undefined;
     puzzleId: number;
     loadingNext: boolean;
@@ -93,7 +93,7 @@ export function EndlessPuzzleResult({
             )}
             {result?.rank !== undefined && (
                 <div className="rank">
-                    {interpolate(pgettext("Endless puzzle player rank", "Puzzle rank: %s"), [
+                    {interpolate(pgettext("Endless puzzles: rank", "Your puzzle rank: %s"), [
                         rankString(result.rank, true),
                     ])}
                 </div>
@@ -107,7 +107,7 @@ export function EndlessPuzzleResult({
             </div>
 
             <div className="actions">
-                {signedIn && (
+                {signedIn && result && (
                     <>
                         <button
                             className={"vote" + (vote === 1 ? " active" : "")}
@@ -123,10 +123,12 @@ export function EndlessPuzzleResult({
                         >
                             <i className="fa fa-thumbs-o-down" />
                         </button>
-                        <button className="report" onClick={report}>
-                            {pgettext("Report an endless puzzle", "Report")}
-                        </button>
                     </>
+                )}
+                {signedIn && (
+                    <button className="report" onClick={report}>
+                        {pgettext("Report an endless puzzle", "Report")}
+                    </button>
                 )}
                 <button className="primary next" onClick={onNext} disabled={loadingNext}>
                     {pgettext("Go to the next endless puzzle", "Next")}
