@@ -411,4 +411,5 @@ test("A commented move shows its comment in the game view", () => {
     expect(box).not.toBeNull();
     expect(box.value).toBe("Comment on this move");
     expect(box.readOnly).toBe(true);
+    expect(screen.getByLabelText("Move comments")).toBe(box);
 });

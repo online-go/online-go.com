@@ -141,6 +141,10 @@ export function PlayControls({ annulment_reason }: PlayControlsProps): React.Rea
                 <div className="move-comments">
                     <textarea
                         id="game-move-node-text"
+                        aria-label={pgettext(
+                            "Accessible label for the move comment box",
+                            "Move comments",
+                        )}
                         rows={5}
                         className="form-control"
                         value={move_text}
