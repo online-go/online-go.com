@@ -26,7 +26,7 @@ A requester who has received a peer review needs a clear way to finish: rate it,
 ## Constraints
 
 - The feature is dark on production; the API has no consumers outside this repo and ogs.
-- Two repositories. The ogs change lands first; the online-go.com pull request says `Depends on online-go/ogs#<n>.`
+- Two repositories, both branched from main after the site-text work merged. The ogs change lands first; the online-go.com pull request says `Depends on online-go/ogs#<n>.`
 - All user-visible strings translated. Nothing here is "see once", so no new help flow; the existing intro flow gets one more item.
 
 ## Approaches

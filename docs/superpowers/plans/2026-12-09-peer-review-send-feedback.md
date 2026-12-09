@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Branches: `peer-review-send-feedback` in both `ogs` (from `main`) and `ogs-ui` (on top of `peer-review-site-text`, which owns the guidelines pulldown and the intro flow). The online-go.com PR body says `Depends on online-go/ogs#<n>.` and `Depends on online-go/online-go.com#4023.`
+- Branches: `peer-review-send-feedback` in both `ogs` and `ogs-ui`, from `main` (the site-text PRs, which own the guidelines pulldown and the intro flow, are merged). The online-go.com PR body says `Depends on online-go/ogs#<n>.`
 - ogs tests run in the container from the ogs root: `docker compose exec -T django pytest -q /ogs/services/django/ogs/peer_review/<file>`. Lint: `make django-lint` with `/Users/mgregory/src/OGS/ogs/.venv/bin` first on `PATH`.
 - ogs-ui checks: `yarn type-check`, `yarn lint`, `yarn prettier:file <files>`, `yarn jest <path>`; `yarn build` once before the final push; e2e: `yarn test:e2e -- e2e-tests/peer-review/peer-review.spec.ts`.
 - Every user-visible string through `_`, `pgettext`, `llm_pgettext` or `interpolate`. No `any`. One component per file. No comments narrating the change.
