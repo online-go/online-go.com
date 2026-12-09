@@ -23,7 +23,6 @@
 import type { CreateContextOptions } from "@helpers";
 import { BrowserContext, expect } from "@playwright/test";
 import { load } from "@helpers";
-import { expectOGSClickableByName } from "@helpers/matchers";
 import { assertNotificationIndicatorActive, setupSeededUser } from "@helpers/user-utils";
 import { playFinishedGame, requestPeerReview } from "@helpers/peer-review-utils";
 
@@ -43,13 +42,6 @@ export const requestClaimSubmitTest = async ({
         "E2E_PEER_REVIEWER",
         "/peer-review/join",
     );
-    const rankTableToggle = await expectOGSClickableByName(
-        reviewerPage,
-        "Expand to see the rank table",
-    );
-    await rankTableToggle.click();
-    await expect(reviewerPage.locator(".RankTable")).toContainText("9 Dan");
-
     const joinButton = reviewerPage.getByRole("button", { name: "I agree, join the pool" });
     const rejoinButton = reviewerPage.getByRole("button", { name: "Rejoin the pool" });
     const openQueueButton = reviewerPage.getByRole("button", { name: "Open my queue" });

@@ -20,7 +20,6 @@ import type {
     GameRequestStatus,
     PeerReviewerProfile,
     PeerReviewRequest,
-    PeerReviewRules,
     QueueSort,
     RequestAction,
     ReviewerQueue,
@@ -71,8 +70,4 @@ export function saveFeedback(
     text: string,
 ): Promise<ReviewFeedbackStatus> {
     return put(`peer_review/requests/${requestId}/feedback`, { score, text });
-}
-
-export function fetchRules(): Promise<PeerReviewRules> {
-    return get("peer_review/rules");
 }

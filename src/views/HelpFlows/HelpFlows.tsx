@@ -32,7 +32,6 @@ import { GameLogHelp } from "./GameLogHelp";
 import { AIDetectionAppealHelp } from "./AIDetectionAppealHelp";
 import { EscapingAppealHelp } from "./EscapingAppealHelp";
 import { EscapingJudgementToolIntro } from "./EscapingJudgementToolIntro";
-import { PeerReviewFeedbackIntro } from "./PeerReviewFeedbackIntro";
 import { KibitzHelpFlows } from "@/views/Kibitz/KibitzHelpFlows";
 import "./HelpFlows.css";
 
@@ -98,7 +97,6 @@ export function HelpFlows(): React.ReactElement {
             <AIDetectionAppealHelp />
             <EscapingAppealHelp />
             <EscapingJudgementToolIntro />
-            <PeerReviewFeedbackIntro />
 
             <OJEIntro />
             <KibitzHelpFlows />
