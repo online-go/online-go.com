@@ -242,13 +242,15 @@ needed.
 
 #### Game page (`Game/PeerReviewRequest.tsx`)
 
-Added after the first review of the built pages. On a finished 9x9 game whose
-player is below the 9x9 rank floor, the game page used to show the refusal
-reason in plain text where the button would be. The Request page's criteria
-pulldown now explains that rule, and on the game page the line answered a
-question the player was not asking, so the 9x9 refusal renders nothing. The
-cooldown refusal, which the original brief asked for, still shows its
-countdown; the other refusal reasons are unchanged.
+Added after the first review of the built pages. On a finished game that was
+not eligible (9x9 below the rank floor, non-standard board, bot opponent,
+private game) the game page used to show the refusal reason in plain text
+where the button would be. The Request page's criteria pulldown now explains
+those rules, and on the game page the line answered a question the player was
+not asking, so those four refusals render nothing. The cooldown refusal, which
+the original brief asked for, still shows its countdown; the remaining
+refusals (not a player, not finished, already requested, request open) are
+unchanged.
 
 #### Help flow (`views/HelpFlows/PeerReviewFeedbackIntro.tsx`)
 

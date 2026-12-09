@@ -68,8 +68,13 @@ async function renderWith(status: GameRequestStatus) {
     return result;
 }
 
-test("a 9x9 rank refusal shows nothing: the Request page explains the criteria", async () => {
-    const { container } = await renderWith({ ...refused, reason: "peer_review_9x9_rank" });
+test.each([
+    "peer_review_9x9_rank",
+    "peer_review_board_size",
+    "peer_review_bot_game",
+    "peer_review_private_game",
+])("a %s refusal shows nothing: the Request page explains the criteria", async (reason) => {
+    const { container } = await renderWith({ ...refused, reason });
     expect(container.querySelector(".PeerReviewRequest")).toBeNull();
 });
 

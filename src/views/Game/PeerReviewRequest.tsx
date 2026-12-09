@@ -29,6 +29,14 @@ import { usePeerReviewAvailability } from "@/views/PeerReview/usePeerReviewAvail
 import { WaitTime } from "@/views/PeerReview/WaitTime";
 import "./PeerReviewRequest.css";
 
+/** Eligibility rules the Request page's criteria explain. On the game page they would answer a question nobody asked. */
+const SILENT_REFUSALS = new Set<string>([
+    "peer_review_9x9_rank",
+    "peer_review_board_size",
+    "peer_review_bot_game",
+    "peer_review_private_game",
+]);
+
 interface PeerReviewRequestProps {
     gameId: number;
 }
@@ -137,9 +145,8 @@ export function PeerReviewRequest({ gameId }: PeerReviewRequestProps): React.Rea
             ? interpolate(_("You can request another peer review {{when}}"), {
                   when: moment(status.cooldown_until).fromNow(),
               })
-            : status.reason === "peer_review_9x9_rank"
-              ? // The Request page's criteria explain the 9x9 rank floor; here it would answer a question nobody asked.
-                null
+            : status.reason && SILENT_REFUSALS.has(status.reason)
+              ? null
               : status.reason
                 ? format_message({ message_id: status.reason as MessageId })
                 : null;
