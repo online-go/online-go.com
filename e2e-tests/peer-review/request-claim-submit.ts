@@ -107,22 +107,17 @@ export const requestClaimSubmitTest = async ({
     await panel.getByRole("radio", { name: "4 of 5" }).check();
     await panel.getByRole("textbox").fill("Thanks, the opening comments helped.");
     await expect(panel.getByRole("textbox")).toHaveValue("Thanks, the opening comments helped.");
-    await panel.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(panel.getByText("Saved")).toBeVisible();
+    await panel.getByRole("button", { name: "Send to reviewer" }).click();
+    await expect(panel.getByText("Sent to reviewer")).toBeVisible();
+    await expect(panel.getByRole("textbox")).toHaveCount(0);
 
-    // The reviewer reads it in My queue; the server freezes it as it serves it.
+    // The reviewer reads it in My queue.
     await load(reviewerPage, "/peer-review/mine");
     const completed = reviewerPage.locator(".completed-reviews-table tr", {
         hasText: requesterName,
     });
     await expect(completed.getByText("Thanks, the opening comments helped.")).toBeVisible();
     await expect(completed.locator(".StarRating .star.filled")).toHaveCount(4);
-
-    // Delivered feedback is frozen for the requester; reload until that shows.
-    await expect(async () => {
-        await requesterPage.reload();
-        await expect(panel.getByText("Delivered")).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 20000 });
 
     await load(requesterPage, "/peer-review/finished");
     const finishedRow = requesterPage

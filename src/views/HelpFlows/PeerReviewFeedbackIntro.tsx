@@ -56,6 +56,14 @@ export function PeerReviewFeedbackIntro(): React.ReactElement {
                     )}
                 </div>
             </HelpItem>
+            <HelpItem target="peer-review-feedback-panel" position={"top-center"}>
+                <div>
+                    {llm_pgettext(
+                        "Help text shown to a player who has just received a peer review of their game, part 4",
+                        "When you are done, click Send to reviewer. You cannot change your feedback after that.",
+                    )}
+                </div>
+            </HelpItem>
         </HelpFlow>
     );
 }
