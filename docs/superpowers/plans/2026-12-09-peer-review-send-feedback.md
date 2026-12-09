@@ -13,7 +13,8 @@
 ## Global Constraints
 
 - Branches: `peer-review-send-feedback` in both `ogs` and `ogs-ui`, from `main` (the site-text PRs, which own the guidelines pulldown and the intro flow, are merged). The online-go.com PR body says `Depends on online-go/ogs#<n>.`
-- ogs tests run in the container from the ogs root: `docker compose exec -T django pytest -q /ogs/services/django/ogs/peer_review/<file>`. Lint: `make django-lint` with `/Users/mgregory/src/OGS/ogs/.venv/bin` first on `PATH`.
+- ogs tests run in the container from the ogs root: `docker compose exec -T django pytest -q /ogs/services/django/ogs/peer_review/<file>`. Lint: `make django-lint` with `/Users/mgregory/src/OGS/ogs/.venv/bin` first on `PATH`; run `.venv/bin/ruff format <edited files>` first, since `make django-lint` only checks formatting.
+- The dev container's TypeScript checker can hold stale file contents after many edits and then block e2e clicks with its overlay; if the e2e fails on `vite-plugin-checker-error-overlay` while `yarn type-check` is clean, restart `ogs_ui_1`.
 - ogs-ui checks: `yarn type-check`, `yarn lint`, `yarn prettier:file <files>`, `yarn jest <path>`; `yarn build` once before the final push; e2e: `yarn test:e2e -- e2e-tests/peer-review/peer-review.spec.ts`.
 - Every user-visible string through `_`, `pgettext`, `llm_pgettext` or `interpolate`. No `any`. One component per file. No comments narrating the change.
 - Exact copy from the spec: heading "Your feedback"; button "Send to reviewer"; state line "Sent to reviewer"; note "You cannot change your feedback after sending."; help item "When you are done, click Send to reviewer. You cannot change your feedback after that."; error "Your feedback has already been sent, so it can no longer be changed."
