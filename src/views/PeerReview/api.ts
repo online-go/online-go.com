@@ -65,7 +65,7 @@ export function markReviewSeen(requestId: number): Promise<ReviewFeedbackStatus>
     return post(`peer_review/requests/${requestId}/seen`, {});
 }
 
-export function saveFeedback(
+export function sendFeedback(
     requestId: number,
     score: number,
     text: string,

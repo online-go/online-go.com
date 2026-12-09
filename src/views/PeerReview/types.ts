@@ -60,7 +60,7 @@ export interface PeerReviewFeedback {
     score: number | null;
     text: string;
     none_provided: boolean;
-    delivered: boolean;
+    sent: boolean;
 }
 
 export interface ReviewFeedbackStatus {

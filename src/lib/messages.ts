@@ -51,7 +51,7 @@ export type MessageIdAPI =
     | "peer_review_state_conflict"
     | "peer_review_feedback_not_open"
     | "peer_review_feedback_closed"
-    | "peer_review_feedback_delivered"
+    | "peer_review_feedback_sent"
     | "peer_review_feedback_too_long"
     | "peer_review_feedback_invalid"
     | "not_found"
