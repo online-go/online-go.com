@@ -16,12 +16,14 @@
  */
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import * as DynamicHelp from "react-dynamic-help";
 import { PeerReviewFeedbackPanel } from "./PeerReviewFeedbackPanel";
 import * as api from "@/views/PeerReview/api";
 
 jest.mock("@/lib/translate", () => ({
     _: (s: string) => s,
     pgettext: (_c: string, s: string) => s,
+    llm_pgettext: (_c: string, s: string) => s,
     interpolate: (s: string, p: Record<string, unknown>) =>
         s.replace(/{{(\w+)}}/g, (_m, k) => String(p[k])),
     moment: () => ({ fromNow: () => "in 2 days" }),
@@ -54,6 +56,23 @@ const base = {
     feedback: null,
 };
 
+/** A help API double that records which flow the panel triggers. */
+function helpApi(triggerFlow: jest.Mock): DynamicHelp.AppApi {
+    return {
+        registerTargetItem: () => ({ ref: () => {}, active: () => true, used: () => {} }),
+        triggerFlow,
+        signalUsed: () => {},
+    } as unknown as DynamicHelp.AppApi;
+}
+
+function renderPanel(triggerFlow: jest.Mock = jest.fn()) {
+    return render(
+        <DynamicHelp.Api.Provider value={helpApi(triggerFlow)}>
+            <PeerReviewFeedbackPanel reviewId={77} />
+        </DynamicHelp.Api.Provider>,
+    );
+}
+
 async function flush() {
     await act(async () => {
         await Promise.resolve();
@@ -66,7 +85,7 @@ test("renders nothing when the request is not submitted and does not mark seen",
         role: "requester",
         state: "claimed",
     });
-    const { container } = render(<PeerReviewFeedbackPanel reviewId={77} />);
+    const { container } = renderPanel();
     await flush();
     expect(container.querySelector(".PeerReviewFeedbackPanel")).toBeNull();
     expect(mocked.markReviewSeen).not.toHaveBeenCalled();
@@ -74,7 +93,7 @@ test("renders nothing when the request is not submitted and does not mark seen",
 
 test("anonymous viewers make no request and see nothing", async () => {
     mockUser.anonymous = true;
-    const { container } = render(<PeerReviewFeedbackPanel reviewId={77} />);
+    const { container } = renderPanel();
     await flush();
     expect(mocked.fetchReviewFeedbackStatus).not.toHaveBeenCalled();
     expect(container.querySelector(".PeerReviewFeedbackPanel")).toBeNull();
@@ -93,7 +112,7 @@ test("requester: marks seen once, saves a rating, then shows delivered", async (
         ...seen,
         feedback: { score: 4, text: "nice", none_provided: false, delivered: false },
     });
-    render(<PeerReviewFeedbackPanel reviewId={77} />);
+    renderPanel();
     await flush();
     expect(mocked.markReviewSeen).toHaveBeenCalledWith(5);
     fireEvent.click(screen.getAllByRole("radio")[3]);
@@ -110,8 +129,57 @@ test("reviewer: shows the feedback the server has already frozen", async () => {
         role: "reviewer",
         feedback: { score: 5, text: "thanks", none_provided: false, delivered: true },
     });
-    render(<PeerReviewFeedbackPanel reviewId={77} />);
+    renderPanel();
     await flush();
     expect(screen.getByText("thanks")).toBeTruthy();
     expect(mocked.markReviewSeen).not.toHaveBeenCalled();
+});
+
+test("requester: has the rating guidelines pulldown and triggers the intro flow once", async () => {
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({ ...base, role: "requester" });
+    mocked.markReviewSeen.mockResolvedValue({
+        ...base,
+        role: "requester",
+        review_seen_at: "x",
+        feedback_due_at: null,
+    });
+    const triggerFlow = jest.fn();
+    renderPanel(triggerFlow);
+    await flush();
+    const toggle = screen.getByRole("button", { name: "Expand here to see the rating guidelines" });
+    fireEvent.click(toggle);
+    expect(screen.getByText("5 Excellent")).toBeTruthy();
+    expect(triggerFlow).toHaveBeenCalledTimes(1);
+    expect(triggerFlow).toHaveBeenCalledWith("peer-review-feedback-intro");
+});
+
+test("reviewer: no guidelines pulldown and no flow", async () => {
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({
+        ...base,
+        role: "reviewer",
+        feedback: null,
+    });
+    const triggerFlow = jest.fn();
+    renderPanel(triggerFlow);
+    await flush();
+    expect(
+        screen.queryByRole("button", { name: "Expand here to see the rating guidelines" }),
+    ).toBeNull();
+    expect(triggerFlow).not.toHaveBeenCalled();
+});
+
+test("requester whose feedback is already delivered: pulldown present, no intro flow", async () => {
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({
+        ...base,
+        role: "requester",
+        review_seen_at: "x",
+        feedback: { score: 4, text: "", none_provided: false, delivered: true },
+    });
+    const triggerFlow = jest.fn();
+    renderPanel(triggerFlow);
+    await flush();
+    expect(
+        screen.getByRole("button", { name: "Expand here to see the rating guidelines" }),
+    ).toBeTruthy();
+    expect(triggerFlow).not.toHaveBeenCalled();
 });

@@ -14,10 +14,17 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-
 .JoinPage {
     max-width: 40rem;
 
+    ol,
+    ul {
+        padding-left: 1.5rem;
+    }
+    h4,
+    h5 {
+        margin-bottom: 0.25rem;
+    }
     .joined {
         display: flex;
         gap: 0.5rem;
