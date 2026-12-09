@@ -240,6 +240,16 @@ and `state === "submitted"`, the panel calls
 ignores a trigger for a flow that has already been shown, so no extra guard is
 needed.
 
+#### Game page (`Game/PeerReviewRequest.tsx`)
+
+Added after the first review of the built pages. On a finished 9x9 game whose
+player is below the 9x9 rank floor, the game page used to show the refusal
+reason in plain text where the button would be. The Request page's criteria
+pulldown now explains that rule, and on the game page the line answered a
+question the player was not asking, so the 9x9 refusal renders nothing. The
+cooldown refusal, which the original brief asked for, still shows its
+countdown; the other refusal reasons are unchanged.
+
 #### Help flow (`views/HelpFlows/PeerReviewFeedbackIntro.tsx`)
 
 `<HelpFlow id="peer-review-feedback-intro" showInitially={false}>` with three

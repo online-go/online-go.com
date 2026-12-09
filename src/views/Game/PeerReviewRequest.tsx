@@ -20,7 +20,6 @@ import { format_message } from "@/components/Errcode";
 import { Player } from "@/components/Player";
 import type { MessageId } from "@/lib/messages";
 import { errorAlerter, ignore } from "@/lib/misc";
-import { rankString } from "@/lib/rank_utils";
 import { alert } from "@/lib/swal_config";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { createRequest, fetchGameRequestStatus, requestAction } from "@/views/PeerReview/api";
@@ -139,12 +138,8 @@ export function PeerReviewRequest({ gameId }: PeerReviewRequestProps): React.Rea
                   when: moment(status.cooldown_until).fromNow(),
               })
             : status.reason === "peer_review_9x9_rank"
-              ? interpolate(
-                    _("Peer review of 9x9 games is open to players of {{rank}} or stronger"),
-                    {
-                        rank: rankString(status.min_rank_for_9x9),
-                    },
-                )
+              ? // The Request page's criteria explain the 9x9 rank floor; here it would answer a question nobody asked.
+                null
               : status.reason
                 ? format_message({ message_id: status.reason as MessageId })
                 : null;
