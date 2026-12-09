@@ -433,7 +433,7 @@ Structure, in order inside `<div className="RequestInfoPage container">`:
 
 1. `<h2>` "Request a peer review" (existing string), `<AvailabilityNotice />`.
 2. `<PeerReviewIntro />`.
-3. `<h3>` copy "Requesting a Peer Review is easy:" then `<ol>` of the four steps (copy). Step 1 wraps "Go to your OGS user page" in `<Link to={/user/view/${user.id}}>` when signed in, plain text when anonymous.
+3. `<h3>` copy "Requesting a Peer Review is easy:" then `<ol>` of the four steps (copy). Step 1 wraps "Go to your OGS Profile Page" in `<Link to={/user/view/${user.id}}>` when signed in, plain text when anonymous.
 4. `<p>` "You can request one review every {{days}} days." (`npgettext`, singular "every day") then "You will receive a site notification when your review is claimed, and another when it is complete." with `cooldown_days`; while `rules` is null: "You can request one review at a time. You will receive ..." (the one-at-a-time rule is unconditional).
 5. `<p>` "Take a look at the <Link to="/peer-review">Peer Review Queue</Link> for current wait times."
 6. `<Collapsible summary="Expand here for more information">` with `<p>` copy "In order to request a peer review, your game must meet the following criteria:" and `<ul>`:
@@ -473,7 +473,7 @@ test("live values in the cooldown line and the 9x9 criterion, inside the pulldow
     expect(screen.queryByText(/9x9 games are available/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Expand here for more information" }));
     expect(screen.getByText(/9x9 games are available for 9 Kyu and above/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to your OGS user page" }).getAttribute("href")).toBe("/user/view/42");
+    expect(screen.getByRole("link", { name: "Go to your OGS Profile Page" }).getAttribute("href")).toBe("/user/view/42");
 });
 
 test("rank restrictions off hides the 9x9 criterion", () => {
@@ -497,8 +497,8 @@ test("anonymous: step 1 is plain text", () => {
     mockUser.anonymous = true;
     mockedHook.usePeerReviewRules.mockReturnValue({ rules: live, loaded: true });
     renderPage();
-    expect(screen.queryByRole("link", { name: "Go to your OGS user page" })).toBeNull();
-    expect(screen.getByText("Go to your OGS user page")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Go to your OGS Profile Page" })).toBeNull();
+    expect(screen.getByText("Go to your OGS Profile Page")).toBeTruthy();
     mockUser.anonymous = false;
 });
 ```

@@ -34,7 +34,7 @@ export function RequestInfoPage(): React.ReactElement {
         window.document.title = _("Request a peer review");
     }, []);
 
-    const step1 = pgettext("Step in requesting a peer review", "Go to your OGS user page");
+    const step1 = pgettext("Step in requesting a peer review", "Go to your OGS Profile Page");
     const notified = pgettext(
         "On the request a peer review page",
         "You will receive a site notification when your review is claimed, and another when it is complete.",

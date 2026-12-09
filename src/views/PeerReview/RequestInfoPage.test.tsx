@@ -64,7 +64,7 @@ test("live values in the cooldown line and the 9x9 criterion, inside the pulldow
     fireEvent.click(screen.getByRole("button", { name: "Expand here for more information" }));
     expect(screen.getByText(/9x9 games are available for 9 Kyu and above/)).toBeTruthy();
     expect(
-        screen.getByRole("link", { name: "Go to your OGS user page" }).getAttribute("href"),
+        screen.getByRole("link", { name: "Go to your OGS Profile Page" }).getAttribute("href"),
     ).toBe("/user/view/42");
 });
 
@@ -92,8 +92,8 @@ test("anonymous: step 1 is plain text", () => {
     mockUser.anonymous = true;
     mockedHook.usePeerReviewRules.mockReturnValue({ rules: live, loaded: true });
     renderPage();
-    expect(screen.queryByRole("link", { name: "Go to your OGS user page" })).toBeNull();
-    expect(screen.getByText("Go to your OGS user page")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Go to your OGS Profile Page" })).toBeNull();
+    expect(screen.getByText("Go to your OGS Profile Page")).toBeTruthy();
 });
 
 test("a one day cooldown reads in the singular", () => {
