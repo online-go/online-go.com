@@ -295,7 +295,7 @@ git commit -m "PeerReview: feedback API says sent"
 
 **Interfaces:**
 - Consumes: Task 4's `sendFeedback`, `PeerReviewFeedback.sent`, the draft key; `Collapsible({ summary, className?, children })`, `RatingGuidelines`, `StarRating({ value, onChange?, readOnly? })` from the site-text branch.
-- Produces: module functions `feedbackSent(status): boolean` (`fb !== null && (fb.sent || fb.none_provided)`) and `windowClosed(status): boolean` (`feedback_due_at !== null && due <= now && fb === null`).
+- Produces: module functions `feedbackSent(status): boolean` (`fb !== null && fb.sent && !fb.none_provided`) and `windowClosed(status): boolean` (`fb !== null ? fb.none_provided : feedback_due_at !== null && due <= now`). A lodged `none_provided` row is the closed state, never the sent state (spec: "Window closed unsent: unchanged").
 
 - [ ] **Step 1: Rewrite the panel tests**
 
@@ -416,6 +416,8 @@ test("requester: a closed window without feedback has no send button", async () 
 });
 ```
 
+Also add `requester: a lodged none-provided row is the closed state, not sent feedback` (a `none_provided` row renders "The feedback window has closed", not "Your feedback" or "No feedback given", no send button, no intro flow) and `requester: a stored draft is neither shown nor kept once the window has closed` (a stored draft with the deadline passed: no `.star.filled`, draft text absent, draft key removed).
+
 Update `reviewer: shows the feedback the server has already frozen` and `requester whose feedback is already delivered: pulldown present, no intro flow` to use `sent: true` (rename the latter to `requester whose feedback is already sent: pulldown present, no intro flow`).
 
 - [ ] **Step 2: Run to verify they fail**
@@ -426,11 +428,11 @@ Expected: FAIL on the new tests (no "Send to reviewer" button, `sendFeedback` un
 - [ ] **Step 3: Implement the requester branch**
 
 - Replace `feedbackFrozen` with `feedbackSent` and `windowClosed` (Interfaces). Intro flow fires when requester, submitted, `!feedbackSent && !windowClosed`.
-- Draft key: `const draftKey = \`peer-review-feedback-draft.${status.request_id}\` as const`. In `apply`: when `s.role === "requester"` and `s.feedback === null`, load `data.get(draftKey)` into `score`/`text` if present; when `s.feedback !== null`, `data.remove(draftKey)`. On every star or text change, `data.set(draftKey, { score, text })` (no replication).
+- Draft key: `const draftKey = \`peer-review-feedback-draft.${status.request_id}\` as const`. In `apply`, for the requester only: when `feedbackSent(s) || windowClosed(s)`, `data.remove(draftKey)`; when `s.feedback !== null` copy its score and text into state; otherwise, when the window is still open, load `data.get(draftKey)` into `score`/`text` if present. A closed window never shows a draft. On every star or text change, `data.set(draftKey, { score, text })` (no replication).
 - `send()`: guard `busy || score === null`; `setBusy(true)`; `sendFeedback(status.request_id, score, text).then((s) => { data.remove(key); apply(s); })`. On rejection: if `err?.responseJSON?.errcode` is `peer_review_feedback_sent` or `peer_review_feedback_closed`, refetch `fetchReviewFeedbackStatus(reviewId).then(apply)` after `errorAlerter(err)`; otherwise `errorAlerter(err)`. `finally` clears busy. Remove the `saved` state.
 - Render, requester:
-  - sent (`feedbackSent`): `<h4>` `pgettext("Heading over a requester's own sent rating of a peer review", "Your feedback")`; `<StarRating value={fb.score} readOnly />`; `<Collapsible className="muted" summary=...guidelines...><RatingGuidelines /></Collapsible>`; `{fb.text && <p className="text">{fb.text}</p>}`; `<p className="state">{fb.none_provided ? _("No feedback given") : _("Sent to reviewer")}</p>`.
-  - closed (`windowClosed`): heading "Rate this review", read-only stars, `<p className="state">{_("The feedback window has closed")}</p>`.
+  - sent (`feedbackSent`): `<h4>` `pgettext("Heading over a requester's own sent rating of a peer review", "Your feedback")`; `<StarRating value={fb.score} readOnly />`; `<Collapsible className="muted" summary=...guidelines...><RatingGuidelines /></Collapsible>`; `{fb.text && <p className="text">{fb.text}</p>}`; `<p className="state">{_("Sent to reviewer")}</p>`.
+  - closed (`windowClosed`, including a lodged `none_provided` row): heading "Rate this review", empty read-only stars (`value={null}`), `<p className="state">{_("The feedback window has closed")}</p>`.
   - open: heading "Rate this review", the guidelines `Collapsible` above the stars as now, stars, textarea, `.row` with count, due, and `<button className="primary" disabled={busy || score === null} onClick={send}>{pgettext("Send a peer review rating to the reviewer", "Send to reviewer")}</button>`; then `<p className="note">{_("You cannot change your feedback after sending.")}</p>`; the existing `peer_review_feedback_not_open` line when `feedback_due_at === null`.
 - CSS: add `.note { color: var(--shade1); font-size: var(--font-size-small); margin: 0.25rem 0 0; }` and `.Collapsible.muted .collapsible-toggle { font-size: var(--font-size-small); color: var(--shade1); }`; delete `.saved`.
 

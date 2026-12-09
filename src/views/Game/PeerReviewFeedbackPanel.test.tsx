@@ -269,3 +269,33 @@ test("requester whose feedback is already sent: pulldown present, no intro flow"
     expect(guidelinesToggle()).toBeTruthy();
     expect(triggerFlow).not.toHaveBeenCalled();
 });
+
+test("requester: a lodged none-provided row is the closed state, not sent feedback", async () => {
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({
+        ...open,
+        feedback_due_at: new Date(Date.now() - 1000).toISOString(),
+        feedback: { score: null, text: "", none_provided: true, sent: false },
+    });
+    const triggerFlow = jest.fn();
+    renderPanel(triggerFlow);
+    await flush();
+    expect(screen.getByText("The feedback window has closed")).toBeTruthy();
+    expect(screen.queryByText("Your feedback")).toBeNull();
+    expect(screen.queryByText("No feedback given")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send to reviewer" })).toBeNull();
+    expect(triggerFlow).not.toHaveBeenCalled();
+});
+
+test("requester: a stored draft is neither shown nor kept once the window has closed", async () => {
+    dataStore.set("peer-review-feedback-draft.5", { score: 3, text: "late" });
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({
+        ...open,
+        feedback_due_at: new Date(Date.now() - 1000).toISOString(),
+    });
+    renderPanel();
+    await flush();
+    expect(screen.getByText("The feedback window has closed")).toBeTruthy();
+    expect(document.querySelectorAll(".StarRating .star.filled")).toHaveLength(0);
+    expect(screen.queryByText("late")).toBeNull();
+    expect(dataStore.has("peer-review-feedback-draft.5")).toBe(false);
+});

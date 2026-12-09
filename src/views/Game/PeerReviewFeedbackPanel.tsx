@@ -29,18 +29,20 @@ import { StarRating } from "@/views/PeerReview/StarRating";
 import type { ReviewFeedbackStatus } from "@/views/PeerReview/types";
 import "./PeerReviewFeedbackPanel.css";
 
-/** Whether the requester has sent their feedback, or the window lodged "none provided". Final either way. */
+/** Whether the requester has sent their feedback. */
 function feedbackSent(status: ReviewFeedbackStatus): boolean {
     const fb = status.feedback;
-    return fb !== null && (fb.sent || fb.none_provided);
+    return fb !== null && fb.sent && !fb.none_provided;
 }
 
-/** Whether the window closed with nothing sent. */
+/** Whether the window closed with nothing sent: the deadline has passed, or the cron has lodged "none provided". */
 function windowClosed(status: ReviewFeedbackStatus): boolean {
+    const fb = status.feedback;
+    if (fb !== null) {
+        return fb.none_provided;
+    }
     return (
-        status.feedback === null &&
-        status.feedback_due_at !== null &&
-        new Date(status.feedback_due_at).getTime() <= Date.now()
+        status.feedback_due_at !== null && new Date(status.feedback_due_at).getTime() <= Date.now()
     );
 }
 
@@ -76,13 +78,16 @@ export function PeerReviewFeedbackPanel({
 
     const apply = React.useCallback((s: ReviewFeedbackStatus) => {
         setStatus(s);
+        if (s.role !== "requester") {
+            return;
+        }
+        if (feedbackSent(s) || windowClosed(s)) {
+            data.remove(draftKey(s.request_id));
+        }
         if (s.feedback) {
             setScore(s.feedback.score);
             setText(s.feedback.text);
-            if (s.role === "requester") {
-                data.remove(draftKey(s.request_id));
-            }
-        } else if (s.role === "requester") {
+        } else if (!windowClosed(s)) {
             const draft = data.get(draftKey(s.request_id));
             if (draft) {
                 setScore(draft.score);
@@ -183,9 +188,7 @@ export function PeerReviewFeedbackPanel({
                 <StarRating value={fb.score} readOnly />
                 {guidelines("muted")}
                 {fb.text && <p className="text">{fb.text}</p>}
-                <p className="state">
-                    {fb.none_provided ? _("No feedback given") : _("Sent to reviewer")}
-                </p>
+                <p className="state">{_("Sent to reviewer")}</p>
             </div>
         );
     }
@@ -222,7 +225,7 @@ export function PeerReviewFeedbackPanel({
             </h4>
             {!closed && guidelines()}
             <StarRating
-                value={score}
+                value={closed ? null : score}
                 onChange={closed ? undefined : (n) => updateDraft(n, text)}
                 readOnly={closed}
             />
