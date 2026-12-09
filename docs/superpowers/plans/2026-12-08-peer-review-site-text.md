@@ -187,7 +187,7 @@ export interface PeerReviewRules {
 ```
 
 - Produces, in `api.ts`: `export function fetchRules(): Promise<PeerReviewRules>` calling `get("peer_review/rules")`.
-- Produces, in `usePeerReviewRules.ts`: `export function usePeerReviewRules(): { rules: PeerReviewRules | null; loaded: boolean }` and `export function resetPeerReviewRulesCache(): void` (tests only). One module-level promise shared by every caller; a rejected fetch resolves the hook to `{ rules: null, loaded: true }` and is not retried in the session.
+- Produces, in `usePeerReviewRules.ts`: `export function usePeerReviewRules(): { rules: PeerReviewRules | null; loaded: boolean }` and `export function resetPeerReviewRulesCache(): void` (tests only). One module-level promise shared by every caller; a rejected fetch resolves the hook to `{ rules: null, loaded: true }` for the callers waiting on it and clears the shared promise, so the next mount fetches again (review bot finding on PR #4023: a transient error must not degrade every Peer Review page for the whole session).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -223,14 +223,17 @@ test("two consumers share one fetch", async () => {
     expect(screen.getAllByText("claim 48")).toHaveLength(2);
 });
 
-test("a failed fetch resolves to null and is not retried", async () => {
-    mocked.fetchRules.mockRejectedValue(new Error("down"));
-    render(<Probe />);
+test("a failed fetch resolves to null and the next mount retries", async () => {
+    mocked.fetchRules.mockRejectedValueOnce(new Error("down"));
+    mocked.fetchRules.mockResolvedValueOnce({ claim_hours: 48 } as unknown as PeerReviewRules);
+    const first = render(<Probe />);
     await flush();
     expect(screen.getByText("no rules")).toBeTruthy();
+    first.unmount();
     render(<Probe />);
     await flush();
-    expect(mocked.fetchRules).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchRules).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("claim 48")).toBeTruthy();
 });
 ```
 

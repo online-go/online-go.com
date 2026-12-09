@@ -53,12 +53,15 @@ test("two consumers share one fetch", async () => {
     expect(screen.getAllByText("claim 48")).toHaveLength(2);
 });
 
-test("a failed fetch resolves to null and is not retried", async () => {
-    mocked.fetchRules.mockRejectedValue(new Error("down"));
-    render(<Probe />);
+test("a failed fetch resolves to null and the next mount retries", async () => {
+    mocked.fetchRules.mockRejectedValueOnce(new Error("down"));
+    mocked.fetchRules.mockResolvedValueOnce({ claim_hours: 48 } as unknown as PeerReviewRules);
+    const first = render(<Probe />);
     await flush();
     expect(screen.getByText("no rules")).toBeTruthy();
+    first.unmount();
     render(<Probe />);
     await flush();
-    expect(mocked.fetchRules).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchRules).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("claim 48")).toBeTruthy();
 });

@@ -21,7 +21,7 @@ import type { PeerReviewRules } from "./types";
 
 let shared: Promise<PeerReviewRules | null> | null = null;
 
-/** The rules the site text pages render. One fetch per session, shared by every caller; a failure resolves to null. */
+/** The rules the site text pages render. One fetch shared by every caller; a failure resolves to null for the callers waiting on it and the next mount fetches again. */
 export function usePeerReviewRules(): { rules: PeerReviewRules | null; loaded: boolean } {
     const [state, setState] = React.useState<{ rules: PeerReviewRules | null; loaded: boolean }>({
         rules: null,
@@ -30,7 +30,10 @@ export function usePeerReviewRules(): { rules: PeerReviewRules | null; loaded: b
 
     React.useEffect(() => {
         if (!shared) {
-            shared = fetchRules().catch(() => null);
+            shared = fetchRules().catch(() => {
+                shared = null;
+                return null;
+            });
         }
         let cancelled = false;
         shared
