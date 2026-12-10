@@ -151,7 +151,7 @@ Expand here to see the DO's and DON'T
 
 **DO**
 
-Please include 5 OR MORE variations with commentary for each review. Take the
+Please include alternate variations with commentary for each review. Take the
 time to explain WHY each variation works better within the flow of that game.
 (note: maybe include an image screenshot of what a variation looks like here?)
 
@@ -251,9 +251,9 @@ only.)
 Used in the Peer Review Guide and in the Peer Review Feedback Guide.
 
 5 Excellent: The Review was extremely helpful and allowed the Requester to
-learn new skills, or get past stuck points. The Review included 5 or more
-variations, had a good flow across the Stages of the Game, and the variations
-and comments were easy to understand.
+learn new skills, or get past stuck points. The Review had a good flow across
+the Stages of the Game, and the variations and comments were easy to
+understand.
 
 4 Great: The Review was very helpful. While some of the variations and
 comments left the Requester slightly confused, the Reviewer made a great
@@ -261,13 +261,10 @@ effort to explain the variations.
 
 3 Average: The Review was moderately helpful. Though the Reviewer put effort
 into the review, many of the variations and comments left the Requester
-confused, and the guidance was difficult for the Requester to apply because of
-the relative rank differential.
+confused.
 
 2 Poor: The Review was not very helpful because it showed minimal effort from
-the Reviewer. There were fewer than 5 variations, and the comments did a poor
-job of explaining why those options worked better, or how to apply those
-strategies to the broader game.
+the Reviewer.
 
 1 Inappropriate or Offensive: The Review was rude, discouraging, or made
 statements that were inappropriate or offensive. Any ratings of 1 are reviewed
