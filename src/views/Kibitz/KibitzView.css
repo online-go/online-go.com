@@ -41,6 +41,10 @@
 }
 
 .GobanView.Kibitz {
+    &.Kibitz-coordinate-shortcut-active .Goban {
+        cursor: copy;
+    }
+
     .GobanView-header {
         font-size: 1.1rem;
     }

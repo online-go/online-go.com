@@ -265,6 +265,23 @@ function variationLeftAside(
 // jsdom reports a 1024x768 window, which GobanView resolves as a horizontal
 // desktop layout unless a test sets a compact viewport explicitly.
 describe("KibitzView", () => {
+    test("shows the coordinate cursor while a supported modifier is held", () => {
+        const { container } = render(<KibitzView {...baseProps()} />);
+        const view = container.querySelector(".GobanView.Kibitz")!;
+
+        expect(view).not.toHaveClass("Kibitz-coordinate-shortcut-active");
+
+        fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+        expect(view).toHaveClass("Kibitz-coordinate-shortcut-active");
+
+        fireEvent.keyUp(window, { key: "Control", ctrlKey: false });
+        expect(view).not.toHaveClass("Kibitz-coordinate-shortcut-active");
+
+        fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+        fireEvent.blur(window);
+        expect(view).not.toHaveClass("Kibitz-coordinate-shortcut-active");
+    });
+
     test.each([false, true])("keeps room status in the header (portrait: %s)", (isPortrait) => {
         const props = baseProps({ isPortrait, banner: <span>Next game in 0:30</span> });
         const { rerender } = render(<KibitzView {...props} />);
