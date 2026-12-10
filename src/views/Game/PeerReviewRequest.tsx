@@ -20,7 +20,6 @@ import { format_message } from "@/components/Errcode";
 import { Player } from "@/components/Player";
 import type { MessageId } from "@/lib/messages";
 import { errorAlerter, ignore } from "@/lib/misc";
-import { rankString } from "@/lib/rank_utils";
 import { alert } from "@/lib/swal_config";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { createRequest, fetchGameRequestStatus, requestAction } from "@/views/PeerReview/api";
@@ -29,6 +28,14 @@ import type { GameRequestStatus } from "@/views/PeerReview/types";
 import { usePeerReviewAvailability } from "@/views/PeerReview/usePeerReviewAvailability";
 import { WaitTime } from "@/views/PeerReview/WaitTime";
 import "./PeerReviewRequest.css";
+
+/** Eligibility rules the Request page's criteria explain. On the game page they would answer a question nobody asked. */
+const SILENT_REFUSALS = new Set<string>([
+    "peer_review_9x9_rank",
+    "peer_review_board_size",
+    "peer_review_bot_game",
+    "peer_review_private_game",
+]);
 
 interface PeerReviewRequestProps {
     gameId: number;
@@ -138,13 +145,8 @@ export function PeerReviewRequest({ gameId }: PeerReviewRequestProps): React.Rea
             ? interpolate(_("You can request another peer review {{when}}"), {
                   when: moment(status.cooldown_until).fromNow(),
               })
-            : status.reason === "peer_review_9x9_rank"
-              ? interpolate(
-                    _("Peer review of 9x9 games is open to players of {{rank}} or stronger"),
-                    {
-                        rank: rankString(status.min_rank_for_9x9),
-                    },
-                )
+            : status.reason && SILENT_REFUSALS.has(status.reason)
+              ? null
               : status.reason
                 ? format_message({ message_id: status.reason as MessageId })
                 : null;

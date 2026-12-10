@@ -15,37 +15,82 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import * as React from "react";
+import * as DynamicHelp from "react-dynamic-help";
+import { Collapsible } from "@/components/Collapsible/Collapsible";
 import { format_message } from "@/components/Errcode";
+import * as data from "@/lib/data";
 import { useUser } from "@/lib/hooks";
 import type { MessageId } from "@/lib/messages";
 import { errorAlerter, ignore } from "@/lib/misc";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
-import { fetchReviewFeedbackStatus, markReviewSeen, saveFeedback } from "@/views/PeerReview/api";
+import { fetchReviewFeedbackStatus, markReviewSeen, sendFeedback } from "@/views/PeerReview/api";
+import { RatingGuidelines } from "@/views/PeerReview/RatingGuidelines";
 import { StarRating } from "@/views/PeerReview/StarRating";
 import type { ReviewFeedbackStatus } from "@/views/PeerReview/types";
 import "./PeerReviewFeedbackPanel.css";
+
+/** Whether the requester has sent their feedback. */
+function feedbackSent(status: ReviewFeedbackStatus): boolean {
+    const fb = status.feedback;
+    return fb !== null && fb.sent && !fb.none_provided;
+}
+
+/** Whether the window closed with nothing sent: the cron has lodged "none provided", or the deadline has passed. */
+function windowClosed(status: ReviewFeedbackStatus): boolean {
+    if (status.feedback?.none_provided) {
+        return true;
+    }
+    const due = status.feedback_due_at;
+    return due !== null && new Date(due).getTime() <= Date.now();
+}
+
+/** Errors that mean the server's state moved on; the panel refetches and shows it. */
+const STALE_ERRCODES = new Set(["peer_review_feedback_sent", "peer_review_feedback_closed"]);
+
+function errcodeOf(err: unknown): string | undefined {
+    const json = (err as { responseJSON?: { errcode?: string } } | null)?.responseJSON;
+    return json?.errcode;
+}
+
+function draftKey(requestId: number): `peer-review-feedback-draft.${number}` {
+    return `peer-review-feedback-draft.${requestId}`;
+}
 
 interface PeerReviewFeedbackPanelProps {
     reviewId: number;
 }
 
-/** On a peer review: the requester rates it here; the reviewer reads the rating here. Nothing for anyone else. */
+/** On a peer review: the requester rates it here and sends once; the reviewer reads the rating here. Nothing for anyone else. */
 export function PeerReviewFeedbackPanel({
     reviewId,
 }: PeerReviewFeedbackPanelProps): React.ReactElement | null {
     const [status, setStatus] = React.useState<ReviewFeedbackStatus | null>(null);
     const [score, setScore] = React.useState<number | null>(null);
     const [text, setText] = React.useState("");
-    const [saved, setSaved] = React.useState(false);
     const [busy, setBusy] = React.useState(false);
     const touched = React.useRef(false);
     const anonymous = useUser().anonymous;
+    const { registerTargetItem, triggerFlow } = React.useContext(DynamicHelp.Api);
+    const { ref: panelRef } = registerTargetItem("peer-review-feedback-panel");
+    const introShown = React.useRef(false);
 
     const apply = React.useCallback((s: ReviewFeedbackStatus) => {
         setStatus(s);
+        if (s.role !== "requester") {
+            return;
+        }
+        if (feedbackSent(s) || windowClosed(s)) {
+            data.remove(draftKey(s.request_id));
+        }
         if (s.feedback) {
             setScore(s.feedback.score);
             setText(s.feedback.text);
+        } else if (!windowClosed(s)) {
+            const draft = data.get(draftKey(s.request_id));
+            if (draft) {
+                setScore(draft.score);
+                setText(draft.text);
+            }
         }
     }, []);
 
@@ -74,6 +119,19 @@ export function PeerReviewFeedbackPanel({
             cancelled = true;
         };
     }, [reviewId, apply, anonymous]);
+
+    React.useEffect(() => {
+        if (
+            status?.role === "requester" &&
+            status.state === "submitted" &&
+            !feedbackSent(status) &&
+            !windowClosed(status) &&
+            !introShown.current
+        ) {
+            introShown.current = true;
+            triggerFlow("peer-review-feedback-intro");
+        }
+    }, [status, triggerFlow]);
 
     if (anonymous || !status || status.state !== "submitted") {
         return null;
@@ -104,55 +162,79 @@ export function PeerReviewFeedbackPanel({
     }
 
     const fb = status.feedback;
-    const closed =
-        status.feedback_due_at !== null && new Date(status.feedback_due_at).getTime() <= Date.now();
-    const frozen = (fb !== null && (fb.delivered || fb.none_provided)) || (closed && fb === null);
-    const save = () => {
-        if (score === null) {
+    const guidelines = (className?: string) => (
+        <Collapsible
+            className={className}
+            summary={pgettext(
+                "Toggle for the peer review rating guidelines",
+                "Expand here to see the rating guidelines",
+            )}
+        >
+            <RatingGuidelines />
+        </Collapsible>
+    );
+
+    if (fb && feedbackSent(status)) {
+        return (
+            <div className="PeerReviewFeedbackPanel requester" ref={panelRef}>
+                <h4>
+                    {pgettext(
+                        "Heading over a requester's own sent rating of a peer review",
+                        "Your feedback",
+                    )}
+                </h4>
+                <StarRating value={fb.score} readOnly />
+                {guidelines("muted")}
+                {fb.text && <p className="text">{fb.text}</p>}
+                <p className="state">{_("Sent to reviewer")}</p>
+            </div>
+        );
+    }
+
+    const closed = windowClosed(status);
+    const updateDraft = (nextScore: number | null, nextText: string) => {
+        setScore(nextScore);
+        setText(nextText);
+        data.set(draftKey(status.request_id), { score: nextScore, text: nextText });
+    };
+    const send = () => {
+        if (busy || score === null) {
             return;
         }
         setBusy(true);
-        saveFeedback(status.request_id, score, text)
-            .then((s) => {
-                apply(s);
-                setSaved(true);
+        sendFeedback(status.request_id, score, text)
+            .then(apply)
+            .catch((err: unknown) => {
+                errorAlerter(err);
+                const code = errcodeOf(err);
+                if (code && STALE_ERRCODES.has(code)) {
+                    fetchReviewFeedbackStatus(reviewId).then(apply).catch(ignore);
+                }
             })
-            .catch(errorAlerter)
             .finally(() => setBusy(false));
     };
     return (
-        <div className="PeerReviewFeedbackPanel requester">
+        <div className="PeerReviewFeedbackPanel requester" ref={panelRef}>
             <h4>
                 {pgettext(
                     "Heading over the form where a requester rates a peer review",
                     "Rate this review",
                 )}
             </h4>
+            {!closed && guidelines()}
             <StarRating
-                value={score}
-                onChange={
-                    frozen
-                        ? undefined
-                        : (n) => {
-                              setScore(n);
-                              setSaved(false);
-                          }
-                }
-                readOnly={frozen}
+                value={closed ? null : score}
+                onChange={closed ? undefined : (n) => updateDraft(n, text)}
+                readOnly={closed}
             />
-            {frozen ? (
-                <p className="state">
-                    {fb && fb.delivered ? _("Delivered") : _("The feedback window has closed")}
-                </p>
+            {closed ? (
+                <p className="state">{_("The feedback window has closed")}</p>
             ) : (
                 <>
                     <textarea
                         value={text}
                         maxLength={status.max_chars}
-                        onChange={(e) => {
-                            setText(e.target.value);
-                            setSaved(false);
-                        }}
+                        onChange={(e) => updateDraft(score, e.target.value)}
                         placeholder={_(
                             "Feedback or questions for the reviewer (only they will see this)",
                         )}
@@ -174,12 +256,15 @@ export function PeerReviewFeedbackPanel({
                         <button
                             className="primary"
                             disabled={busy || score === null}
-                            onClick={save}
+                            onClick={send}
                         >
-                            {pgettext("Save a peer review rating", "Save")}
+                            {pgettext(
+                                "Send a peer review rating to the reviewer",
+                                "Send to reviewer",
+                            )}
                         </button>
-                        {saved && <span className="saved">{_("Saved")}</span>}
                     </div>
+                    <p className="note">{_("You cannot change your feedback after sending.")}</p>
                 </>
             )}
             {status.feedback_due_at === null && (

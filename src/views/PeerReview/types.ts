@@ -60,7 +60,7 @@ export interface PeerReviewFeedback {
     score: number | null;
     text: string;
     none_provided: boolean;
-    delivered: boolean;
+    sent: boolean;
 }
 
 export interface ReviewFeedbackStatus {
@@ -135,3 +135,27 @@ export interface ReviewerQueue {
 
 export type RequestAction = "withdraw" | "claim" | "release" | "submit";
 export type QueueSort = "rank" | "wait";
+
+export type HonorificBand = "pro" | { min: number; max: number } | null;
+
+export interface HonorificRow {
+    name: string;
+    band: HonorificBand;
+    min_reviews: number;
+    min_score: number | null;
+    outreach: { band: "ddk" | "sdk"; share: number } | null;
+}
+
+/** The operator-editable values the site text pages render, from GET peer_review/rules. */
+export interface PeerReviewRules {
+    rank_restrictions: boolean;
+    min_reviewer_rank: number;
+    claim_hours: number;
+    grace_hours: number;
+    cooldown_days: number;
+    min_rank_for_9x9: number;
+    feedback_hours: number;
+    /** reviewer bucket (as a string key) -> strongest requester bucket */
+    rank_table: Record<string, number>;
+    honorific_table: HonorificRow[];
+}
