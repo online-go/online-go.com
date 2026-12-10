@@ -29,7 +29,7 @@ export function RatingGuidelines(): React.ReactElement {
             pgettext("Peer review rating label", "5 Excellent"),
             llm_pgettext(
                 CONTEXT,
-                "The Review was extremely helpful and allowed the Requester to learn new skills, or get past stuck points. The Review included 5 or more variations, had a good flow across the Stages of the Game, and the variations and comments were easy to understand.",
+                "The Review was extremely helpful and allowed the Requester to learn new skills, or get past stuck points. The Review had a good flow across the Stages of the Game, and the variations and comments were easy to understand.",
             ),
         ],
         [
@@ -43,14 +43,14 @@ export function RatingGuidelines(): React.ReactElement {
             pgettext("Peer review rating label", "3 Average"),
             llm_pgettext(
                 CONTEXT,
-                "The Review was moderately helpful. Though the Reviewer put effort into the review, many of the variations and comments left the Requester confused, and the guidance was difficult for the Requester to apply because of the relative rank differential.",
+                "The Review was moderately helpful. Though the Reviewer put effort into the review, many of the variations and comments left the Requester confused.",
             ),
         ],
         [
             pgettext("Peer review rating label", "2 Poor"),
             llm_pgettext(
                 CONTEXT,
-                "The Review was not very helpful because it showed minimal effort from the Reviewer. There were fewer than 5 variations, and the comments did a poor job of explaining why those options worked better, or how to apply those strategies to the broader game.",
+                "The Review was not very helpful because it showed minimal effort from the Reviewer.",
             ),
         ],
         [

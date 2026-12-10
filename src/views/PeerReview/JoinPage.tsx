@@ -178,7 +178,7 @@ export function JoinPage(): React.ReactElement {
                 <p>
                     {llm_pgettext(
                         guide,
-                        "Please include 5 OR MORE variations with commentary for each review. Take the time to explain WHY each variation works better within the flow of that game.",
+                        "Please include alternate variations with commentary for each review. Take the time to explain WHY each variation works better within the flow of that game.",
                     )}
                 </p>
                 <p>
