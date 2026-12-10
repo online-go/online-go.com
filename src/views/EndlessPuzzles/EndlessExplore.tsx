@@ -101,7 +101,7 @@ export function EndlessExplore({
                     "Explore answer",
                 )}
             </button>
-            {offerShown && (
+            {offerShown && !supporter && (
                 <>
                     <div className="status">
                         {pgettext(
