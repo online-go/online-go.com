@@ -35,15 +35,13 @@ function feedbackSent(status: ReviewFeedbackStatus): boolean {
     return fb !== null && fb.sent && !fb.none_provided;
 }
 
-/** Whether the window closed with nothing sent: the deadline has passed, or the cron has lodged "none provided". */
+/** Whether the window closed with nothing sent: the cron has lodged "none provided", or the deadline has passed. */
 function windowClosed(status: ReviewFeedbackStatus): boolean {
-    const fb = status.feedback;
-    if (fb !== null) {
-        return fb.none_provided;
+    if (status.feedback?.none_provided) {
+        return true;
     }
-    return (
-        status.feedback_due_at !== null && new Date(status.feedback_due_at).getTime() <= Date.now()
-    );
+    const due = status.feedback_due_at;
+    return due !== null && new Date(due).getTime() <= Date.now();
 }
 
 /** Errors that mean the server's state moved on; the panel refetches and shows it. */

@@ -299,3 +299,15 @@ test("requester: a stored draft is neither shown nor kept once the window has cl
     expect(screen.queryByText("late")).toBeNull();
     expect(dataStore.has("peer-review-feedback-draft.5")).toBe(false);
 });
+
+test("requester: an unsent feedback row past the deadline is the closed state", async () => {
+    mocked.fetchReviewFeedbackStatus.mockResolvedValue({
+        ...open,
+        feedback_due_at: new Date(Date.now() - 1000).toISOString(),
+        feedback: { score: 3, text: "", none_provided: false, sent: false },
+    });
+    renderPanel();
+    await flush();
+    expect(screen.getByText("The feedback window has closed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send to reviewer" })).toBeNull();
+});
