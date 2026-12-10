@@ -59,10 +59,27 @@ export function clearAnalysis(goban: GobanRenderer) {
     goban.setColoredCircles([], false);
 }
 
+/** Draws the analysis of the current move, unless the player turned the AI review off. */
 export function renderAnalysis(goban: GobanRenderer, data: PositionAnalysisData) {
     if (!preferences.get("ai-review-enabled")) {
         return;
     }
+    const next_player: JGOFNumericPlayerColor =
+        goban.engine.cur_move.player === JGOFNumericPlayerColor.BLACK
+            ? JGOFNumericPlayerColor.WHITE
+            : JGOFNumericPlayerColor.BLACK;
+    drawAnalysis(goban, data, next_player);
+}
+
+/**
+ * Draws the analysis of the current move. `next_player` is the player to move in that
+ * position; the score and win rate changes are from that player's side.
+ */
+export function drawAnalysis(
+    goban: GobanRenderer,
+    data: PositionAnalysisData,
+    next_player: JGOFNumericPlayerColor,
+) {
     const use_score = preferences.get("ai-review-use-score");
 
     const analysis = data.analysis;
@@ -97,13 +114,6 @@ export function renderAnalysis(goban: GobanRenderer, data: PositionAnalysisData)
         }
 
         heatmap[mv.y][mv.x] = branch.visits / total_visits;
-
-        const cur_move = goban.engine.cur_move;
-
-        const next_player: JGOFNumericPlayerColor =
-            cur_move.player === JGOFNumericPlayerColor.BLACK
-                ? JGOFNumericPlayerColor.WHITE
-                : JGOFNumericPlayerColor.BLACK;
 
         const delta: number = use_score
             ? next_player === JGOFNumericPlayerColor.WHITE
