@@ -64,8 +64,10 @@ import { PuzzleControls } from "@/views/Puzzle/PuzzleControls";
 import { PuzzleFeedback } from "@/views/Puzzle/PuzzleFeedback";
 import { PuzzleRating } from "@/views/Puzzle/PuzzleRating";
 import { PuzzleSettings } from "@/views/Puzzle/PuzzleSettings";
+import { EndlessExplore } from "./EndlessExplore";
 import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
+import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
 import "./EndlessPuzzles.css";
 
 /** The attempt in progress. */
@@ -97,6 +99,14 @@ type Phase = "loading" | "empty" | "error" | "playing" | "submitting" | "finishe
 
 /** The Correct! or Incorrect banner shown for the position on the board. */
 type Feedback = "correct" | "wrong" | null;
+
+/** Explore mode: the board is in analyze mode with the AI analysis on it. */
+interface Exploring {
+    analysis: ExploreAnalysis;
+    /** The position and banner when the player started; leaving goes back to them. */
+    from: MoveTree;
+    feedback: Feedback;
+}
 
 function transformPacked(
     transform: PuzzleTransform,
@@ -194,6 +204,11 @@ export function EndlessPuzzles(): React.ReactElement {
     /** The moderation detail of a puzzle; the panel uses it only while it is for the puzzle shown. */
     const [modDetail, setModDetail] = React.useState<EndlessModerationDetail | null>(null);
     const [treeShown, setTreeShown] = React.useState(false);
+    const [exploring, setExploring] = React.useState(false);
+    const [exploreState, setExploreState] = React.useState<ExploreState>({
+        status: "analyzing",
+        bestMoveOutside: false,
+    });
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
 
     const gobanDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -209,11 +224,20 @@ export function EndlessPuzzles(): React.ReactElement {
     /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
     const historyRef = React.useRef<number[]>([]);
     const moveTreeContainerRef = React.useRef<HTMLElement | undefined>(undefined);
+    const exploreRef = React.useRef<Exploring | null>(null);
+
+    /** Stops the AI analysis of explore mode and removes it from the board. */
+    const stopExploring = React.useCallback(() => {
+        exploreRef.current?.analysis.stop();
+        exploreRef.current = null;
+        setExploring(false);
+    }, []);
 
     const destroyBoard = React.useCallback(() => {
+        stopExploring();
         controllerRef.current?.destroy();
         controllerRef.current = null;
-    }, []);
+    }, [stopExploring]);
 
     const finish = React.useCallback((solved: boolean, hintUsed: boolean) => {
         const cur = currentRef.current;
@@ -517,6 +541,16 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     }, [buildBoard]);
 
+    /** Goes back to the start; explore mode stays on. */
+    const resetPosition = React.useCallback(() => {
+        if (exploreRef.current) {
+            setFeedback(null);
+            controllerRef.current?.goban.showFirst();
+        } else {
+            resetBoard();
+        }
+    }, [resetBoard]);
+
     const undo = React.useCallback(() => {
         setFeedback(null);
         controllerRef.current?.goban.showPrevious();
@@ -547,8 +581,49 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const next = () => {
         if (canLeave(currentRef.current) && !loadingNext) {
+            stopExploring();
             loadNext();
         }
+    };
+
+    /**
+     * Starts explore mode from the position on the board. It is offered only after the
+     * result was sent, so nothing is posted; it counts as seeing the answer.
+     */
+    const explore = () => {
+        const cur = currentRef.current;
+        const goban = controllerRef.current?.goban;
+        if (!cur || !goban || exploreRef.current) {
+            return;
+        }
+        cur.hintShown = true;
+        removeHints();
+        const from = goban.engine.cur_move;
+        goban.setMode("analyze", true);
+        exploreRef.current = {
+            analysis: new ExploreAnalysis(
+                goban,
+                cur.puzzle.id,
+                zoom ? cur.board.bounds : undefined,
+                setExploreState,
+            ),
+            from,
+            feedback,
+        };
+        setExploring(true);
+    };
+
+    /** Leaves explore mode, back to the position and banner it started from. */
+    const leaveExploring = () => {
+        const exploringFrom = exploreRef.current;
+        const goban = controllerRef.current?.goban;
+        stopExploring();
+        if (!exploringFrom || !goban) {
+            return;
+        }
+        goban.setMode("puzzle", true);
+        goban.engine.jumpTo(exploringFrom.from);
+        setFeedback(exploringFrom.feedback);
     };
 
     const rate = (value: number) => {
@@ -646,13 +721,19 @@ export function EndlessPuzzles(): React.ReactElement {
     const finished = phase === "finished";
     const signedIn = current.attemptId !== null;
     const movingOn = canMoveOn(current);
-    const offerNext = movingOn && feedback !== "wrong";
+    const offerNext = movingOn && (feedback !== "wrong" || exploring);
     const canRate = signedIn && result !== null && offerNext;
     const atStart = !goban.engine.cur_move.parent;
+    // The AI server analyzes square boards only.
+    const showExplore =
+        !user.anonymous &&
+        finished &&
+        (feedback !== null || exploring) &&
+        current.puzzle.content.width === current.puzzle.content.height;
 
     return (
         <GobanView controller={controller} className="EndlessPuzzles" hideSlider={!finished}>
-            <KBShortcut shortcut="escape" action={resetBoard} />
+            <KBShortcut shortcut="escape" action={resetPosition} />
             <KBShortcut shortcut="left" action={undo} />
 
             <GobanView.Tab
@@ -741,6 +822,15 @@ export function EndlessPuzzles(): React.ReactElement {
                                     onChange={rate}
                                 />
                             )}
+                            {showExplore && (
+                                <EndlessExplore
+                                    supporter={user.supporter_level > 0}
+                                    exploring={exploring}
+                                    state={exploreState}
+                                    onExplore={explore}
+                                    onLeave={leaveExploring}
+                                />
+                            )}
                             {offerNext && (
                                 <div className="actions">
                                     <button
@@ -808,7 +898,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     type="action"
                     align="right"
                     title={pgettext("Reset the puzzle to its starting position", "Reset")}
-                    onClick={resetBoard}
+                    onClick={resetPosition}
                 />
             )}
 
