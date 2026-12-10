@@ -160,9 +160,11 @@ export function PlayerClockView({
     const show_pause = !compact && pause_text !== undefined;
 
     /* Overtime shows in place of main time once that runs out. A player with
-     * neither left shows 0.0 rather than nothing. */
+     * neither left shows 0.0 rather than nothing, unless the game has no time
+     * limit. */
     const has_overtime =
         system === "canadian" || (system === "byoyomi" && (player_clock.periods_left || 0) >= 1);
+    const show_main_time = system !== "none" && (player_clock.main_time > 0 || !has_overtime);
 
     /* The time the player is actually burning down: the main time until
      * it runs out, then the overtime block of their time control. */
@@ -184,7 +186,7 @@ export function PlayerClockView({
                 className,
             )}
         >
-            {(player_clock.main_time > 0 || !has_overtime) && (
+            {show_main_time && (
                 <span className={"main-time boxed " + (need_small_main_time_font ? " small" : "")}>
                     {prettyTime(player_clock.main_time)}
                     {system === "absolute" && (
