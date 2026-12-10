@@ -31,6 +31,7 @@ import { errorAlerter } from "@/lib/misc";
 import { MODERATOR_POWERS } from "@/lib/moderation";
 import * as preferences from "@/lib/preferences";
 import { get, post } from "@/lib/requests";
+import { ai_socket } from "@/lib/sockets";
 import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
@@ -50,11 +51,28 @@ jest.mock("@/lib/misc", () => ({
     errorAlerter: jest.fn(),
 }));
 
+jest.mock("@/lib/sockets", () => {
+    const { EventEmitter: MockEventEmitter } = jest.requireActual("eventemitter3");
+    return {
+        ...jest.requireActual("@/lib/sockets"),
+        ai_socket: Object.assign(new MockEventEmitter(), {
+            connected: true,
+            send: jest.fn(),
+            sendPromise: jest.fn(),
+        }),
+    };
+});
+
 jest.mock("@/lib/toast", () => ({ toast: jest.fn() }));
 jest.mock("@/lib/sfx", () => ({ sfx: { play: jest.fn() } }));
 jest.mock("@/components/Report", () => ({ openReport: jest.fn() }));
 
 type Listener = (...args: unknown[]) => void;
+
+/** The 9x9 board of the mock goban, with the stone at C3 of the puzzle. */
+const BOARD = Array.from({ length: 9 }, (_, y) =>
+    Array.from({ length: 9 }, (_, x) => (x === 2 && y === 2 ? 1 : 0)),
+);
 
 /** A stand-in for goban: it records listeners so a test can send goban's events. */
 class MockGoban {
@@ -64,17 +82,32 @@ class MockGoban {
             move_number: 0,
             branches: [],
             correct_answer: false,
+            parent: null,
+            state: { board: BOARD, player: 1, black_prisoners: 0, white_prisoners: 0 },
             getMoveStringToThisPoint: () => "aa",
             findBranchesWithCorrectAnswer: () => [],
+            clearAIMarks() {},
         },
+        move_tree: { traverse() {} },
+        rules: "japanese",
+        komi: 0,
+        jumpTo: jest.fn(),
     };
     on(event: string, listener: Listener) {
         (this.listeners[event] ??= []).push(listener);
     }
+    off(event: string, listener: Listener) {
+        this.listeners[event] = (this.listeners[event] ?? []).filter((l) => l !== listener);
+    }
     emit(event: string, ...args: unknown[]) {
         (this.listeners[event] ?? []).forEach((listener) => listener(...args));
     }
-    setMode() {}
+    setMode = jest.fn();
+    showFirst() {}
+    setMarks() {}
+    setHeatmap() {}
+    setColoredCircles() {}
+    redraw() {}
     setCustomMark = jest.fn();
     setMoveTreeContainer = jest.fn();
     deleteCustomMark() {}
@@ -135,6 +168,8 @@ const mockFinishAttempt = finishAttempt as unknown as jest.Mock;
 const mockPostRating = postRating as unknown as jest.Mock;
 const mockGet = get as unknown as jest.Mock;
 const mockPost = post as unknown as jest.Mock;
+const mockAiSend = ai_socket.send as unknown as jest.Mock;
+const mockAiSendPromise = ai_socket.sendPromise as unknown as jest.Mock;
 
 const SIGNED_IN_NEXT = {
     attempt_id: 5,
@@ -239,6 +274,9 @@ beforeEach(() => {
     mockFinishAttempt.mockReset();
     mockPostRating.mockReset().mockResolvedValue(undefined);
     (toast as jest.Mock).mockReset();
+    mockAiSend.mockReset();
+    // The AI server never answers unless a test says otherwise.
+    mockAiSendPromise.mockReset().mockReturnValue(new Promise(() => undefined));
     (errorAlerter as jest.Mock).mockReset();
     preferences.set("puzzle.randomize.color", true);
     preferences.set("puzzle.randomize.transform", true);
@@ -574,4 +612,158 @@ test("showing the move tree during a rated attempt counts as a hint", async () =
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
     );
+});
+
+/** Plays a puzzle to a wrong (or correct) answer and waits for the result to be recorded. */
+async function answer(how: "puzzle-wrong-answer" | "puzzle-correct-answer") {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: how === "puzzle-wrong-answer" ? "failed" : "solved",
+        rating_before: 1500,
+        rating_after: 1450,
+    });
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+    act(() => {
+        lastGoban().emit(how);
+    });
+    await screen.findByText(how === "puzzle-wrong-answer" ? "Rating change: -50" : "Rate puzzle");
+}
+
+function aiMessages(): string[] {
+    return [...mockAiSend.mock.calls, ...mockAiSendPromise.mock.calls]
+        .map((call) => call[0] as string)
+        .filter((command) => command.startsWith("ai-analyze"));
+}
+
+test("an anonymous visitor is not offered Explore answer", async () => {
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
+    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
+});
+
+test("a signed-in player who is not a supporter is told so, and nothing goes to the AI", async () => {
+    data.set("user", { ...TEST_USER, supporter: false, supporter_level: 0 });
+    await answer("puzzle-wrong-answer");
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+
+    expect(
+        screen.getByText("Exploring the answer with the AI is a feature for site supporters."),
+    ).toBeInTheDocument();
+    expect(
+        screen.getByRole("link", {
+            name: "Become a site supporter today for in-depth interactive AI reviews",
+        }),
+    ).toHaveAttribute("href", "/supporter");
+    expect(aiMessages()).toEqual([]);
+    expect(lastGoban().setMode).not.toHaveBeenCalledWith("analyze", true);
+});
+
+test("a supporter is offered Explore answer only once the answer is marked and recorded", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    let resolveFinish: (value: { outcome: string }) => void = () => undefined;
+    mockFinishAttempt.mockReturnValue(
+        new Promise((resolve) => {
+            resolveFinish = resolve;
+        }),
+    );
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+    expect(screen.getByText("Recording your result...")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
+
+    await act(async () => {
+        resolveFinish({ outcome: "solved" });
+    });
+    expect(await screen.findByRole("button", { name: "Explore answer" })).toBeInTheDocument();
+});
+
+test("Explore answer subscribes, then sends the board on screen for analysis", async () => {
+    await answer("puzzle-wrong-answer");
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+
+    expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
+    expect(aiMessages()).toEqual(["ai-analyze-subscribe", "ai-analyze-position"]);
+    const channel_id = mockAiSend.mock.calls[0][1].channel_id;
+    expect(channel_id).toMatch(/^ai-position-analysis-stream-endless-9-/);
+    expect(mockAiSendPromise).toHaveBeenCalledWith(
+        "ai-analyze-position",
+        expect.objectContaining({
+            channel_id,
+            board: BOARD,
+            player: 1,
+            black_prisoners: 0,
+            white_prisoners: 0,
+            moves: [],
+        }),
+    );
+    expect(mockAiSend.mock.invocationCallOrder[0]).toBeLessThan(
+        mockAiSendPromise.mock.invocationCallOrder[0],
+    );
+    expect(screen.getByText("Analyzing...")).toBeInTheDocument();
+});
+
+test("exploring posts no result", async () => {
+    await answer("puzzle-correct-answer");
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+    act(() => {
+        lastGoban().emit("cur_move", { move_number: 2 });
+        lastGoban().emit("cur_move", { move_number: 1 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+
+    expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockPostRating).not.toHaveBeenCalled();
+});
+
+test("exploring after a wrong answer offers Next", async () => {
+    await answer("puzzle-wrong-answer");
+    expect(enabledNextButtons()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+
+    // The action bar's Next and the Next in the feedback box.
+    expect(enabledNextButtons()).toHaveLength(2);
+});
+
+test("leaving explore mode, and Next, unsubscribe from the analysis", async () => {
+    await answer("puzzle-wrong-answer");
+    const unsubscribed = () =>
+        mockAiSend.mock.calls.filter(([command]) => command === "ai-analyze-unsubscribe");
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+    const first = mockAiSend.mock.calls[0][1].channel_id;
+    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+
+    expect(unsubscribed()).toEqual([["ai-analyze-unsubscribe", { channel_id: first }]]);
+    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle", true);
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+    const second = mockAiSend.mock.calls[mockAiSend.mock.calls.length - 1][1].channel_id;
+    fireEvent.click(enabledNextButtons()[0]);
+
+    expect(unsubscribed()).toEqual([
+        ["ai-analyze-unsubscribe", { channel_id: first }],
+        ["ai-analyze-unsubscribe", { channel_id: second }],
+    ]);
+    await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
 });
