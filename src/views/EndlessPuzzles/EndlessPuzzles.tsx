@@ -29,18 +29,23 @@ import {
 import { _, interpolate, pgettext } from "@/lib/translate";
 import { dup, errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
-import { rank_deviation, rankString, rating_to_rank } from "@/lib/rank_utils";
+import { rank_deviation, rank_to_rating, rankString, rating_to_rank } from "@/lib/rank_utils";
+import { useUser } from "@/lib/hooks";
+import { MODERATOR_POWERS } from "@/lib/moderation";
 import { toast } from "@/lib/toast";
 import { GobanController } from "@/lib/GobanController";
 import { GobanView } from "@/components/GobanView";
 import { KBShortcut } from "@/components/KBShortcut";
+import { Resizable } from "@/components/Resizable";
 import { openReport } from "@/components/Report";
 import {
     DIFFICULTIES,
     difficultyLabel,
     EndlessBoard,
     EndlessDifficulty,
+    EndlessModerationDetail,
     EndlessPuzzle,
+    fetchModerationDetail,
     fetchNext,
     finishAttempt,
     goalText,
@@ -59,15 +64,21 @@ import { PuzzleControls } from "@/views/Puzzle/PuzzleControls";
 import { PuzzleFeedback } from "@/views/Puzzle/PuzzleFeedback";
 import { PuzzleRating } from "@/views/Puzzle/PuzzleRating";
 import { PuzzleSettings } from "@/views/Puzzle/PuzzleSettings";
+import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
 import "./EndlessPuzzles.css";
 
 /** The attempt in progress. */
 interface Current {
     puzzle: EndlessPuzzle;
-    /** Null for anonymous players. */
+    /** Null for anonymous players and in review mode. */
     attemptId: number | null;
-    /** The player's puzzle rating and deviation when the puzzle was served. */
+    /**
+     * A moderator opened the puzzle from the moderator panel. Nothing is posted and no
+     * rating changes, the anonymous rating kept in the browser included.
+     */
+    review: boolean;
+    /** The player's puzzle rating and deviation when the puzzle was served; 0 in review mode. */
     rating: number;
     deviation: number;
     transform: TransformSettings;
@@ -165,6 +176,11 @@ function createGobanDiv(): HTMLDivElement {
 }
 
 export function EndlessPuzzles(): React.ReactElement {
+    const user = useUser();
+    const canModerate =
+        user.is_moderator ||
+        user.is_superuser ||
+        (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0;
     const [difficulty, setDifficulty] = preferences.usePreference("endless-puzzles.difficulty");
     const [zoom, setZoom] = preferences.usePreference("puzzle.zoom");
     const [phase, setPhase] = React.useState<Phase>("loading");
@@ -174,6 +190,10 @@ export function EndlessPuzzles(): React.ReactElement {
     const [feedback, setFeedback] = React.useState<Feedback>(null);
     /** The player's stars for the puzzle; 0 when not rated. */
     const [stars, setStars] = React.useState(0);
+    const [modOpen, setModOpen] = React.useState(false);
+    /** The moderation detail of a puzzle; the panel uses it only while it is for the puzzle shown. */
+    const [modDetail, setModDetail] = React.useState<EndlessModerationDetail | null>(null);
+    const [treeShown, setTreeShown] = React.useState(false);
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
 
     const gobanDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -186,6 +206,9 @@ export function EndlessPuzzles(): React.ReactElement {
     const loadTokenRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
     const loadNextRef = React.useRef<() => void>(() => undefined);
+    /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
+    const historyRef = React.useRef<number[]>([]);
+    const moveTreeContainerRef = React.useRef<HTMLElement | undefined>(undefined);
 
     const destroyBoard = React.useCallback(() => {
         controllerRef.current?.destroy();
@@ -199,6 +222,11 @@ export function EndlessPuzzles(): React.ReactElement {
             return;
         }
         cur.resultSent = true;
+        if (cur.review) {
+            setResult(null);
+            setPhase("finished");
+            return;
+        }
         setPhase("submitting");
         const token = loadTokenRef.current;
         finishAttempt({
@@ -293,7 +321,9 @@ export function EndlessPuzzles(): React.ReactElement {
             while (div.firstChild) {
                 div.removeChild(div.firstChild);
             }
-            const controller = new GobanController(gobanConfig(cur.board, div));
+            const config = gobanConfig(cur.board, div);
+            config.move_tree_container = moveTreeContainerRef.current;
+            const controller = new GobanController(config);
             controllerRef.current = controller;
             const goban = controller.goban;
             goban.setMode("puzzle");
@@ -306,6 +336,27 @@ export function EndlessPuzzles(): React.ReactElement {
         [destroyBoard, onUpdate, onCorrectAnswer, onWrongAnswer, onCurMove],
     );
 
+    const resetPuzzleState = React.useCallback(() => {
+        setLoadingNext(false);
+        setResult(null);
+        setHintsOn(false);
+        setFeedback(null);
+        setStars(0);
+    }, []);
+
+    const startPuzzle = React.useCallback(
+        (cur: Current) => {
+            currentRef.current = cur;
+            const history = historyRef.current;
+            if (history[history.length - 1] !== cur.puzzle.id) {
+                history.push(cur.puzzle.id);
+            }
+            buildBoard(cur);
+            setPhase("playing");
+        },
+        [buildBoard],
+    );
+
     const loadNext = React.useCallback(() => {
         const token = ++loadTokenRef.current;
         setLoadingNext(true);
@@ -314,11 +365,9 @@ export function EndlessPuzzles(): React.ReactElement {
                 if (token !== loadTokenRef.current) {
                     return;
                 }
-                setLoadingNext(false);
-                setResult(null);
-                setHintsOn(false);
-                setFeedback(null);
-                setStars(0);
+                resetPuzzleState();
+                // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
+                setTreeShown(false);
                 if (!response.puzzle) {
                     destroyBoard();
                     currentRef.current = null;
@@ -326,9 +375,10 @@ export function EndlessPuzzles(): React.ReactElement {
                     return;
                 }
                 const transform = Object.assign(new TransformSettings(), randomTransformFlags());
-                const cur: Current = {
+                startPuzzle({
                     puzzle: response.puzzle,
                     attemptId: response.attempt_id,
+                    review: false,
                     rating: response.rating,
                     deviation: response.deviation,
                     transform,
@@ -336,10 +386,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     resultSent: false,
                     solved: false,
                     hintShown: false,
-                };
-                currentRef.current = cur;
-                buildBoard(cur);
-                setPhase("playing");
+                });
             })
             .catch((err: unknown) => {
                 if (token !== loadTokenRef.current) {
@@ -354,8 +401,87 @@ export function EndlessPuzzles(): React.ReactElement {
                     setPhase((p) => (p === "submitting" ? "finished" : p));
                 }
             });
-    }, [buildBoard, destroyBoard]);
+    }, [resetPuzzleState, startPuzzle, destroyBoard]);
     loadNextRef.current = loadNext;
+
+    /** Opens a puzzle in review mode. `back` drops the current puzzle from the history. */
+    const openReview = React.useCallback(
+        (puzzleId: number, back = false) => {
+            const token = ++loadTokenRef.current;
+            setLoadingNext(true);
+            fetchModerationDetail(puzzleId)
+                .then((detail) => {
+                    if (token !== loadTokenRef.current) {
+                        return;
+                    }
+                    resetPuzzleState();
+                    setModDetail(detail);
+                    if (back) {
+                        historyRef.current.pop();
+                    }
+                    const puzzle: EndlessPuzzle = {
+                        id: detail.id,
+                        revision: 0,
+                        content: detail.content,
+                        rating: rank_to_rating(detail.rank),
+                        deviation: detail.deviation,
+                        stars_average: detail.stars_average,
+                    };
+                    // Shown as stored, the same as on the moderator page.
+                    const transform = new TransformSettings();
+                    startPuzzle({
+                        puzzle,
+                        attemptId: null,
+                        review: true,
+                        rating: 0,
+                        deviation: 0,
+                        transform,
+                        board: transformedBoard(puzzle, transform),
+                        resultSent: false,
+                        solved: false,
+                        hintShown: false,
+                    });
+                })
+                .catch((err: unknown) => {
+                    if (token !== loadTokenRef.current) {
+                        return;
+                    }
+                    setLoadingNext(false);
+                    errorAlerter(err);
+                });
+        },
+        [resetPuzzleState, startPuzzle],
+    );
+
+    const reviewPrevious = () => {
+        const history = historyRef.current;
+        if (history.length >= 2) {
+            openReview(history[history.length - 2], true);
+        }
+    };
+
+    const shownPuzzleId = currentRef.current?.puzzle.id;
+    React.useEffect(() => {
+        if (!modOpen || shownPuzzleId === undefined || modDetail?.id === shownPuzzleId) {
+            return;
+        }
+        let cancelled = false;
+        fetchModerationDetail(shownPuzzleId)
+            .then((detail) => {
+                if (!cancelled) {
+                    setModDetail(detail);
+                }
+            })
+            .catch(errorAlerter);
+        return () => {
+            cancelled = true;
+        };
+    }, [modOpen, shownPuzzleId, modDetail?.id]);
+
+    const setMoveTreeContainer = React.useCallback((resizable: Resizable | null) => {
+        moveTreeContainerRef.current = resizable?.div ?? undefined;
+        controllerRef.current?.goban.setMoveTreeContainer(moveTreeContainerRef.current ?? null);
+    }, []);
 
     React.useEffect(() => {
         window.document.title = pgettext("Page title", "Endless puzzles");
@@ -396,11 +522,31 @@ export function EndlessPuzzles(): React.ReactElement {
         controllerRef.current?.goban.showPrevious();
     }, []);
 
+    const toggleTree = (shown: boolean) => {
+        setTreeShown(shown);
+        const cur = currentRef.current;
+        if (shown && cur && cur.attemptId !== null && !cur.review) {
+            cur.hintShown = true;
+            finish(false, true);
+            forceRender();
+        }
+    };
+
+    const toggleModPanel = (open: boolean) => {
+        setModOpen(open);
+        if (!open) {
+            setTreeShown(false);
+        }
+    };
+
     const canMoveOn = (cur: Current | null): boolean =>
         phase === "finished" && !!cur && (cur.solved || cur.hintShown || result === null);
 
+    /** In review mode the moderator can go back to normal play at any time. */
+    const canLeave = (cur: Current | null): boolean => canMoveOn(cur) || !!cur?.review;
+
     const next = () => {
-        if (canMoveOn(currentRef.current) && !loadingNext) {
+        if (canLeave(currentRef.current) && !loadingNext) {
             loadNext();
         }
     };
@@ -547,7 +693,7 @@ export function EndlessPuzzles(): React.ReactElement {
                                 <PuzzleRating compact value={stars} rated onChange={rate} />
                             )}
                             <div className="endless-puzzle-info">
-                                {!finished && (
+                                {!finished && !current.review && (
                                     <div>
                                         {interpolate(
                                             pgettext(
@@ -585,7 +731,7 @@ export function EndlessPuzzles(): React.ReactElement {
                                     )}
                                 </div>
                             )}
-                            {finished && (
+                            {finished && !current.review && (
                                 <EndlessPuzzleResult result={result} feedback={feedback} />
                             )}
                             {canRate && (
@@ -611,13 +757,40 @@ export function EndlessPuzzles(): React.ReactElement {
                 </PuzzleControls>
             </GobanView.Tab>
 
+            {canModerate && (
+                <GobanView.Tab
+                    id="endless-moderator"
+                    icon="gavel"
+                    type="toggle"
+                    align="right"
+                    title={_("Moderator")}
+                    defaultVisible={modOpen}
+                    onToggle={toggleModPanel}
+                >
+                    {modOpen && (
+                        <EndlessModPanel
+                            puzzleId={current.puzzle.id}
+                            detail={modDetail}
+                            canGoBack={historyRef.current.length >= 2}
+                            busy={loadingNext}
+                            onOpen={openReview}
+                            onBack={reviewPrevious}
+                            onDetail={setModDetail}
+                            treeShown={treeShown}
+                            onToggleTree={toggleTree}
+                            moveTreeRef={setMoveTreeContainer}
+                        />
+                    )}
+                </GobanView.Tab>
+            )}
+
             <GobanView.Tab
                 id="puzzle-hint"
                 icon="lightbulb-o"
                 type="action"
                 align="center"
                 title={
-                    phase === "playing"
+                    phase === "playing" && !current.review
                         ? pgettext(
                               "Receive an endless puzzle hint, which counts as not solved",
                               "Hint (counts as not solved)",
@@ -645,7 +818,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 type="action"
                 align="right"
                 title={_("Next")}
-                disabled={!movingOn || loadingNext}
+                disabled={!canLeave(current) || loadingNext}
                 onClick={next}
             />
 

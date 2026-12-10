@@ -16,12 +16,22 @@
  */
 
 import * as React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchNext, finishAttempt, NextResponse, postRating } from "@/lib/endless_puzzles";
+import {
+    EndlessModerationDetail,
+    fetchNext,
+    finishAttempt,
+    NextResponse,
+    postRating,
+} from "@/lib/endless_puzzles";
+import * as data from "@/lib/data";
 import { errorAlerter } from "@/lib/misc";
+import { MODERATOR_POWERS } from "@/lib/moderation";
 import * as preferences from "@/lib/preferences";
+import { get, post } from "@/lib/requests";
+import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { EndlessPuzzles } from "./EndlessPuzzles";
@@ -32,6 +42,8 @@ jest.mock("@/lib/endless_puzzles", () => ({
     finishAttempt: jest.fn(),
     postRating: jest.fn(),
 }));
+
+jest.mock("@/lib/requests", () => ({ get: jest.fn(), post: jest.fn() }));
 
 jest.mock("@/lib/misc", () => ({
     ...jest.requireActual("@/lib/misc"),
@@ -64,6 +76,7 @@ class MockGoban {
     }
     setMode() {}
     setCustomMark = jest.fn();
+    setMoveTreeContainer = jest.fn();
     deleteCustomMark() {}
 }
 
@@ -80,28 +93,48 @@ jest.mock("@/lib/GobanController", () => ({
 }));
 
 interface MockTabProps {
+    type: string;
     title?: string;
     onClick?: () => void;
+    onToggle?: (active: boolean) => void;
     disabled?: boolean;
     children?: React.ReactNode;
 }
 
 jest.mock("@/components/GobanView", () => {
+    const { useState } = jest.requireActual<typeof React>("react");
     const GobanView = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
-    GobanView.Tab = ({ title, onClick, disabled, children }: MockTabProps) =>
-        onClick ? (
+    function MockTab({ type, title, onClick, onToggle, disabled, children }: MockTabProps) {
+        const [on, setOn] = useState(false);
+        if (type === "toggle") {
+            const toggle = () => {
+                setOn(!on);
+                onToggle?.(!on);
+            };
+            return (
+                <>
+                    <button onClick={toggle}>{title}</button>
+                    {on && <div>{children}</div>}
+                </>
+            );
+        }
+        return onClick ? (
             <button onClick={onClick} disabled={disabled}>
                 {title}
             </button>
         ) : (
             <div>{children}</div>
         );
+    }
+    GobanView.Tab = MockTab;
     return { GobanView };
 });
 
 const mockFetchNext = fetchNext as unknown as jest.Mock;
 const mockFinishAttempt = finishAttempt as unknown as jest.Mock;
 const mockPostRating = postRating as unknown as jest.Mock;
+const mockGet = get as unknown as jest.Mock;
+const mockPost = post as unknown as jest.Mock;
 
 const SIGNED_IN_NEXT = {
     attempt_id: 5,
@@ -139,12 +172,69 @@ function enabledNextButtons(): HTMLElement[] {
         .filter((button) => !button.hasAttribute("disabled"));
 }
 
+function panel(): HTMLElement {
+    return document.querySelector(".EndlessModPanel") as HTMLElement;
+}
+
 function lastGoban(): MockGoban {
     return mockGobans[mockGobans.length - 1];
 }
 
+function moderationDetail(id: number, state = "active"): EndlessModerationDetail {
+    return {
+        id,
+        state: state as EndlessModerationDetail["state"],
+        rank: 20,
+        deviation: 80,
+        attempts: 10,
+        rated_attempts: 8,
+        solves: 4,
+        stars_average: null,
+        stars_count: 0,
+        open_reports: 0,
+        created: "2026-12-01T00:00:00Z",
+        content: SIGNED_IN_NEXT.puzzle.content,
+    };
+}
+
+/**
+ * Serves the moderation endpoints: the detail of any id, and for the list `nextId` as the
+ * puzzle after the current one.
+ */
+function serveModeration(nextId: number | null = null) {
+    mockGet.mockImplementation((url: string) => {
+        const match = url.match(/moderate\/puzzles\/(\d+)$/);
+        if (match) {
+            return Promise.resolve(moderationDetail(Number(match[1])));
+        }
+        if (url === "endless_puzzles/moderate/puzzles") {
+            return Promise.resolve({ results: nextId === null ? [] : [{ id: nextId }] });
+        }
+        return new Promise(() => undefined);
+    });
+}
+
+async function openModPanel() {
+    data.set("user", { ...TEST_USER, is_moderator: true });
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+    fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
+    await screen.findByText("Puzzle #9");
+}
+
+async function openByNumber(id: number) {
+    fireEvent.change(screen.getByLabelText("Puzzle number"), { target: { value: String(id) } });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await screen.findByText(`Puzzle #${id}`);
+}
+
 beforeEach(() => {
     mockGobans.length = 0;
+    // Requests the tests do not serve, such as the user config refresh, never answer.
+    mockGet.mockReset().mockReturnValue(new Promise(() => undefined));
+    mockPost.mockReset();
+    data.set("user", TEST_USER);
     mockFetchNext.mockReset();
     mockFinishAttempt.mockReset();
     mockPostRating.mockReset().mockResolvedValue(undefined);
@@ -388,4 +478,100 @@ test("the target and rival stones are marked again on every move shown", async (
 
     expect(lastGoban().setCustomMark).toHaveBeenCalledWith(3, 3, "triangle", true);
     expect(lastGoban().setCustomMark).toHaveBeenCalledWith(2, 2, "square", true);
+});
+
+test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    const { unmount } = renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+    expect(screen.queryByRole("button", { name: "Moderator" })).not.toBeInTheDocument();
+    unmount();
+
+    data.set("user", {
+        ...TEST_USER,
+        moderator_powers: MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES,
+    });
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Moderator" })).toBeInTheDocument();
+});
+
+test("a puzzle opened from the panel posts no result and changes no rating", async () => {
+    serveModeration();
+    await openModPanel();
+    const anonymousRating = data.get("endless-puzzles.anonymous-rating");
+
+    await openByNumber(42);
+    expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await screen.findByText("Correct!");
+    expect(mockFinishAttempt).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(data.get("endless-puzzles.anonymous-rating")).toEqual(anonymousRating);
+    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
+});
+
+test("the panel's Next asks for the first puzzle above the current id", async () => {
+    serveModeration(15);
+    await openModPanel();
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "Next" }));
+
+    await screen.findByText("Puzzle #15");
+    expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles", {
+        min_id: 10,
+        ordering: "id",
+        page_size: 1,
+    });
+});
+
+test("Back opens the puzzle seen before", async () => {
+    serveModeration();
+    await openModPanel();
+    const back = () => within(panel()).getByRole("button", { name: "Back" });
+    expect(back()).toBeDisabled();
+
+    await openByNumber(30);
+    await openByNumber(31);
+    fireEvent.click(back());
+    await screen.findByText("Puzzle #30");
+    fireEvent.click(back());
+    await screen.findByText("Puzzle #9");
+
+    expect(back()).toBeDisabled();
+});
+
+test("retire posts the reason of the button and stays on the puzzle", async () => {
+    serveModeration();
+    mockPost.mockResolvedValue(moderationDetail(9, "retired"));
+    await openModPanel();
+    const retireWrong = await screen.findByRole("button", { name: "Retire: wrong" });
+    await waitFor(() => expect(retireWrong).toBeEnabled());
+
+    fireEvent.click(retireWrong);
+
+    await screen.findByText("Retired");
+    expect(mockPost).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/9/action", {
+        action: "retire",
+        reason: "wrong",
+    });
+    expect(screen.getByText("Puzzle #9")).toBeInTheDocument();
+    expect(retireWrong).toBeDisabled();
+});
+
+test("showing the move tree during a rated attempt counts as a hint", async () => {
+    serveModeration();
+    mockFinishAttempt.mockResolvedValue({ outcome: "failed" });
+    await openModPanel();
+
+    fireEvent.click(within(panel()).getByRole("switch"));
+
+    await screen.findByText("Not solved");
+    expect(mockFinishAttempt).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
+    );
 });

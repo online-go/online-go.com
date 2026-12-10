@@ -1,0 +1,96 @@
+/*
+ * Copyright (C)  Online-Go.com
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+.EndlessModPanel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border-top: 1px solid var(--shade4);
+    font-size: 0.9rem;
+
+    .puzzle-number {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-weight: bold;
+
+        .state {
+            font-weight: normal;
+            color: var(--text-dimmed);
+        }
+    }
+
+    .open-puzzle,
+    .nav,
+    .retire {
+        display: flex;
+        gap: 0.5rem;
+
+        input,
+        button {
+            flex: 1;
+            min-width: 0;
+            margin: 0;
+        }
+    }
+
+    .no-more {
+        color: var(--text-dimmed);
+    }
+
+    .tree-toggle {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        cursor: pointer;
+    }
+
+    .move-tree {
+        height: 10rem;
+        resize: vertical;
+        background-color: #888888;
+        border-radius: 0.2em;
+    }
+
+    .stats {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        margin: 0;
+
+        dt,
+        dd {
+            margin: 0;
+            padding: 0.3rem 0;
+            border-bottom: 1px solid var(--shade4);
+        }
+
+        dt {
+            padding-right: 1.5rem;
+            color: var(--text-dimmed);
+        }
+
+        dd {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+
+    .full-page {
+        align-self: flex-end;
+    }
+}
