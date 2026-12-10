@@ -240,6 +240,55 @@ export async function postRating(attemptId: number, stars: number): Promise<void
     await post(`${BASE}/attempts/${attemptId}/rate`, { stars });
 }
 
+export type EndlessPuzzleState = "calibrating" | "active" | "reverifying" | "retired";
+
+/** The reasons the moderator panel's quick retire buttons store. */
+export type EndlessRetireReason = "trivial" | "wrong";
+
+/**
+ * The fields of the moderation detail response (`moderate/puzzles/<id>`) that the player
+ * page uses. The full type is in the moderator-ui submodule.
+ */
+export interface EndlessModerationDetail {
+    id: number;
+    state: EndlessPuzzleState;
+    /** On the v5 rank scale. */
+    rank: number;
+    /** In rating points. */
+    deviation: number;
+    attempts: number;
+    rated_attempts: number;
+    solves: number;
+    stars_average: number | null;
+    stars_count: number;
+    open_reports: number;
+    created: string;
+    content: EndlessPuzzleContent;
+}
+
+const MODERATE = `${BASE}/moderate/puzzles`;
+
+export async function fetchModerationDetail(puzzleId: number): Promise<EndlessModerationDetail> {
+    return get(`${MODERATE}/${puzzleId}`);
+}
+
+/** The id of the puzzle with the lowest id above `puzzleId`, in any state, or null when none. */
+export async function fetchNextPuzzleId(puzzleId: number): Promise<number | null> {
+    const response: { results: Array<{ id: number }> } = await get(MODERATE, {
+        min_id: puzzleId + 1,
+        ordering: "id",
+        page_size: 1,
+    });
+    return response.results[0]?.id ?? null;
+}
+
+export async function retirePuzzle(
+    puzzleId: number,
+    reason: EndlessRetireReason,
+): Promise<EndlessModerationDetail> {
+    return post(`${MODERATE}/${puzzleId}/action`, { action: "retire", reason });
+}
+
 /**
  * Maps packed moves played on a transformed board back to the served orientation.
  * `PuzzleTransform` transposes, then flips horizontally, then flips vertically, so the
