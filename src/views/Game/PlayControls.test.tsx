@@ -376,3 +376,40 @@ test("Review list is hidden in zen mode", () => {
 
     expect(screen.queryByText("Reviews")).toBeNull();
 });
+
+test("A commented move shows its comment in the game view", () => {
+    const controller = new GobanController({
+        game_id: 1234,
+        phase: "finished",
+        moves: [
+            [15, 15, 5241],
+            [2, 2, 68110],
+        ],
+        players: {
+            black: { id: 123, username: "test_user" },
+            white: { id: 456, username: "test_user2" },
+        },
+    });
+    data.set("user", TEST_USER);
+    controller.goban.mode = "play";
+
+    const { container } = render(
+        <WrapTest controller={controller}>
+            <PlayControls {...PLAY_CONTROLS_DEFAULTS} />
+        </WrapTest>,
+    );
+
+    // A move without a comment adds nothing to the sidebar.
+    expect(container.querySelector(".move-comments")).toBeNull();
+
+    act(() => {
+        controller.goban.engine.cur_move.text = "Comment on this move";
+        controller.goban.emit("cur_move", controller.goban.engine.cur_move);
+    });
+
+    const box = container.querySelector(".move-comments textarea") as HTMLTextAreaElement;
+    expect(box).not.toBeNull();
+    expect(box.value).toBe("Comment on this move");
+    expect(box.readOnly).toBe(true);
+    expect(screen.getByLabelText("Move comments")).toBe(box);
+});
