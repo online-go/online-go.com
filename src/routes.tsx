@@ -434,6 +434,7 @@ export const routes = (
                 <Route path="/ladders" element={<LadderList />} />
                 <Route path="/ladder/:ladder_id" element={<Ladder />} />
                 <Route path="/puzzles/endless" element={<EndlessPuzzles />} />
+                <Route path="/puzzles/endless/:puzzle_id" element={<EndlessPuzzles />} />
                 <Route path="/puzzles" element={<PuzzleList />} />
                 <Route path="/puzzle/:puzzle_id" element={<Puzzle />} />
                 <Route path="/puzzle-collections/:player_id" element={<PuzzleCollectionList />} />

@@ -97,6 +97,7 @@ describe("finishAttempt", () => {
             transform: flipH,
             solved: true,
             hintUsed: true,
+            casual: false,
         });
 
         expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/result", {
@@ -116,6 +117,7 @@ describe("finishAttempt", () => {
             transform: flipH,
             solved: true,
             hintUsed: false,
+            casual: false,
         });
 
         expect(mockPost).not.toHaveBeenCalled();
@@ -135,11 +137,30 @@ describe("finishAttempt", () => {
             transform: flipH,
             solved: true,
             hintUsed: true,
+            casual: false,
         });
 
         expect(mockPost).not.toHaveBeenCalled();
         expect(result.outcome).toBe("failed");
         expect(result.rating_after).toBeLessThan(before.rating);
+    });
+
+    test("an anonymous player's casual attempt leaves the local rating alone", async () => {
+        const before = getAnonymousRating();
+
+        const result = await finishAttempt({
+            attemptId: null,
+            puzzle,
+            moves: "aa",
+            transform: flipH,
+            solved: true,
+            hintUsed: false,
+            casual: true,
+        });
+
+        expect(mockPost).not.toHaveBeenCalled();
+        expect(result).toEqual({ outcome: "solved", casual: true });
+        expect(getAnonymousRating()).toEqual(before);
     });
 });
 
