@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
     decodeMoves,
     encodeMoves,
@@ -42,13 +42,16 @@ import {
     DIFFICULTIES,
     difficultyLabel,
     EndlessBoard,
+    EndlessCasualReason,
     EndlessDifficulty,
     EndlessModerationDetail,
     EndlessPuzzle,
     fetchModerationDetail,
     fetchNext,
+    fetchPuzzle,
     finishAttempt,
     goalText,
+    NextResponse,
     postRating,
     ResultResponse,
     splitContent,
@@ -80,6 +83,11 @@ interface Current {
      * rating changes, the anonymous rating kept in the browser included.
      */
     review: boolean;
+    /**
+     * Why the attempt is not rated; null when it is. Set for a puzzle opened from a link,
+     * other than the signed-in player's own open attempt.
+     */
+    casual: EndlessCasualReason | null;
     /** The player's puzzle rating and deviation when the puzzle was served; 0 in review mode. */
     rating: number;
     deviation: number;
@@ -95,7 +103,8 @@ interface Current {
 
 type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform_color";
 
-type Phase = "loading" | "empty" | "error" | "playing" | "submitting" | "finished";
+/** `missing`: there is no puzzle with the id of the link. */
+type Phase = "loading" | "empty" | "missing" | "error" | "playing" | "submitting" | "finished";
 
 /** The Correct! or Incorrect banner shown for the position on the board. */
 type Feedback = "correct" | "wrong" | null;
@@ -179,6 +188,19 @@ function gobanConfig(board: EndlessBoard, board_div: HTMLDivElement): GobanRende
     };
 }
 
+/** The address of a puzzle, for links to it. */
+function puzzlePath(puzzleId: number): string {
+    return `/puzzles/endless/${puzzleId}`;
+}
+
+function isNotFound(err: unknown): boolean {
+    return (
+        typeof err === "object" &&
+        err !== null &&
+        (err as { error_code?: unknown }).error_code === "not_found"
+    );
+}
+
 function createGobanDiv(): HTMLDivElement {
     const div = document.createElement("div");
     div.className = "Goban";
@@ -187,6 +209,13 @@ function createGobanDiv(): HTMLDivElement {
 
 export function EndlessPuzzles(): React.ReactElement {
     const user = useUser();
+    /** The puzzle id in the address, when the page was opened from a link to a puzzle. */
+    const { puzzle_id } = useParams();
+    const navigate = useNavigate();
+    const navigateRef = React.useRef(navigate);
+    navigateRef.current = navigate;
+    const pathnameRef = React.useRef("");
+    pathnameRef.current = useLocation().pathname;
     const canModerate =
         user.is_moderator ||
         user.is_superuser ||
@@ -260,6 +289,7 @@ export function EndlessPuzzles(): React.ReactElement {
             transform: cur.transform,
             solved,
             hintUsed,
+            casual: cur.casual !== null,
         })
             .then((response) => {
                 if (token !== loadTokenRef.current) {
@@ -368,9 +398,14 @@ export function EndlessPuzzles(): React.ReactElement {
         setStars(0);
     }, []);
 
+    /** Shows a puzzle, and puts its id in the address without a new history entry. */
     const startPuzzle = React.useCallback(
         (cur: Current) => {
             currentRef.current = cur;
+            const path = puzzlePath(cur.puzzle.id);
+            if (pathnameRef.current !== path) {
+                void navigateRef.current(path, { replace: true });
+            }
             const history = historyRef.current;
             if (history[history.length - 1] !== cur.puzzle.id) {
                 history.push(cur.puzzle.id);
@@ -381,52 +416,76 @@ export function EndlessPuzzles(): React.ReactElement {
         [buildBoard],
     );
 
-    const loadNext = React.useCallback(() => {
-        const token = ++loadTokenRef.current;
-        setLoadingNext(true);
-        fetchNext(preferences.get("endless-puzzles.difficulty"))
-            .then((response) => {
-                if (token !== loadTokenRef.current) {
-                    return;
-                }
-                resetPuzzleState();
-                // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
-                setTreeShown(false);
-                if (!response.puzzle) {
-                    destroyBoard();
-                    currentRef.current = null;
-                    setPhase("empty");
-                    return;
-                }
-                const transform = Object.assign(new TransformSettings(), randomTransformFlags());
-                startPuzzle({
-                    puzzle: response.puzzle,
-                    attemptId: response.attempt_id,
-                    review: false,
-                    rating: response.rating,
-                    deviation: response.deviation,
-                    transform,
-                    board: transformedBoard(response.puzzle, transform),
-                    resultSent: false,
-                    solved: false,
-                    hintShown: false,
+    /** Shows the puzzle of a `next` response, or says why there is none. */
+    const load = React.useCallback(
+        (request: () => Promise<NextResponse>) => {
+            const token = ++loadTokenRef.current;
+            setLoadingNext(true);
+            request()
+                .then((response) => {
+                    if (token !== loadTokenRef.current) {
+                        return;
+                    }
+                    resetPuzzleState();
+                    // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
+                    setTreeShown(false);
+                    if (!response.puzzle) {
+                        destroyBoard();
+                        currentRef.current = null;
+                        setPhase("empty");
+                        return;
+                    }
+                    const transform = Object.assign(
+                        new TransformSettings(),
+                        randomTransformFlags(),
+                    );
+                    startPuzzle({
+                        puzzle: response.puzzle,
+                        attemptId: response.attempt_id,
+                        review: false,
+                        casual: response.casual ?? null,
+                        rating: response.rating,
+                        deviation: response.deviation,
+                        transform,
+                        board: transformedBoard(response.puzzle, transform),
+                        resultSent: false,
+                        solved: false,
+                        hintShown: false,
+                    });
+                })
+                .catch((err: unknown) => {
+                    if (token !== loadTokenRef.current) {
+                        return;
+                    }
+                    setLoadingNext(false);
+                    if (isNotFound(err)) {
+                        destroyBoard();
+                        currentRef.current = null;
+                        setPhase("missing");
+                        return;
+                    }
+                    errorAlerter(err);
+                    if (!currentRef.current) {
+                        setPhase("error");
+                    } else {
+                        // After a void result the old board is still up; offer Next again.
+                        setPhase((p) => (p === "submitting" ? "finished" : p));
+                    }
                 });
-            })
-            .catch((err: unknown) => {
-                if (token !== loadTokenRef.current) {
-                    return;
-                }
-                setLoadingNext(false);
-                errorAlerter(err);
-                if (!currentRef.current) {
-                    setPhase("error");
-                } else {
-                    // After a void result the old board is still up; offer Next again.
-                    setPhase((p) => (p === "submitting" ? "finished" : p));
-                }
-            });
-    }, [resetPuzzleState, startPuzzle, destroyBoard]);
+        },
+        [resetPuzzleState, startPuzzle, destroyBoard],
+    );
+
+    const loadNext = React.useCallback(
+        () => load(() => fetchNext(preferences.get("endless-puzzles.difficulty"))),
+        [load],
+    );
     loadNextRef.current = loadNext;
+
+    const loadPuzzle = React.useCallback(
+        (puzzleId: number) => load(() => fetchPuzzle(puzzleId)),
+        [load],
+    );
 
     /** Opens a puzzle in review mode. `back` drops the current puzzle from the history. */
     const openReview = React.useCallback(
@@ -457,6 +516,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         puzzle,
                         attemptId: null,
                         review: true,
+                        casual: null,
                         rating: 0,
                         deviation: 0,
                         transform,
@@ -509,12 +569,28 @@ export function EndlessPuzzles(): React.ReactElement {
 
     React.useEffect(() => {
         window.document.title = pgettext("Page title", "Endless puzzles");
-        loadNext();
         return () => {
             loadTokenRef.current++;
             destroyBoard();
         };
-    }, [loadNext, destroyBoard]);
+    }, [destroyBoard]);
+
+    /**
+     * Loads the puzzle of the address when it is not the one shown. Without an id in the
+     * address, the page plays on from /next, or puts the id of the puzzle shown back.
+     */
+    React.useEffect(() => {
+        const shownId = currentRef.current?.puzzle.id;
+        if (puzzle_id === undefined) {
+            if (shownId === undefined) {
+                loadNext();
+            } else {
+                void navigate(puzzlePath(shownId), { replace: true });
+            }
+        } else if (Number(puzzle_id) !== shownId) {
+            loadPuzzle(Number(puzzle_id));
+        }
+    }, [puzzle_id, loadNext, loadPuzzle, navigate]);
 
     const showHint = React.useCallback(() => {
         const goban = controllerRef.current?.goban;
@@ -576,8 +652,12 @@ export function EndlessPuzzles(): React.ReactElement {
     const canMoveOn = (cur: Current | null): boolean =>
         phase === "finished" && !!cur && (cur.solved || cur.hintShown || result === null);
 
-    /** In review mode the moderator can go back to normal play at any time. */
-    const canLeave = (cur: Current | null): boolean => canMoveOn(cur) || !!cur?.review;
+    /**
+     * In review mode, and on a puzzle that is not rated, the player can go back to normal
+     * play at any time.
+     */
+    const canLeave = (cur: Current | null): boolean =>
+        canMoveOn(cur) || !!cur?.review || (!!cur && cur.casual !== null);
 
     const next = () => {
         if (canLeave(currentRef.current) && !loadingNext) {
@@ -665,7 +745,7 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const changeDifficulty = (ev: React.ChangeEvent<HTMLSelectElement>) => {
         setDifficulty(ev.target.value as EndlessDifficulty);
-        if (phase === "empty" || phase === "error") {
+        if (phase === "empty" || phase === "missing" || phase === "error") {
             loadNext();
         }
     };
@@ -686,7 +766,7 @@ export function EndlessPuzzles(): React.ReactElement {
     const controller = controllerRef.current;
     const current = currentRef.current;
 
-    if (phase === "empty" || phase === "error" || !controller || !current) {
+    if (phase === "empty" || phase === "missing" || phase === "error" || !controller || !current) {
         if (phase === "loading") {
             return <div className="EndlessPuzzles-page" />;
         }
@@ -699,15 +779,22 @@ export function EndlessPuzzles(): React.ReactElement {
                               "Endless puzzles: no puzzle can be served",
                               "No puzzles available right now",
                           )
-                        : pgettext(
-                              "Endless puzzles: loading failed",
-                              "The puzzle could not be loaded.",
-                          )}
+                        : phase === "missing"
+                          ? pgettext(
+                                "Endless puzzles: a link to a puzzle that does not exist",
+                                "This puzzle does not exist.",
+                            )
+                          : pgettext(
+                                "Endless puzzles: loading failed",
+                                "The puzzle could not be loaded.",
+                            )}
                 </p>
                 {difficultySelect}
                 <div className="actions">
                     <button onClick={loadNext} disabled={loadingNext}>
-                        {pgettext("Endless puzzles: load a puzzle again", "Try again")}
+                        {phase === "missing"
+                            ? _("Next")
+                            : pgettext("Endless puzzles: load a puzzle again", "Try again")}
                     </button>
                     <Link to="/puzzles">
                         {pgettext("Link to the puzzle list", "Back to puzzles")}
@@ -774,6 +861,37 @@ export function EndlessPuzzles(): React.ReactElement {
                                 <PuzzleRating compact value={stars} rated onChange={rate} />
                             )}
                             <div className="endless-puzzle-info">
+                                <Link
+                                    className="puzzle-number"
+                                    to={puzzlePath(current.puzzle.id)}
+                                    title={pgettext(
+                                        "Endless puzzles: tooltip of the puzzle number",
+                                        "Link to this puzzle",
+                                    )}
+                                >
+                                    {interpolate(
+                                        pgettext(
+                                            "Endless puzzles: the number of the puzzle shown",
+                                            "#%s",
+                                        ),
+                                        [current.puzzle.id],
+                                    )}
+                                </Link>
+                                {current.puzzle.retired && (
+                                    <div className="retired">
+                                        {pgettext(
+                                            "Endless puzzles: a retired puzzle opened from a link",
+                                            "This puzzle is retired and is no longer served.",
+                                        )}{" "}
+                                        <button
+                                            className="xs"
+                                            onClick={next}
+                                            disabled={loadingNext}
+                                        >
+                                            {_("Next")}
+                                        </button>
+                                    </div>
+                                )}
                                 {!finished && !current.review && (
                                     <div>
                                         {interpolate(
@@ -813,7 +931,11 @@ export function EndlessPuzzles(): React.ReactElement {
                                 </div>
                             )}
                             {finished && !current.review && (
-                                <EndlessPuzzleResult result={result} feedback={feedback} />
+                                <EndlessPuzzleResult
+                                    result={result}
+                                    feedback={feedback}
+                                    casual={current.casual}
+                                />
                             )}
                             {canRate && (
                                 <PuzzleRating

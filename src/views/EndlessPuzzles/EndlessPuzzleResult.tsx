@@ -18,7 +18,7 @@
 import * as React from "react";
 import { interpolate, pgettext } from "@/lib/translate";
 import { rankString } from "@/lib/rank_utils";
-import { ResultResponse } from "@/lib/endless_puzzles";
+import { EndlessCasualReason, ResultResponse } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleResult.css";
 
 interface EndlessPuzzleResultProps {
@@ -26,24 +26,43 @@ interface EndlessPuzzleResultProps {
     result: ResultResponse | null;
     /** The Correct! or Incorrect banner shown above, if any. */
     feedback: "correct" | "wrong" | null;
+    /** Why the attempt is not rated; null when it is. */
+    casual: EndlessCasualReason | null;
 }
 
 function signed(n: number): string {
     return n > 0 ? `+${n}` : `${n}`;
 }
 
+function notRatedText(casual: EndlessCasualReason): string {
+    switch (casual) {
+        case "link":
+            return pgettext(
+                "Endless puzzles: the result does not change the rating",
+                "Not rated: opened from a link",
+            );
+        case "played":
+            return pgettext(
+                "Endless puzzles: the result does not change the rating",
+                "Not rated: played before",
+            );
+    }
+}
+
 /**
- * The rated result of the first try: solved or not, the rating change and the new rank. The
- * outcome line is left out when the banner above already says the same.
+ * The result of the first try: solved or not, the rating change and the new rank. The
+ * outcome line is left out when the banner above already says the same. An attempt that is
+ * not rated says why in place of the rating change.
  */
 export function EndlessPuzzleResult({
     result,
     feedback,
+    casual,
 }: EndlessPuzzleResultProps): React.ReactElement {
     const solved = result?.outcome === "solved";
     const bannerSaysOutcome = feedback === (solved ? "correct" : "wrong");
     const ratingChange =
-        result?.rating_before !== undefined && result?.rating_after !== undefined
+        !casual && result?.rating_before !== undefined && result?.rating_after !== undefined
             ? Math.round(result.rating_after - result.rating_before)
             : null;
 
@@ -73,7 +92,8 @@ export function EndlessPuzzleResult({
                     ])}
                 </div>
             )}
-            {result?.rank !== undefined && (
+            {casual && result && <div className="not-rated">{notRatedText(casual)}</div>}
+            {!casual && result?.rank !== undefined && (
                 <div className="rank">
                     {interpolate(pgettext("Endless puzzles: rank", "Your puzzle rank: %s"), [
                         rankString(result.rank, true),

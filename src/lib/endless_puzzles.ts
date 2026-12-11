@@ -35,6 +35,11 @@ import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 export type EndlessDifficulty = "easier" | "normal" | "harder";
 export type EndlessGoal = "live" | "kill" | "race" | "gain";
 export type EndlessOutcome = "solved" | "failed" | "void";
+/**
+ * Why an attempt is not rated: the puzzle was opened from a link, or the player has played
+ * it before.
+ */
+export type EndlessCasualReason = "link" | "played";
 
 export const DIFFICULTIES: EndlessDifficulty[] = ["easier", "normal", "harder"];
 
@@ -100,6 +105,8 @@ export interface EndlessPuzzle {
     deviation: number;
     /** The players' average star rating; null when nobody has rated it. */
     stars_average: number | null;
+    /** True for a retired puzzle, which only a link opens. */
+    retired?: boolean;
 }
 
 /** `puzzle` is null when no puzzle is available for the player. */
@@ -109,6 +116,8 @@ export type NextResponse =
           puzzle: EndlessPuzzle;
           /** Null for anonymous players. */
           attempt_id: number | null;
+          /** Null when the attempt is rated. */
+          casual: EndlessCasualReason | null;
           /** The player's rating and deviation, in rating points. */
           rating: number;
           deviation: number;
@@ -123,6 +132,8 @@ export interface ResultResponse {
     rating_after?: number;
     rank?: number;
     puzzle_rank?: number;
+    /** True when the attempt was not rated; there are no rating fields then. */
+    casual?: boolean;
 }
 
 export interface AnonymousRating {
@@ -152,6 +163,8 @@ export interface AttemptFinish {
     /** True when goban reported a correct answer. */
     solved: boolean;
     hintUsed: boolean;
+    /** The attempt is not rated, so an anonymous player's local rating does not change. */
+    casual: boolean;
 }
 
 const ANONYMOUS_RATING_KEY = "endless-puzzles.anonymous-rating";
@@ -215,16 +228,33 @@ function updateAnonymousRating(
     return { rating, deviation };
 }
 
-export async function fetchNext(difficulty: EndlessDifficulty): Promise<NextResponse> {
-    const query: { difficulty: EndlessDifficulty; rating?: number; deviation?: number } = {
-        difficulty,
-    };
+interface NextQuery {
+    difficulty?: EndlessDifficulty;
+    puzzle_id?: number;
+    rating?: number;
+    deviation?: number;
+}
+
+/** Anonymous players send the rating kept in the browser. */
+async function getNext(query: NextQuery): Promise<NextResponse> {
     if (data.get("user").anonymous) {
         const anonymous = getAnonymousRating();
         query.rating = anonymous.rating;
         query.deviation = anonymous.deviation;
     }
     return get(`${BASE}/next`, query);
+}
+
+export async function fetchNext(difficulty: EndlessDifficulty): Promise<NextResponse> {
+    return getNext({ difficulty });
+}
+
+/**
+ * Opens one puzzle, as from a link. The attempt is not rated, unless it is the signed-in
+ * player's own open attempt. Rejects with `error_code` "not_found" when there is no such puzzle.
+ */
+export async function fetchPuzzle(puzzleId: number): Promise<NextResponse> {
+    return getNext({ puzzle_id: puzzleId });
 }
 
 export async function postResult(
@@ -312,12 +342,16 @@ export function untransformMoves(moves: string, settings: TransformSettings, siz
 /**
  * Records the end of an attempt. A signed-in player's moves are mapped back to the served
  * orientation and posted, and the server grades them. An anonymous player is graded here:
- * only the local rating changes, and nothing is posted. A hint counts as a loss.
+ * only the local rating changes, and nothing is posted. A hint counts as a loss. A casual
+ * attempt of an anonymous player changes nothing.
  */
 export async function finishAttempt(finish: AttemptFinish): Promise<ResultResponse> {
     const { attemptId, puzzle } = finish;
     if (attemptId === null) {
         const solved = finish.solved && !finish.hintUsed;
+        if (finish.casual) {
+            return { outcome: solved ? "solved" : "failed", casual: true };
+        }
         const before = getAnonymousRating();
         const after = updateAnonymousRating(before, puzzle, solved);
         return {
