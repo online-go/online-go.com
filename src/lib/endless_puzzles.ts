@@ -147,8 +147,10 @@ export interface EndlessBoard {
         EndlessPuzzleContent,
         "goal" | "target" | "rival" | "bounds" | "region" | "last_move"
     >;
-    /** Packed coordinates: the target (triangle), the rival group (square), the last move (circle). */
-    marks: { triangle?: string; square?: string; circle?: string };
+    /** Packed coordinates of the last move (circle). */
+    marks: { circle?: string };
+    /** Packed coordinates of the target and rival stones, outlined as whole chains. */
+    groups: { target?: string; rival?: string };
     bounds?: GobanBounds;
 }
 
@@ -171,7 +173,7 @@ const ANONYMOUS_RATING_KEY = "endless-puzzles.anonymous-rating";
 
 const BASE = "endless_puzzles";
 
-/** Splits stored content into the goban puzzle, the marks and the crop. */
+/** Splits stored content into the goban puzzle, the marks, the outlined groups and the crop. */
 export function splitContent(content: EndlessPuzzleContent): EndlessBoard {
     const {
         goal: _goal,
@@ -183,16 +185,17 @@ export function splitContent(content: EndlessPuzzleContent): EndlessBoard {
         ...puzzle
     } = dup(content);
     const marks: EndlessBoard["marks"] = {};
-    if (target) {
-        marks.triangle = target;
-    }
-    if (rival) {
-        marks.square = rival;
-    }
     if (last_move) {
         marks.circle = last_move;
     }
-    return { puzzle, marks, bounds };
+    const groups: EndlessBoard["groups"] = {};
+    if (target) {
+        groups.target = target;
+    }
+    if (rival) {
+        groups.rival = rival;
+    }
+    return { puzzle, marks, groups, bounds };
 }
 
 export function getAnonymousRating(): AnonymousRating {

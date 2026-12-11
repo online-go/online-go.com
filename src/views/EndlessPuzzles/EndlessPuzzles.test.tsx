@@ -16,6 +16,7 @@
  */
 
 import * as React from "react";
+import type { GobanRendererConfig } from "goban";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
 
@@ -117,12 +118,14 @@ class MockGoban {
 }
 
 const mockGobans: MockGoban[] = [];
+const mockConfigs: unknown[] = [];
 
 jest.mock("@/lib/GobanController", () => ({
     GobanController: class {
         goban = new MockGoban();
-        constructor() {
+        constructor(config: unknown) {
             mockGobans.push(this.goban);
+            mockConfigs.push(config);
         }
         destroy() {}
     },
@@ -518,7 +521,7 @@ test("the outcome line is shown only when the banner does not already say it", a
     expect(screen.getByText("Solved")).toBeInTheDocument();
 });
 
-test("the target and rival stones are marked again on every move shown", async () => {
+test("the target and rival stones are outlined as whole chains", async () => {
     const puzzle = SIGNED_IN_NEXT.puzzle;
     mockFetchNext.mockResolvedValue({
         ...SIGNED_IN_NEXT,
@@ -527,12 +530,12 @@ test("the target and rival stones are marked again on every move shown", async (
     renderPage();
     await screen.findByText("Black to play: win the capturing race");
 
-    act(() => {
-        lastGoban().emit("cur_move", { move_number: 1 });
-    });
-
-    expect(lastGoban().setCustomMark).toHaveBeenCalledWith(3, 3, "triangle", true);
-    expect(lastGoban().setCustomMark).toHaveBeenCalledWith(2, 2, "square", true);
+    const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
+    expect(config.group_highlights).toEqual([
+        { stones: "dd", kind: "target", expand: "chain" },
+        { stones: "cc", kind: "rival", expand: "chain" },
+    ]);
+    expect(lastGoban().setCustomMark).not.toHaveBeenCalled();
 });
 
 test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {
