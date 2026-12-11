@@ -155,19 +155,17 @@ function transformedBoard(puzzle: EndlessPuzzle, settings: TransformSettings): E
     const board = splitContent(puzzle.content);
     const transform = new PuzzleTransform(settings);
     transform.transformPuzzle(board.puzzle);
-    const marks: EndlessBoard["marks"] = {};
-    for (const [mark, moves] of Object.entries(board.marks)) {
-        marks[mark as keyof EndlessBoard["marks"]] = transformPacked(
-            transform,
-            board.puzzle,
-            moves,
-            width,
-            height,
-        );
-    }
+    const transformed = <T extends Record<string, string | undefined>>(packed: T): T =>
+        Object.fromEntries(
+            Object.entries(packed).map(([key, moves]) => [
+                key,
+                transformPacked(transform, board.puzzle, moves ?? "", width, height),
+            ]),
+        ) as T;
     return {
         puzzle: board.puzzle,
-        marks,
+        marks: transformed(board.marks),
+        groups: transformed(board.groups),
         bounds:
             board.bounds && transformBounds(transform, board.puzzle, board.bounds, width, height),
     };
@@ -185,6 +183,10 @@ function gobanConfig(board: EndlessBoard, board_div: HTMLDivElement): GobanRende
         puzzle_player_move_mode: puzzle.puzzle_player_move_mode ?? "free",
         puzzle_opponent_move_mode: "automatic",
         marks: { ...board.marks },
+        group_highlights: (["target", "rival"] as const).flatMap((kind) => {
+            const stones = board.groups[kind];
+            return stones ? [{ stones, kind, expand: "chain" as const }] : [];
+        }),
     };
 }
 
@@ -354,18 +356,6 @@ export function EndlessPuzzles(): React.ReactElement {
             setFeedback(null);
         }
         lastMoveNumberRef.current = move.move_number;
-
-        // goban keeps marks per move, so the group marks are put on every move shown.
-        const goban = controllerRef.current?.goban;
-        const cur = currentRef.current;
-        if (goban && cur) {
-            const { width, height } = cur.puzzle.content;
-            for (const mark of ["triangle", "square"] as const) {
-                for (const { x, y } of decodeMoves(cur.board.marks[mark] ?? "", width, height)) {
-                    goban.setCustomMark(x, y, mark, true);
-                }
-            }
-        }
     }, []);
 
     const buildBoard = React.useCallback(
