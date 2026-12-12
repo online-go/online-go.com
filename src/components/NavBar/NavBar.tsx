@@ -218,9 +218,20 @@ export function NavBar(): React.ReactElement {
                                 icon={<i className="fa fa-star" />}
                             />
                             <MenuLink
-                                title={_("Puzzles")}
-                                to="/puzzles"
+                                title={pgettext(
+                                    "Navigation menu link to endless puzzles",
+                                    "Puzzles",
+                                )}
+                                to="/puzzles/endless"
                                 icon={<i className="fa fa-puzzle-piece" />}
+                            />
+                            <MenuLink
+                                title={pgettext(
+                                    "Navigation menu link to the list of puzzle collections",
+                                    "Puzzle Collections",
+                                )}
+                                to="/puzzles"
+                                icon={<i className="fa fa-th-large" />}
                             />
                             {peerReviewAvailable && (
                                 <MenuLink
