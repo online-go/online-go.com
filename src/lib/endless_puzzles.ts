@@ -60,8 +60,8 @@ export function goalText(goal: EndlessGoal, color: PlayerColor): string {
     switch (goal) {
         case "kill":
             return black
-                ? pgettext("Endless puzzle goal", "Black to play: kill the marked stones")
-                : pgettext("Endless puzzle goal", "White to play: kill the marked stones");
+                ? pgettext("Endless puzzle goal", "Black to play: capture the marked stones")
+                : pgettext("Endless puzzle goal", "White to play: capture the marked stones");
         case "live":
             return black
                 ? pgettext("Endless puzzle goal", "Black to play: save the marked stones")

@@ -35,7 +35,7 @@ interface EndlessPuzzleGoalProps {
     revealed?: boolean;
 }
 
-/** The goal of an endless puzzle, such as "Black to kill the marked stones". */
+/** The goal of an endless puzzle, such as "Black to play: capture the marked stones". */
 export function EndlessPuzzleGoal({
     goal,
     color,

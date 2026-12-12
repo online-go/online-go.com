@@ -273,7 +273,7 @@ async function openModPanel() {
     data.set("user", { ...TEST_USER, is_moderator: true });
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
     fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
     await screen.findByText("Puzzle #9");
 }
@@ -324,7 +324,7 @@ test("only the first answer is recorded", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "failed", rank: 19 });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-wrong-answer");
@@ -359,7 +359,7 @@ test("a wrong answer offers Try again, not Next, until the player sees a hint", 
         rating_after: 1450,
     });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-wrong-answer");
@@ -379,7 +379,7 @@ test("a void result says so and loads the next puzzle", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -395,7 +395,7 @@ test("on a transformed board the goal names the colour on screen", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
     renderPage();
-    await screen.findByText("White to play: kill the marked stones");
+    await screen.findByText("White to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -414,7 +414,7 @@ test("if loading fails after a void result, Next is offered again", async () => 
     mockFetchNext.mockResolvedValueOnce(SIGNED_IN_NEXT).mockRejectedValueOnce(new Error("down"));
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -428,7 +428,7 @@ test("when the result is not recorded, Report is offered but not rating", async 
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockRejectedValue(new Error("down"));
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-wrong-answer");
@@ -443,7 +443,7 @@ test("a signed-in player rates the puzzle of the attempt with stars", async () =
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
     const { container } = renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -464,7 +464,7 @@ test("an anonymous player can neither rate nor report", async () => {
     mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -488,7 +488,7 @@ test("Correct! loads the next puzzle only once the result is in", async () => {
         }),
     );
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -509,7 +509,7 @@ test("the outcome line is shown only when the banner does not already say it", a
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -551,7 +551,7 @@ test("the highlight style setting reaches the board, and a change updates the sa
     preferences.set("endless-puzzles.highlight-style", "fill");
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
     expect(config.group_highlights).toEqual([
@@ -585,7 +585,7 @@ test("with Always show marked stones off, the goal shows them on hover, focus or
     preferences.set("endless-puzzles.highlight-always", false);
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage();
-    const goal = await screen.findByText("Black to play: kill the marked stones");
+    const goal = await screen.findByText("Black to play: capture the marked stones");
     const marked = [{ stones: "dd", kind: "target", expand: "chain", style: "outline" }];
 
     const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
@@ -618,7 +618,7 @@ test("with Always show marked stones off, the goal shows them on hover, focus or
 test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     const { unmount } = renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
     expect(screen.queryByRole("button", { name: "Moderator" })).not.toBeInTheDocument();
     unmount();
 
@@ -720,7 +720,7 @@ async function answer(how: "puzzle-wrong-answer" | "puzzle-correct-answer") {
         rating_after: 1450,
     });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
     act(() => {
         lastGoban().emit(how);
     });
@@ -738,7 +738,7 @@ test("an anonymous visitor is not offered Explore answer", async () => {
     mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -775,7 +775,7 @@ test("a supporter is offered Explore answer only once the answer is marked and r
         }),
     );
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
 
     act(() => {
@@ -868,7 +868,7 @@ test("leaving explore mode, and Next, unsubscribe from the analysis", async () =
 test("the address gets the id of the puzzle shown, with no new history entry", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage();
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/9");
     expect(screen.getByRole("link", { name: "#9" })).toHaveAttribute("href", "/puzzles/endless/9");
@@ -889,7 +889,7 @@ test("a puzzle opened from the panel puts its id in the address", async () => {
 test("the address of a puzzle opens that puzzle, and Next goes back to normal play", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
     renderPage("/puzzles/endless/9");
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).toHaveBeenCalledWith(9);
@@ -913,7 +913,7 @@ test("a casual result says why it is not rated and shows no rating change", asyn
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
     mockFinishAttempt.mockResolvedValue({ outcome: "failed", wrong_line: "aa", casual: true });
     renderPage("/puzzles/endless/9");
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-wrong-answer");
@@ -936,7 +936,7 @@ test("an anonymous visitor's link open does not change the local rating", async 
             .finishAttempt,
     );
     renderPage("/puzzles/endless/9");
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -958,7 +958,7 @@ test("the address of a puzzle that does not exist says so and offers Next", asyn
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    await screen.findByText("Black to play: kill the marked stones");
+    await screen.findByText("Black to play: capture the marked stones");
     expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/9");
 });
 
