@@ -22,6 +22,8 @@ import {
     encodeMoves,
     GobanBounds,
     GobanRendererConfig,
+    GroupHighlight,
+    GroupHighlightStyle,
     LabelPosition,
     MoveTree,
     PuzzleConfig,
@@ -50,7 +52,6 @@ import {
     fetchNext,
     fetchPuzzle,
     finishAttempt,
-    goalText,
     NextResponse,
     postRating,
     ResultResponse,
@@ -68,6 +69,7 @@ import { PuzzleFeedback } from "@/views/Puzzle/PuzzleFeedback";
 import { PuzzleRating } from "@/views/Puzzle/PuzzleRating";
 import { PuzzleSettings } from "@/views/Puzzle/PuzzleSettings";
 import { EndlessExplore } from "./EndlessExplore";
+import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
 import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
@@ -171,7 +173,26 @@ function transformedBoard(puzzle: EndlessPuzzle, settings: TransformSettings): E
     };
 }
 
-function gobanConfig(board: EndlessBoard, board_div: HTMLDivElement): GobanRendererConfig {
+/** The target and rival groups of `board`, drawn in `style`; none when not `shown`. */
+function groupHighlights(
+    board: EndlessBoard,
+    style: GroupHighlightStyle,
+    shown: boolean,
+): GroupHighlight[] {
+    if (!shown) {
+        return [];
+    }
+    return (["target", "rival"] as const).flatMap((kind) => {
+        const stones = board.groups[kind];
+        return stones ? [{ stones, kind, expand: "chain" as const, style }] : [];
+    });
+}
+
+function gobanConfig(
+    board: EndlessBoard,
+    board_div: HTMLDivElement,
+    group_highlights: GroupHighlight[],
+): GobanRendererConfig {
     const puzzle = dup(board.puzzle);
     return {
         ...puzzlePlayConfig(
@@ -183,10 +204,7 @@ function gobanConfig(board: EndlessBoard, board_div: HTMLDivElement): GobanRende
         puzzle_player_move_mode: puzzle.puzzle_player_move_mode ?? "free",
         puzzle_opponent_move_mode: "automatic",
         marks: { ...board.marks },
-        group_highlights: (["target", "rival"] as const).flatMap((kind) => {
-            const stones = board.groups[kind];
-            return stones ? [{ stones, kind, expand: "chain" as const }] : [];
-        }),
+        group_highlights,
     };
 }
 
@@ -224,6 +242,14 @@ export function EndlessPuzzles(): React.ReactElement {
         (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0;
     const [difficulty, setDifficulty] = preferences.usePreference("endless-puzzles.difficulty");
     const [zoom, setZoom] = preferences.usePreference("puzzle.zoom");
+    const [highlightStyle, setHighlightStyle] = preferences.usePreference(
+        "endless-puzzles.highlight-style",
+    );
+    const [highlightAlways, setHighlightAlways] = preferences.usePreference(
+        "endless-puzzles.highlight-always",
+    );
+    /** With highlightAlways off: the player asked to see the marked stones, from the goal. */
+    const [goalRevealed, setGoalRevealed] = React.useState(false);
     const [phase, setPhase] = React.useState<Phase>("loading");
     const [result, setResult] = React.useState<ResultResponse | null>(null);
     const [loadingNext, setLoadingNext] = React.useState(false);
@@ -365,7 +391,15 @@ export function EndlessPuzzles(): React.ReactElement {
             while (div.firstChild) {
                 div.removeChild(div.firstChild);
             }
-            const config = gobanConfig(cur.board, div);
+            const config = gobanConfig(
+                cur.board,
+                div,
+                groupHighlights(
+                    cur.board,
+                    preferences.get("endless-puzzles.highlight-style"),
+                    preferences.get("endless-puzzles.highlight-always"),
+                ),
+            );
             config.move_tree_container = moveTreeContainerRef.current;
             const controller = new GobanController(config);
             controllerRef.current = controller;
@@ -386,6 +420,7 @@ export function EndlessPuzzles(): React.ReactElement {
         setHintsOn(false);
         setFeedback(null);
         setStars(0);
+        setGoalRevealed(false);
     }, []);
 
     /** Shows a puzzle, and puts its id in the address without a new history entry. */
@@ -556,6 +591,17 @@ export function EndlessPuzzles(): React.ReactElement {
         moveTreeContainerRef.current = resizable?.div ?? undefined;
         controllerRef.current?.goban.setMoveTreeContainer(moveTreeContainerRef.current ?? null);
     }, []);
+
+    /** Keeps the marked stones on the board in step with the settings and the goal. */
+    const shownController = controllerRef.current;
+    React.useEffect(() => {
+        const cur = currentRef.current;
+        if (shownController && cur) {
+            shownController.goban.setGroupHighlights(
+                groupHighlights(cur.board, highlightStyle, highlightAlways || goalRevealed),
+            );
+        }
+    }, [shownController, highlightStyle, highlightAlways, goalRevealed]);
 
     React.useEffect(() => {
         window.document.title = pgettext("Page title", "Endless puzzles");
@@ -832,18 +878,26 @@ export function EndlessPuzzles(): React.ReactElement {
                     onToggleTransformColor={() => toggleTransform("transform_color")}
                     onToggleZoom={toggleZoom}
                     onCoordinatesChange={setLabelPosition}
+                    marked_stones={{
+                        style: highlightStyle,
+                        always: highlightAlways,
+                        onStyleChange: setHighlightStyle,
+                        onAlwaysChange: setHighlightAlways,
+                    }}
                 />
             </GobanView.Tab>
 
             <GobanView.Tab id="puzzle-controls" type="always">
                 <PuzzleControls
                     heading={
-                        feedback
-                            ? undefined
-                            : goalText(
-                                  current.puzzle.content.goal,
-                                  current.board.puzzle.initial_player,
-                              )
+                        feedback ? undefined : (
+                            <EndlessPuzzleGoal
+                                goal={current.puzzle.content.goal}
+                                color={current.board.puzzle.initial_player}
+                                onReveal={highlightAlways ? undefined : setGoalRevealed}
+                                revealed={goalRevealed}
+                            />
+                        )
                     }
                     bottom={
                         <>

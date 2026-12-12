@@ -114,6 +114,7 @@ class MockGoban {
     redraw() {}
     setCustomMark = jest.fn();
     setMoveTreeContainer = jest.fn();
+    setGroupHighlights = jest.fn();
     deleteCustomMark() {}
 }
 
@@ -300,6 +301,8 @@ beforeEach(() => {
     (errorAlerter as jest.Mock).mockReset();
     preferences.set("puzzle.randomize.color", true);
     preferences.set("puzzle.randomize.transform", true);
+    preferences.set("endless-puzzles.highlight-style", "outline");
+    preferences.set("endless-puzzles.highlight-always", true);
     // Below one half, so no transform applies unless a test says otherwise.
     jest.spyOn(Math, "random").mockReturnValue(0.1);
 });
@@ -532,10 +535,84 @@ test("the target and rival stones are outlined as whole chains", async () => {
 
     const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
     expect(config.group_highlights).toEqual([
-        { stones: "dd", kind: "target", expand: "chain" },
-        { stones: "cc", kind: "rival", expand: "chain" },
+        { stones: "dd", kind: "target", expand: "chain", style: "outline" },
+        { stones: "cc", kind: "rival", expand: "chain", style: "outline" },
     ]);
     expect(lastGoban().setCustomMark).not.toHaveBeenCalled();
+});
+
+/** The group highlights the page last gave the board. */
+function shownHighlights(): unknown[] {
+    const calls = lastGoban().setGroupHighlights.mock.calls;
+    return calls[calls.length - 1][0];
+}
+
+test("the highlight style setting reaches the board, and a change updates the same board", async () => {
+    preferences.set("endless-puzzles.highlight-style", "fill");
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    renderPage();
+    await screen.findByText("Black to play: kill the marked stones");
+
+    const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
+    expect(config.group_highlights).toEqual([
+        { stones: "dd", kind: "target", expand: "chain", style: "fill" },
+    ]);
+
+    const boards = mockGobans.length;
+    fireEvent.click(screen.getByRole("button", { name: "Outline" }));
+    expect(shownHighlights()).toEqual([
+        { stones: "dd", kind: "target", expand: "chain", style: "outline" },
+    ]);
+    expect(preferences.get("endless-puzzles.highlight-style")).toBe("outline");
+    expect(mockGobans.length).toBe(boards);
+});
+
+/** jsdom has no PointerEvent; its fallback, a plain Event, has no pointerType. */
+class TestPointerEvent extends MouseEvent {
+    readonly pointerType: string;
+
+    constructor(type: string, pointerType: string) {
+        super(type, { bubbles: true });
+        this.pointerType = pointerType;
+    }
+}
+
+function pointer(element: HTMLElement, type: string, pointerType: string): void {
+    fireEvent(element, new TestPointerEvent(type, pointerType));
+}
+
+test("with Always show marked stones off, the goal shows them on hover, focus or tap", async () => {
+    preferences.set("endless-puzzles.highlight-always", false);
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    renderPage();
+    const goal = await screen.findByText("Black to play: kill the marked stones");
+    const marked = [{ stones: "dd", kind: "target", expand: "chain", style: "outline" }];
+
+    const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
+    expect(config.group_highlights).toEqual([]);
+    expect(shownHighlights()).toEqual([]);
+    expect(goal).toHaveAttribute("tabindex", "0");
+    expect(goal).toHaveAttribute("title", "Hover to show the marked stones");
+
+    pointer(goal, "pointerover", "mouse");
+    expect(shownHighlights()).toEqual(marked);
+    pointer(goal, "pointerout", "mouse");
+    expect(shownHighlights()).toEqual([]);
+
+    act(() => goal.focus());
+    expect(shownHighlights()).toEqual(marked);
+    act(() => goal.blur());
+    expect(shownHighlights()).toEqual([]);
+
+    pointer(goal, "pointerdown", "touch");
+    expect(shownHighlights()).toEqual(marked);
+    pointer(goal, "pointerdown", "touch");
+    expect(shownHighlights()).toEqual([]);
+
+    fireEvent.click(screen.getByLabelText("Always show marked stones"));
+    expect(shownHighlights()).toEqual(marked);
+    expect(preferences.get("endless-puzzles.highlight-always")).toBe(true);
+    expect(goal).not.toHaveAttribute("tabindex");
 });
 
 test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {
