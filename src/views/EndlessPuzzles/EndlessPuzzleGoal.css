@@ -14,9 +14,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-.EndlessPuzzleGoal {
-    text-align: center;
-    font-size: 1.2rem;
-    font-weight: 700;
-    padding: 0.5rem;
+.EndlessPuzzleGoal.reveal {
+    cursor: help;
+    text-decoration: underline dotted;
+    text-underline-offset: 0.25em;
 }

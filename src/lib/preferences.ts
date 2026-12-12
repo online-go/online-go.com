@@ -124,6 +124,8 @@ export const defaults = {
     "one-click-submit-live": true,
     "profanity-filter": { en: true } as { [cc: string]: true },
     "endless-puzzles.difficulty": "normal" as EndlessDifficulty,
+    "endless-puzzles.highlight-style": "outline" as "outline" | "fill",
+    "endless-puzzles.highlight-always": true,
     "puzzle.randomize.color": true,
     "puzzle.randomize.transform": true,
     "puzzle.sound": true,

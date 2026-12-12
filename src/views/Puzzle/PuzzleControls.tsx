@@ -20,7 +20,7 @@ import "./PuzzleControls.css";
 
 interface PuzzleControlsProps {
     /** The line at the top, e.g. whose move it is. Omitted to show none. */
-    heading?: string;
+    heading?: React.ReactNode;
     /** Shown under the heading: the feedback and the result. */
     children?: React.ReactNode;
     /** Shown at the bottom of the panel. */
