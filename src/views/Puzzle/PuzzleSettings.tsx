@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import type { LabelPosition } from "goban";
+import type { GroupHighlightStyle, LabelPosition } from "goban";
 import * as preferences from "@/lib/preferences";
 import * as data from "@/lib/data";
 import { _, pgettext } from "@/lib/translate";
@@ -38,6 +38,15 @@ interface PuzzleSettingsCollection {
     ) => void;
 }
 
+/** How the stones a puzzle is about are marked on the board. */
+interface PuzzleSettingsMarkedStones {
+    style: GroupHighlightStyle;
+    /** When false, the marks show only while the player points at the goal. */
+    always: boolean;
+    onStyleChange: (style: GroupHighlightStyle) => void;
+    onAlwaysChange: (always: boolean) => void;
+}
+
 interface PuzzleSettingsProps {
     transform_x: boolean;
     transform_h: boolean;
@@ -57,6 +66,8 @@ interface PuzzleSettingsProps {
     onCoordinatesChange: (label_position: LabelPosition) => void;
     /** Called after a randomize preference changes. */
     onRandomizeChange?: () => void;
+    /** Omitted on pages that do not mark the stones of the puzzle: the rows are then not shown. */
+    marked_stones?: PuzzleSettingsMarkedStones;
 }
 
 interface ToggleRow {
@@ -84,6 +95,7 @@ export function PuzzleSettings({
     onToggleZoom,
     onCoordinatesChange,
     onRandomizeChange,
+    marked_stones,
 }: PuzzleSettingsProps): React.ReactElement {
     const [randomize_transform, setRandomizeTransform] = React.useState(
         preferences.get("puzzle.randomize.transform"),
@@ -183,6 +195,21 @@ export function PuzzleSettings({
             : []),
     ];
 
+    const marked_stones_rows: ToggleRow[] = marked_stones
+        ? [
+              {
+                  key: "marked_stones_always",
+                  icon: "fa fa-eye",
+                  label: pgettext(
+                      "Show the marks on the stones a puzzle is about all the time, not only on hover",
+                      "Always show marked stones",
+                  ),
+                  checked: marked_stones.always,
+                  onChange: marked_stones.onAlwaysChange,
+              },
+          ]
+        : [];
+
     const collection_rows: ToggleRow[] = collection
         ? [
               {
@@ -262,10 +289,51 @@ export function PuzzleSettings({
         );
     };
 
+    const style_choices: { style: GroupHighlightStyle; label: string }[] = [
+        {
+            style: "outline",
+            label: pgettext("How the stones a puzzle is about are marked", "Outline"),
+        },
+        {
+            style: "fill",
+            label: pgettext("How the stones a puzzle is about are marked", "Highlight"),
+        },
+    ];
+
     return (
         <div className="PuzzleSettings">
             <h3 className="PuzzleSettings-heading">{_("Settings")}</h3>
-            <ul className="PuzzleSettings-list">{settings.map(renderToggleRow)}</ul>
+            <ul className="PuzzleSettings-list">
+                {marked_stones && (
+                    <li>
+                        <div className="PuzzleSettings-row PuzzleSettings-choice-row">
+                            <i className="PuzzleSettings-row-icon fa fa-paint-brush" />
+                            <span className="PuzzleSettings-row-label">
+                                {pgettext(
+                                    "How the stones a puzzle is about are marked",
+                                    "Marked stones",
+                                )}
+                            </span>
+                            <span className="btn-group PuzzleSettings-choice">
+                                {style_choices.map(({ style, label }) => (
+                                    <button
+                                        key={style}
+                                        className={
+                                            "xs" + (marked_stones.style === style ? " active" : "")
+                                        }
+                                        aria-pressed={marked_stones.style === style}
+                                        onClick={() => marked_stones.onStyleChange(style)}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </span>
+                        </div>
+                    </li>
+                )}
+                {marked_stones_rows.map(renderToggleRow)}
+                {settings.map(renderToggleRow)}
+            </ul>
 
             {collection?.is_owner && (
                 <>
