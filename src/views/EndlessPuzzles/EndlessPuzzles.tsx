@@ -893,7 +893,6 @@ export function EndlessPuzzles(): React.ReactElement {
                         feedback ? undefined : (
                             <EndlessPuzzleGoal
                                 goal={current.puzzle.content.goal}
-                                color={current.board.puzzle.initial_player}
                                 onReveal={highlightAlways ? undefined : setGoalRevealed}
                                 revealed={goalRevealed}
                             />

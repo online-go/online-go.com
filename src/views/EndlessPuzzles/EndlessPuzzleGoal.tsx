@@ -16,15 +16,12 @@
  */
 
 import * as React from "react";
-import { PlayerColor } from "goban";
 import { pgettext } from "@/lib/translate";
 import { EndlessGoal, goalText } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleGoal.css";
 
 interface EndlessPuzzleGoalProps {
     goal: EndlessGoal;
-    /** The colour to play on the board as shown, after any colour swap. */
-    color: PlayerColor;
     /**
      * Given when the marked stones show only on request. It is called with
      * whether to show them: the mouse is on the goal, the goal has the
@@ -35,14 +32,13 @@ interface EndlessPuzzleGoalProps {
     revealed?: boolean;
 }
 
-/** The goal of an endless puzzle, such as "Black to play: capture the marked stones". */
+/** The goal of an endless puzzle, such as "Capture the stones". */
 export function EndlessPuzzleGoal({
     goal,
-    color,
     onReveal,
     revealed = false,
 }: EndlessPuzzleGoalProps): React.ReactElement {
-    const text = goalText(goal, color);
+    const text = goalText(goal);
     if (!onReveal) {
         return <span className="EndlessPuzzleGoal">{text}</span>;
     }
