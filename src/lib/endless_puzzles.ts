@@ -54,26 +54,17 @@ export function difficultyLabel(difficulty: EndlessDifficulty): string {
     }
 }
 
-/** The goal line, for the colour to play on the board as shown. */
-export function goalText(goal: EndlessGoal, color: PlayerColor): string {
-    const black = color === "black";
+/** The goal line. The colour to play is left out: the board shows it. */
+export function goalText(goal: EndlessGoal): string {
     switch (goal) {
         case "kill":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: capture the marked stones")
-                : pgettext("Endless puzzle goal", "White to play: capture the marked stones");
+            return pgettext("Endless puzzle goal", "Capture the stones");
         case "live":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: save the marked stones")
-                : pgettext("Endless puzzle goal", "White to play: save the marked stones");
+            return pgettext("Endless puzzle goal", "Save the stones");
         case "race":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: win the capturing race")
-                : pgettext("Endless puzzle goal", "White to play: win the capturing race");
+            return pgettext("Endless puzzle goal", "Win the capturing race");
         case "gain":
-            return black
-                ? pgettext("Endless puzzle goal", "Black to play: find the best move")
-                : pgettext("Endless puzzle goal", "White to play: find the best move");
+            return pgettext("Endless puzzle goal", "Find the best move");
     }
 }
 
