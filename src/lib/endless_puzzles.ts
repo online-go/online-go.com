@@ -393,6 +393,38 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
     );
 }
 
+/** The parts of a goban move tree node that retryPosition reads. */
+export interface RetryNode {
+    player: number;
+    correct_answer: boolean;
+    branches: RetryNode[];
+    trunk_next?: RetryNode;
+    parent: RetryNode | null;
+}
+
+function leadsToCorrectAnswer(node: RetryNode): boolean {
+    if (node.correct_answer) {
+        return true;
+    }
+    const next = node.trunk_next ? [node.trunk_next, ...node.branches] : node.branches;
+    return next.some(leadsToCorrectAnswer);
+}
+
+/**
+ * Where "Try again" goes after a wrong answer: the position just before the solver's first
+ * move on the current line that leads to no correct answer. The solver plays the first move.
+ * Null when there is no such move, so the puzzle starts over.
+ */
+export function retryPosition<T extends RetryNode>(current: T): T | null {
+    const path: RetryNode[] = [];
+    for (let node: RetryNode | null = current; node; node = node.parent) {
+        path.unshift(node);
+    }
+    const solver = path[1]?.player;
+    const wrong = path.slice(1).find((n) => n.player === solver && !leadsToCorrectAnswer(n));
+    return (wrong?.parent as T | null | undefined) ?? null;
+}
+
 /**
  * Builds a goban heatmap, indexed [y][x], of the first-turn wrong moves: the wrong lines of
  * one move. Longer lines start from other positions, so they are not drawn on the initial

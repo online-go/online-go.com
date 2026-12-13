@@ -21,6 +21,8 @@ import {
     EndlessPuzzle,
     finishAttempt,
     getAnonymousRating,
+    RetryNode,
+    retryPosition,
     untransformMoves,
     wrongMoveHeatmap,
 } from "./endless_puzzles";
@@ -189,5 +191,65 @@ describe("wrongMoveHeatmap", () => {
             [1, 0],
             [0, 0],
         ]);
+    });
+});
+
+describe("retryPosition", () => {
+    /** A line of moves from the root, alternating solver (1) and opponent (2). */
+    function line(spec: { correct?: boolean }[]): RetryNode[] {
+        const root: RetryNode = { player: 0, correct_answer: false, branches: [], parent: null };
+        const nodes = [root];
+        spec.forEach((s, i) => {
+            const parent = nodes[nodes.length - 1];
+            const node: RetryNode = {
+                player: i % 2 === 0 ? 1 : 2,
+                correct_answer: !!s.correct,
+                branches: [],
+                parent,
+            };
+            parent.branches.push(node);
+            nodes.push(node);
+        });
+        return nodes;
+    }
+
+    function addBranch(parent: RetryNode, player: number): RetryNode {
+        const node: RetryNode = { player, correct_answer: false, branches: [], parent };
+        parent.branches.push(node);
+        return node;
+    }
+
+    test("a wrong move deep in a correct line goes back to just before it", () => {
+        const [, , , b2] = line([{}, {}, {}, {}, { correct: true }]);
+        const wrong = addBranch(b2, 1);
+        expect(retryPosition(wrong)).toBe(b2);
+    });
+
+    test("a wrong move with an opponent reply goes back to before the wrong move", () => {
+        const [, , , b2] = line([{}, {}, {}, {}, { correct: true }]);
+        const wrong = addBranch(b2, 1);
+        const reply = addBranch(wrong, 2);
+        expect(retryPosition(reply)).toBe(b2);
+    });
+
+    test("a wrong first move goes back to the start", () => {
+        const [root] = line([{ correct: true }]);
+        const wrong = addBranch(root, 1);
+        expect(retryPosition(wrong)).toBe(root);
+    });
+
+    test("the solver is the player of the first move, white included", () => {
+        const root: RetryNode = { player: 0, correct_answer: false, branches: [], parent: null };
+        const w1: RetryNode = { player: 2, correct_answer: false, branches: [], parent: root };
+        root.branches.push(w1);
+        const b1 = addBranch(w1, 1);
+        b1.branches.push({ player: 2, correct_answer: true, branches: [], parent: b1 });
+        const wrong = addBranch(b1, 2);
+        expect(retryPosition(wrong)).toBe(b1);
+    });
+
+    test("a line with no wrong solver move gives null", () => {
+        const nodes = line([{}, {}, { correct: true }]);
+        expect(retryPosition(nodes[nodes.length - 1])).toBeNull();
     });
 });

@@ -109,6 +109,12 @@ class MockGoban {
     }
     setMode = jest.fn();
     showFirst() {}
+    showPrevious = jest.fn(() => {
+        const cur = this.engine.cur_move as { parent: unknown };
+        if (cur.parent) {
+            (this.engine as { cur_move: unknown }).cur_move = cur.parent;
+        }
+    });
     setMarks() {}
     setHeatmap() {}
     setColoredCircles() {}
@@ -390,6 +396,44 @@ test("a wrong answer offers Try again, not Next, until the player sees a hint", 
     fireEvent.click(screen.getByRole("button", { name: "Hint" }));
 
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
+});
+
+test("Try again goes back to just before the wrong move, not to the start", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: "failed",
+        rating_before: 1500,
+        rating_after: 1450,
+    });
+    renderPage();
+    await screen.findByText("Capture the stones");
+    const goban = lastGoban();
+    const gobansBefore = mockGobans.length;
+    const node = (player: number, parent: object | null, correct_answer = false) => ({
+        ...goban.engine.cur_move,
+        player,
+        parent,
+        correct_answer,
+        branches: [] as object[],
+    });
+    const root = node(0, null);
+    const b1 = node(1, root);
+    const w1 = node(2, b1);
+    const b2 = node(1, w1, true);
+    const wrong = node(1, w1);
+    root.branches.push(b1);
+    b1.branches.push(w1);
+    w1.branches.push(b2, wrong);
+    (goban.engine as { cur_move: unknown }).cur_move = wrong;
+
+    act(() => {
+        goban.emit("puzzle-wrong-answer");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+
+    expect(goban.engine.cur_move).toBe(w1);
+    expect(mockGobans).toHaveLength(gobansBefore);
+    expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
 });
 
 test("a void result says so and loads the next puzzle", async () => {
