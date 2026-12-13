@@ -56,6 +56,7 @@ import {
     NextResponse,
     postRating,
     ResultResponse,
+    retryPosition,
     splitContent,
 } from "@/lib/endless_puzzles";
 import { puzzlePlayConfig } from "@/views/Puzzle/PuzzleEditing";
@@ -702,6 +703,25 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     }, [buildBoard]);
 
+    /**
+     * After a wrong answer, goes back to the position just before the wrong move, so the player
+     * tries that move again. When there is no such position, the puzzle starts over.
+     */
+    const tryAgain = React.useCallback(() => {
+        const goban = controllerRef.current?.goban;
+        const target = goban ? retryPosition(goban.engine.cur_move) : null;
+        if (!goban || !target) {
+            resetBoard();
+            return;
+        }
+        removeHints();
+        setFeedback(null);
+        while (goban.engine.cur_move !== target && goban.engine.cur_move.parent) {
+            goban.showPrevious();
+        }
+        forceRender();
+    }, [resetBoard, removeHints]);
+
     /** Goes back to the start; explore mode stays on. */
     const resetPosition = React.useCallback(() => {
         if (exploreRef.current) {
@@ -1003,7 +1023,7 @@ export function EndlessPuzzles(): React.ReactElement {
                             show_correct={feedback === "correct"}
                             show_wrong={feedback === "wrong"}
                             onNext={next}
-                            onTryAgain={resetBoard}
+                            onTryAgain={tryAgain}
                         >
                             {phase === "submitting" && (
                                 <div className="submitting">
