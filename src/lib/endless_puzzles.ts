@@ -100,6 +100,28 @@ export interface EndlessPuzzle {
     retired?: boolean;
 }
 
+/** The rated solves in a day that earn the daily bonus, as on the server. */
+export const DAILY_BONUS_SOLVES = 3;
+
+/** A signed-in player's points totals. */
+export interface EndlessStats {
+    /** The points total. It only goes up. */
+    points: number;
+    /** The rated solves in a row; a rated miss sets it to 0. */
+    run: number;
+    best_run: number;
+    /** The rated solves in the player's local day. */
+    daily_solves: number;
+}
+
+/** The points a rated attempt earned; all 0 for a miss. */
+export interface EndlessPoints {
+    base: number;
+    run_bonus: number;
+    daily_bonus: number;
+    total: number;
+}
+
 /** `puzzle` is null when no puzzle is available for the player. */
 export type NextResponse =
     | { puzzle: null }
@@ -112,6 +134,8 @@ export type NextResponse =
           /** The player's rating and deviation, in rating points. */
           rating: number;
           deviation: number;
+          /** The signed-in player's totals; absent for anonymous players. */
+          stats?: EndlessStats;
       };
 
 /** For a `void` outcome the server sends only `outcome`. */
@@ -125,6 +149,10 @@ export interface ResultResponse {
     puzzle_rank?: number;
     /** True when the attempt was not rated; there are no rating fields then. */
     casual?: boolean;
+    /** For a signed-in player's rated attempt: the points it earned. */
+    points?: EndlessPoints;
+    /** For a signed-in player's rated attempt: the totals after it. */
+    stats?: EndlessStats;
 }
 
 export interface AnonymousRating {
