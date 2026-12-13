@@ -74,6 +74,7 @@ import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
 import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
+import { COUNT_UP_SHOWN_MS } from "./useCountUp";
 import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
 import "./EndlessPuzzles.css";
 
@@ -280,6 +281,14 @@ export function EndlessPuzzles(): React.ReactElement {
     /** Set only right after a rated result, for the stats row to count to the new totals. */
     const [statsChange, setStatsChange] = React.useState<EndlessStatsChange | null>(null);
     const statsChangeKeyRef = React.useRef(0);
+    React.useEffect(() => {
+        if (!statsChange) {
+            return;
+        }
+        // Cleared once shown, so a panel that mounts again later does not count again.
+        const timer = setTimeout(() => setStatsChange(null), COUNT_UP_SHOWN_MS + 100);
+        return () => clearTimeout(timer);
+    }, [statsChange]);
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
 
     const gobanDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -350,20 +359,26 @@ export function EndlessPuzzles(): React.ReactElement {
                     loadNextRef.current();
                     return;
                 }
-                const { rating_before, rating_after } = response;
+                const { rating_before, rating_after, deviation_after } = response;
                 if (
                     cur.casual === null &&
                     !response.casual &&
                     rating_before !== undefined &&
                     rating_after !== undefined
                 ) {
-                    setRating((r) => r && { ...r, rating: rating_after });
+                    setRating(
+                        (r) =>
+                            r && {
+                                rating: rating_after,
+                                deviation: deviation_after ?? r.deviation,
+                            },
+                    );
                     if (response.stats) {
                         setStats(response.stats);
                     }
                     setStatsChange({
                         points: response.points?.total ?? 0,
-                        rating: rating_after - rating_before,
+                        rating: Math.round(rating_after) - Math.round(rating_before),
                         key: ++statsChangeKeyRef.current,
                     });
                 }

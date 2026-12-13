@@ -145,6 +145,8 @@ export interface ResultResponse {
     wrong_line?: string;
     rating_before?: number;
     rating_after?: number;
+    /** The player's rating deviation after the attempt. */
+    deviation_after?: number;
     rank?: number;
     puzzle_rank?: number;
     /** True when the attempt was not rated; there are no rating fields then. */
@@ -380,6 +382,7 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
             outcome: solved ? "solved" : "failed",
             rating_before: before.rating,
             rating_after: after.rating,
+            deviation_after: after.deviation,
             rank: rating_to_rank(after.rating),
         };
     }
