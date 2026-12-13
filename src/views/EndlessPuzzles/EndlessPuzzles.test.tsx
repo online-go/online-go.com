@@ -35,7 +35,7 @@ import { MODERATOR_POWERS } from "@/lib/moderation";
 import * as preferences from "@/lib/preferences";
 import { get, post } from "@/lib/requests";
 import { ai_socket } from "@/lib/sockets";
-import { rankString, rating_to_rank } from "@/lib/rank_utils";
+import { rank_deviation, rankString, rating_to_rank } from "@/lib/rank_utils";
 import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
@@ -1102,6 +1102,24 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     );
     expect(deltas()).toEqual([]);
     expect(within(statsRow()).getByText("1,305")).toBeInTheDocument();
+});
+
+test("a rated result updates the rank uncertainty from the deviation after it", async () => {
+    setReducedMotion(true);
+    preferences.set("endless-puzzles.stats-expanded", true);
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    mockFinishAttempt.mockResolvedValue({ ...RATED_SOLVE, deviation_after: 60 });
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
+    expect(within(statsRow()).getByText(/±/)).toHaveTextContent(
+        `± ${rank_deviation(RATED_SOLVE.rating_after, 60).toFixed(1)}`,
+    );
 });
 
 test("a rated miss shows only the rating change", async () => {

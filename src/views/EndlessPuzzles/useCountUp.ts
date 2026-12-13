@@ -20,6 +20,8 @@ import * as React from "react";
 const COUNT_MS = 800;
 const LABEL_MS = 1500;
 const FADE_MS = 500;
+/** How long a change shows, from the start of the count to the end of the label fade. */
+export const COUNT_UP_SHOWN_MS = LABEL_MS + FADE_MS;
 
 /** A change of a number to count up or down to; `key` is new for each change. */
 export interface CountChange {

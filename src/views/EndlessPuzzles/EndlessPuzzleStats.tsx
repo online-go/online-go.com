@@ -82,7 +82,7 @@ export function EndlessPuzzleStats({
                   "Endless puzzles: the player's points total",
                   "%s point",
                   "%s points",
-                  stats.points,
+                  Math.round(points.shown),
               ),
               [shownPoints],
           )
