@@ -120,7 +120,9 @@ export function KibitzThinPlayer({
                         online={false}
                     />
                 ) : (
-                    <span className="KibitzThinPlayer-name-plain">{state.player.username}</span>
+                    <span className="KibitzThinPlayer-name-plain">
+                        {state.player.username || state.player.name}
+                    </span>
                 )}
             </div>
             <div className="KibitzThinPlayer-summary" ref={summaryRef}>

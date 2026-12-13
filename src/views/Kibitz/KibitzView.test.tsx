@@ -265,6 +265,23 @@ function variationLeftAside(
 // jsdom reports a 1024x768 window, which GobanView resolves as a horizontal
 // desktop layout unless a test sets a compact viewport explicitly.
 describe("KibitzView", () => {
+    test("shows the coordinate cursor while a supported modifier is held", () => {
+        const { container } = render(<KibitzView {...baseProps()} />);
+        const view = container.querySelector(".GobanView.Kibitz")!;
+
+        expect(view).not.toHaveClass("Kibitz-coordinate-shortcut-active");
+
+        fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+        expect(view).toHaveClass("Kibitz-coordinate-shortcut-active");
+
+        fireEvent.keyUp(window, { key: "Control", ctrlKey: false });
+        expect(view).not.toHaveClass("Kibitz-coordinate-shortcut-active");
+
+        fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+        fireEvent.blur(window);
+        expect(view).not.toHaveClass("Kibitz-coordinate-shortcut-active");
+    });
+
     test.each([false, true])("keeps room status in the header (portrait: %s)", (isPortrait) => {
         const props = baseProps({ isPortrait, banner: <span>Next game in 0:30</span> });
         const { rerender } = render(<KibitzView {...props} />);
@@ -707,6 +724,29 @@ describe("KibitzView", () => {
                 "variations",
             );
             expect(data.get("kibitz.portrait_pane")).toBe("variations");
+        });
+
+        test("an entry without a room shows the Rooms pane, then the room chat once a room is picked", () => {
+            data.set("kibitz.portrait_pane", "people");
+            const props = baseProps({ isPortrait: true, roomsOnEntry: "entry-key" });
+            const { rerender } = render(<KibitzView {...props} />);
+            const panes = screen.getByTestId("portrait-panes");
+            expect(panes).toHaveAttribute("data-active", "rooms");
+            expect(data.get("kibitz.portrait_pane")).toBe("people");
+
+            rerender(
+                <KibitzView
+                    {...props}
+                    roomsOnEntry={null}
+                    leftAside={{ ...props.leftAside, activeRoomId: "another-room" }}
+                />,
+            );
+            expect(panes).toHaveAttribute("data-active", "people");
+        });
+
+        test("an entry without a room leaves landscape alone", () => {
+            render(<KibitzView {...baseProps({ isPortrait: false, roomsOnEntry: "entry-key" })} />);
+            expect(data.get("kibitz.portrait_pane")).toBeUndefined();
         });
 
         test("a stored Rooms pane refreshes the room directory on the first render", () => {

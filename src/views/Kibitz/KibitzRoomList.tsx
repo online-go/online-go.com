@@ -35,8 +35,10 @@ interface KibitzRoomListProps {
 
 /**
  * The rooms of the Kibitz left aside, laid out like the chat page's channel
- * list: one line per room with the viewer count on the right, the active
- * room filled with the primary colour, and a "+ Room" row at the bottom.
+ * list: one line per room with the viewer count on the right and the active
+ * room filled with the primary colour. An intro line and a "Create a room"
+ * button share the first row, then come the rooms people started, then the
+ * automatic (preset) rooms.
  */
 export function KibitzRoomList({
     rooms,
@@ -50,24 +52,52 @@ export function KibitzRoomList({
 }: KibitzRoomListProps): React.ReactElement {
     const roomGroups = [
         {
-            id: "preset",
-            label: pgettext("Heading above preset Kibitz rooms", "Preset rooms"),
-            rooms: rooms.filter((room) => room.kind === "preset"),
+            id: "other",
+            label: pgettext("Heading above Kibitz rooms that people started", "Rooms"),
+            rooms: rooms.filter((room) => room.kind !== "preset"),
         },
         {
-            id: "other",
-            label: rooms.some((room) => room.kind === "broadcast")
-                ? pgettext(
-                      "Heading above non-preset Kibitz rooms including broadcasts",
-                      "Other rooms",
-                  )
-                : pgettext("Heading above user-created Kibitz rooms", "User rooms"),
-            rooms: rooms.filter((room) => room.kind !== "preset"),
+            id: "preset",
+            label: pgettext(
+                "Heading above preset Kibitz rooms, which pick their game automatically",
+                "Automatic rooms",
+            ),
+            rooms: rooms.filter((room) => room.kind === "preset"),
         },
     ].filter((group) => group.rooms.length > 0);
 
     return (
         <div className="KibitzRoomList">
+            {onCreateRoom ? (
+                <div className="KibitzRoomList-intro">
+                    <p className="KibitzRoomList-introText">
+                        {pgettext(
+                            "Line at the top of the Kibitz room list",
+                            "Choose a room to enter or start your own.",
+                        )}
+                    </p>
+                    {canOpenCreateRoomFlow ? (
+                        <button
+                            type="button"
+                            className="primary KibitzRoomList-createButton"
+                            onClick={onCreateRoom}
+                        >
+                            <i className="fa fa-plus" aria-hidden="true" />{" "}
+                            {pgettext(
+                                "Button at the top of the Kibitz room list that creates a room",
+                                "Create a room",
+                            )}
+                        </button>
+                    ) : (
+                        <a className="btn primary KibitzRoomList-createButton" href={signInHref}>
+                            {pgettext(
+                                "Button label for signing in before creating a Kibitz room",
+                                "Sign in to create a room",
+                            )}
+                        </a>
+                    )}
+                </div>
+            ) : null}
             <div className="KibitzRoomList-items">
                 {roomGroups.map((group, groupIndex) => (
                     <section
@@ -184,31 +214,6 @@ export function KibitzRoomList({
                     </section>
                 ))}
             </div>
-            {onCreateRoom ? (
-                canOpenCreateRoomFlow ? (
-                    <button
-                        type="button"
-                        className="KibitzRoomList-footerAction KibitzRoomList-createButton"
-                        onClick={onCreateRoom}
-                    >
-                        <i className="fa fa-plus" aria-hidden="true" />{" "}
-                        {pgettext(
-                            "Row at the bottom of the Kibitz room list that creates a room",
-                            "Room",
-                        )}
-                    </button>
-                ) : (
-                    <a
-                        className="KibitzRoomList-footerAction KibitzRoomList-createButton"
-                        href={signInHref}
-                    >
-                        {pgettext(
-                            "Button label for signing in before creating a Kibitz room",
-                            "Sign in to create room",
-                        )}
-                    </a>
-                )
-            ) : null}
         </div>
     );
 }

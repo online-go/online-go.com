@@ -53,6 +53,33 @@ test("Byo-yomi with days and hours", () => {
     expect(container.querySelector(".byo-yomi-periods")).toHaveTextContent("(5)");
 });
 
+test("A clock with no time control shows no time", () => {
+    const goban = new TestGoban({
+        time_control: {
+            system: "none",
+            speed: "correspondence",
+            pause_on_weekends: false,
+        },
+    });
+
+    const { container } = render(<Clock goban={goban} color="black" />);
+    act(() => {
+        goban.emit("clock", {
+            current_player: "black",
+            current_player_id: "12345",
+            time_of_last_move: 1700000000,
+            black_clock: { main_time: 0 },
+            white_clock: { main_time: 0 },
+            black_move_transmitting: 0,
+            white_move_transmitting: 0,
+        });
+    });
+
+    expect(container.querySelector(".Clock")).toBeInTheDocument();
+    expect(container.querySelector(".main-time")).toBeNull();
+    expect(container).not.toHaveTextContent("0.0");
+});
+
 test("prettyTime", () => {
     expect(prettyTime(0)).toBe("0.0");
     expect(prettyTime(5000)).toBe("0:05");

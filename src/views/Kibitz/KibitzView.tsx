@@ -36,6 +36,7 @@ import {
     KIBITZ_DEFAULT_PORTRAIT_PANE,
     KibitzPortraitPane,
     readPortraitPane,
+    readPortraitPaneAfterRooms,
     writePortraitPane,
 } from "./kibitzPortraitPane";
 import { KibitzVariationPanel } from "./KibitzVariationPanel";
@@ -107,6 +108,10 @@ export interface KibitzViewProps {
     onReturnToLive: () => void;
     /** Portrait only: the Rooms pane was selected. */
     onRoomsOpened?: () => void;
+    /** Set (to the router location key) when the reader came to Kibitz
+     *  without naming a room. Portrait then shows the Rooms pane first, and
+     *  goes back to the stored pane once a room is picked. */
+    roomsOnEntry?: string | null;
     roomActivitySource?: Pick<KibitzController, "on" | "off">;
     roomSettings: {
         /** False while the room's details and permissions are still
@@ -181,6 +186,25 @@ export function KibitzView(props: KibitzViewProps): React.ReactElement | null {
     const { room, gobans, isPortrait, isStacked } = props;
     const help = useKibitzHelp(isStacked, gobans.centerMode === "variation");
     const thinHeader = useKibitzThinHeader();
+    const [coordinateModifierDown, setCoordinateModifierDown] = React.useState(false);
+
+    React.useEffect(() => {
+        const updateCoordinateModifier = (event: KeyboardEvent) => {
+            setCoordinateModifierDown(event.ctrlKey || event.metaKey || event.altKey);
+        };
+        const clearCoordinateModifier = () => setCoordinateModifierDown(false);
+
+        window.addEventListener("keydown", updateCoordinateModifier);
+        window.addEventListener("keyup", updateCoordinateModifier);
+        window.addEventListener("blur", clearCoordinateModifier);
+
+        return () => {
+            window.removeEventListener("keydown", updateCoordinateModifier);
+            window.removeEventListener("keyup", updateCoordinateModifier);
+            window.removeEventListener("blur", clearCoordinateModifier);
+        };
+    }, []);
+
     React.useEffect(() => {
         document.documentElement.classList.toggle("kibitz-thin-header", thinHeader);
         return () => document.documentElement.classList.remove("kibitz-thin-header");
@@ -255,6 +279,31 @@ export function KibitzView(props: KibitzViewProps): React.ReactElement | null {
     // Portrait only: which of the five panels below the board is on screen,
     // and the unread state the two chat panes report for their tab dots.
     const [pane, setPane] = React.useState(readPortraitPane);
+    const { roomsOnEntry } = props;
+    const handledEntry = React.useRef<string | null>(null);
+    const roomsOpenedOnEntry = React.useRef(false);
+    React.useEffect(() => {
+        if (!isPortrait || !roomsOnEntry || handledEntry.current === roomsOnEntry) {
+            return;
+        }
+        handledEntry.current = roomsOnEntry;
+        roomsOpenedOnEntry.current = true;
+        // Not written to storage: the list is shown for this entry only.
+        setPane("rooms");
+    }, [isPortrait, roomsOnEntry]);
+    const entryRoomId = React.useRef(props.leftAside.activeRoomId);
+    React.useEffect(() => {
+        const roomId = props.leftAside.activeRoomId;
+        if (entryRoomId.current === roomId) {
+            return;
+        }
+        entryRoomId.current = roomId;
+        if (!roomsOpenedOnEntry.current) {
+            return;
+        }
+        roomsOpenedOnEntry.current = false;
+        setPane((current) => (current === "rooms" ? readPortraitPaneAfterRooms() : current));
+    }, [props.leftAside.activeRoomId]);
     const [chatUnread, setChatUnread] = React.useState({ room: false, game: false });
     const [leftAsideCollapsed, setLeftAsideCollapsed] = React.useState(
         () => data.get("kibitz.left_aside.hidden", false) === true,
@@ -660,7 +709,9 @@ export function KibitzView(props: KibitzViewProps): React.ReactElement | null {
             ref={gobanViewRef}
             controller={gobans.center}
             onWheel={onWheel}
-            className={`Kibitz${thinHeader ? " Kibitz-thin-header" : ""}`}
+            className={`Kibitz${thinHeader ? " Kibitz-thin-header" : ""}${
+                coordinateModifierDown ? " Kibitz-coordinate-shortcut-active" : ""
+            }`}
             header={
                 // The header says what the centre is showing. Watching the
                 // game that is the room and its result; showing a variation,

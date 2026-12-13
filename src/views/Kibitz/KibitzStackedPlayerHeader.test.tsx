@@ -15,7 +15,7 @@ import { BrowserRouter } from "react-router-dom";
 import { GobanController } from "@/lib/GobanController";
 import { GobanControllerContext } from "@/components/GobanView";
 import type { GameLayoutSnapshot } from "@/components/GobanView";
-import type { JGOFClockWithTransmitting } from "goban";
+import type { GobanEnginePlayerEntry, JGOFClockWithTransmitting } from "goban";
 import { KibitzStackedPlayerHeader } from "./KibitzStackedPlayerHeader";
 import { setKibitzHeaderOverride, usesKibitzThinHeader } from "./kibitzThinHeader";
 
@@ -122,6 +122,25 @@ test.each([
         getByRole("button", { name: startsThin ? "Use compact header" : "Use original header" }),
     );
     expect(Boolean(container.querySelector(".KibitzThinPlayer"))).toBe(startsThin);
+    game.destroy();
+});
+
+test("shows the names of demo board players", () => {
+    setSize(375, 667);
+    const game = controller();
+    // Demo board players have no OGS account. The server sends only their
+    // name, rank and pro flag, with no id or username.
+    game.goban.engine.players = {
+        black: { name: "Shin Jin-seo", rank: 8, pro: 1 } as GobanEnginePlayerEntry,
+        white: { name: "Lee Chang-ho", rank: 8, pro: 1 } as GobanEnginePlayerEntry,
+    };
+    const { container } = render(header(game));
+    expect(
+        container.querySelector(".KibitzThinPlayer.black .KibitzThinPlayer-name"),
+    ).toHaveTextContent("Shin Jin-seo");
+    expect(
+        container.querySelector(".KibitzThinPlayer.white .KibitzThinPlayer-name"),
+    ).toHaveTextContent("Lee Chang-ho");
     game.destroy();
 });
 

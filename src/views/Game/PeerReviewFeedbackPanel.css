@@ -42,8 +42,14 @@
         color: var(--shade1);
         font-size: var(--font-size-small);
     }
-    .saved {
-        color: var(--success);
+    .note {
+        color: var(--shade1);
+        font-size: var(--font-size-small);
+        margin: 0.25rem 0 0;
+    }
+    .Collapsible.muted .collapsible-toggle {
+        font-size: var(--font-size-small);
+        color: var(--shade1);
     }
     .text {
         white-space: pre-wrap;

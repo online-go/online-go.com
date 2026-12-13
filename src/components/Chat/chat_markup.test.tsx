@@ -122,3 +122,26 @@ test("Tournament links", () => {
     expect_singular_markup("Tournament 2025-02-13", <span key={0}>{"Tournament 2025-02-13"}</span>);
     expect_singular_markup("Tournament 12345-67", <span key={0}>{"Tournament 12345-67"}</span>);
 });
+
+test("A url ends at a line break", () => {
+    for (const sep of ["\n", "\r\n", "\n\n", "\t"]) {
+        const result = chat_markup(`https://example.com${sep}hello`);
+        expect(result).toEqual([
+            <a
+                key={0}
+                target="_blank"
+                /* cspell:disable-next-line */
+                rel="noopener noreferrer"
+                href={"https://example.com"}
+            >
+                {"https://example.com"}
+            </a>,
+            <span key={1}>{`${sep}hello`}</span>,
+        ]);
+    }
+});
+
+test("A site link ends at a line break", () => {
+    const result = chat_markup("https://online-go.com/group/5/name\nhello");
+    expect(result[1]).toEqual(<span key={1}>{"\nhello"}</span>);
+});

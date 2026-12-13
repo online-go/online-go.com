@@ -115,6 +115,9 @@ export interface KibitzChatPanelProps {
     /** Reports the unread state of both chats so the tab bar can show a dot
      *  on the chat that is not on screen. */
     onUnreadChange?: (unread: { room: boolean; game: boolean }) => void;
+    /** Opens the create-room flow. Shown with the invitation in an empty
+     *  preset room; left out for readers who cannot create a room. */
+    onCreateRoom?: () => void;
 }
 
 /** Below this the log has no room to share, so the people list is not shown
@@ -297,6 +300,11 @@ function isAtBottom(container: HTMLDivElement | null): boolean {
     return container.scrollHeight - container.scrollTop - 10 < container.clientHeight;
 }
 
+/** A preset room that nobody but the reader is watching. */
+export function isEmptyPresetRoom(room: KibitzRoomSummary): boolean {
+    return room.kind === "preset" && room.viewer_count <= 1;
+}
+
 export function KibitzChatPanel({
     room,
     items,
@@ -313,6 +321,7 @@ export function KibitzChatPanel({
     mode,
     visible,
     onUnreadChange,
+    onCreateRoom,
 }: KibitzChatPanelProps): React.ReactElement {
     const user = useUser();
     const [hideRanks] = usePreference("hide-ranks");
@@ -351,6 +360,21 @@ export function KibitzChatPanel({
     // change of the two flags.
     const followLatestRef = React.useRef({ room: roomFollowLatest, game: gameFollowLatest });
     followLatestRef.current = { room: roomFollowLatest, game: gameFollowLatest };
+    // Where each log was last pinned to its latest line. Scroll events arrive a
+    // frame late, so one caused by a pin can land after more history has
+    // rendered and look like the reader scrolled up. Only a scroll above the
+    // pinned position stops the log following.
+    const pinnedTopRef = React.useRef({ room: 0, game: 0 });
+    const pinToLatest = React.useCallback(
+        (container: HTMLDivElement | null, source: "room" | "game") => {
+            if (!container) {
+                return;
+            }
+            container.scrollTop = container.scrollHeight;
+            pinnedTopRef.current[source] = container.scrollTop;
+        },
+        [],
+    );
     const paneVisible = visible ?? true;
     const roomVisible = paneVisible && tab === "room";
     const gameVisible = paneVisible && tab === "game";
@@ -423,11 +447,11 @@ export function KibitzChatPanel({
             // reports that as a scroll, which would stop the log following.
             // Pin it again for whichever log is still following.
             const follow = followLatestRef.current;
-            if (follow.room && roomScrollRef.current) {
-                roomScrollRef.current.scrollTop = roomScrollRef.current.scrollHeight;
+            if (follow.room) {
+                pinToLatest(roomScrollRef.current, "room");
             }
-            if (follow.game && gameScrollRef.current) {
-                gameScrollRef.current.scrollTop = gameScrollRef.current.scrollHeight;
+            if (follow.game) {
+                pinToLatest(gameScrollRef.current, "game");
             }
         };
         measure();
@@ -601,21 +625,27 @@ export function KibitzChatPanel({
         onUnreadChange?.({ room: roomUnread, game: gameUnread });
     }, [roomUnread, gameUnread, onUnreadChange]);
 
-    const onRoomScroll = React.useCallback(() => {
-        const container = roomScrollRef.current;
-        setRoomFollowLatest(isAtBottom(container));
-        if (isAtBottom(container)) {
-            setRoomUnread(false);
-        }
-    }, []);
-
-    const onGameScroll = React.useCallback(() => {
-        const container = gameScrollRef.current;
-        setGameFollowLatest(isAtBottom(container));
-        if (isAtBottom(container)) {
-            setGameUnread(false);
-        }
-    }, []);
+    const onLogScroll = React.useCallback(
+        (source: "room" | "game") => {
+            const container = source === "room" ? roomScrollRef.current : gameScrollRef.current;
+            const setFollow = source === "room" ? setRoomFollowLatest : setGameFollowLatest;
+            const setUnread = source === "room" ? setRoomUnread : setGameUnread;
+            if (isAtBottom(container)) {
+                setFollow(true);
+                setUnread(false);
+                return;
+            }
+            const scrolledUp = !container || container.scrollTop < pinnedTopRef.current[source] - 1;
+            if (followLatestRef.current[source] && !scrolledUp) {
+                pinToLatest(container, source);
+                return;
+            }
+            setFollow(false);
+        },
+        [pinToLatest],
+    );
+    const onRoomScroll = React.useCallback(() => onLogScroll("room"), [onLogScroll]);
+    const onGameScroll = React.useCallback(() => onLogScroll("game"), [onLogScroll]);
 
     React.useLayoutEffect(() => {
         const container = roomScrollRef.current;
@@ -623,12 +653,8 @@ export function KibitzChatPanel({
             return;
         }
 
-        container.scrollTop = container.scrollHeight;
-        requestAnimationFrame(() => {
-            if (roomScrollRef.current) {
-                roomScrollRef.current.scrollTop = roomScrollRef.current.scrollHeight;
-            }
-        });
+        pinToLatest(container, "room");
+        requestAnimationFrame(() => pinToLatest(roomScrollRef.current, "room"));
     }, [
         getHistoryGame,
         hideRanks,
@@ -645,12 +671,8 @@ export function KibitzChatPanel({
             return;
         }
 
-        container.scrollTop = container.scrollHeight;
-        requestAnimationFrame(() => {
-            if (gameScrollRef.current) {
-                gameScrollRef.current.scrollTop = gameScrollRef.current.scrollHeight;
-            }
-        });
+        pinToLatest(container, "game");
+        requestAnimationFrame(() => pinToLatest(gameScrollRef.current, "game"));
     }, [roomChannel, gameEntries.length, gameFollowLatest, gameVisible]);
 
     const onRoomKeyPress = React.useCallback(
@@ -875,12 +897,40 @@ export function KibitzChatPanel({
                         (position.game_id !== previousPosition?.game_id ||
                             position.move_number !== previousPosition?.move_number);
                     previousPosition = position;
-                    const canOpenPosition =
+                    const creator = {
+                        id: entry.line.id,
+                        username: entry.line.username,
+                        ranking: entry.line.ranking,
+                        professional: entry.line.professional,
+                        ui_class: entry.line.ui_class,
+                    };
+                    // A move of an earlier game opens that game in the
+                    // centre at the move, as a chat variation with no moves.
+                    const isEarlierGame = (gameId: number) =>
+                        Boolean(onOpenChatVariation) &&
+                        Number.isSafeInteger(gameId) &&
+                        gameId > 0 &&
+                        gameId !== room.current_game?.game_id;
+                    const openEarlierGameMove = (gameId: number, moveNumber: number) =>
+                        onOpenChatVariation?.({
+                            id: `chat-move:${entry.key}`,
+                            room_id: room.id,
+                            game_id: gameId,
+                            creator,
+                            created_at: entry.createdAt,
+                            viewer_count: 0,
+                            current_viewers: [],
+                            analysis_from: moveNumber,
+                            analysis_moves: "",
+                        });
+                    const positionIsCurrent =
                         position &&
                         onOpenChatMove &&
                         position.game_id === room.current_game?.game_id &&
                         position.game_id === watchedController?.goban.game_id &&
                         !watchedController.destroyed;
+                    const canOpenPosition =
+                        position && (positionIsCurrent || isEarlierGame(position.game_id));
                     const viewed = entry.viewingPosition;
                     const variation = viewed?.variation;
                     const canOpenViewed =
@@ -892,7 +942,8 @@ export function KibitzChatPanel({
                               Number.isSafeInteger(variation.from) &&
                               variation.from >= 0 &&
                               typeof variation.moves === "string"
-                            : onOpenChatMove && viewed.game_id === room.current_game?.game_id);
+                            : (onOpenChatMove && viewed.game_id === room.current_game?.game_id) ||
+                              isEarlierGame(viewed.game_id));
                     const previousRoomLine = roomLastLine;
                     const previousGameLine = gameLastLine;
                     if (source === "room") {
@@ -953,10 +1004,15 @@ export function KibitzChatPanel({
                                             type="button"
                                             className="chat-move-link"
                                             onClick={() =>
-                                                onOpenChatMove(
-                                                    position.game_id,
-                                                    position.move_number,
-                                                )
+                                                positionIsCurrent
+                                                    ? onOpenChatMove(
+                                                          position.game_id,
+                                                          position.move_number,
+                                                      )
+                                                    : openEarlierGameMove(
+                                                          position.game_id,
+                                                          position.move_number,
+                                                      )
                                             }
                                         >
                                             {pgettext(
@@ -1030,14 +1086,7 @@ export function KibitzChatPanel({
                                                             id: `chat-position:${entry.key}`,
                                                             room_id: room.id,
                                                             game_id: viewed.game_id,
-                                                            creator: {
-                                                                id: entry.line.id,
-                                                                username: entry.line.username,
-                                                                ranking: entry.line.ranking,
-                                                                professional:
-                                                                    entry.line.professional,
-                                                                ui_class: entry.line.ui_class,
-                                                            },
+                                                            creator,
                                                             created_at: entry.createdAt,
                                                             viewer_count: 0,
                                                             current_viewers: [],
@@ -1045,6 +1094,11 @@ export function KibitzChatPanel({
                                                             analysis_from: variation.from,
                                                             analysis_moves: variation.moves,
                                                         });
+                                                    } else if (isEarlierGame(viewed.game_id)) {
+                                                        openEarlierGameMove(
+                                                            viewed.game_id,
+                                                            viewed.move_number,
+                                                        );
                                                     } else {
                                                         onOpenChatMove?.(
                                                             viewed.game_id,
@@ -1134,6 +1188,24 @@ export function KibitzChatPanel({
                 </div>
                 {showPeople && hasRoomForPeople ? <ChatUserList channel={room.channel} /> : null}
             </div>
+            {mode !== "game" && tab === "room" && isEmptyPresetRoom(room) ? (
+                <div className="KibitzChatPanel-emptyRoom">
+                    <span>
+                        {pgettext(
+                            "Shown in the chat of a preset Kibitz room that nobody else is watching",
+                            "Tip: you can start your own room for any game and invite others.",
+                        )}
+                    </span>
+                    {onCreateRoom ? (
+                        <button type="button" className="primary sm" onClick={onCreateRoom}>
+                            {pgettext(
+                                "Button in an empty preset Kibitz room that creates a room",
+                                "Create a room",
+                            )}
+                        </button>
+                    ) : null}
+                </div>
+            ) : null}
             {mode !== "game" && (
                 <div
                     className="KibitzChatPanel-composer chat-input-container input-group"

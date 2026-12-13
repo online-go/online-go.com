@@ -140,10 +140,8 @@ export function format_message(props: MessageProps): string {
             return _("You can rate the review once it has been submitted.");
         case "peer_review_feedback_closed":
             return _("The feedback window for this review has closed.");
-        case "peer_review_feedback_delivered":
-            return _(
-                "The reviewer has already read your feedback, so it can no longer be changed.",
-            );
+        case "peer_review_feedback_sent":
+            return _("Your feedback has already been sent, so it can no longer be changed.");
         case "peer_review_feedback_too_long":
             return _("Your feedback is too long.");
         case "peer_review_feedback_invalid":

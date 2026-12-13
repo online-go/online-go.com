@@ -133,6 +133,7 @@ declare namespace rest_api {
             on_vacation: boolean;
             self_reported_account_linkages?: AccountLinks;
             is_watched: boolean;
+            auto_block_new_accounts?: boolean; // moderators only
         };
         active_games: players.full.Game[];
         ladders: Array<{

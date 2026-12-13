@@ -62,7 +62,7 @@ import {
     getKibitzBlockedRoomMessage,
 } from "./kibitzAnalysisPolicyText";
 import { useCurrentKibitzUser } from "./useCurrentKibitzUser";
-import { useKibitzRoomNavigation } from "./useKibitzRoomNavigation";
+import { isKibitzEntryState, useKibitzRoomNavigation } from "./useKibitzRoomNavigation";
 import {
     captureCurrentGameBaseSnapshotFromController,
     chooseFresherCurrentGameBaseSnapshot,
@@ -1510,6 +1510,7 @@ export function KibitzInner({ controller }: KibitzInnerProps): React.ReactElemen
                 }}
                 chat={{
                     room: resolvedRoom,
+                    onCreateRoom: canOpenCreateRoomFlow ? onOpenCreateRoom : undefined,
                     items: stream,
                     getHistoryGame,
                     variations: displayedVariations,
@@ -1544,6 +1545,7 @@ export function KibitzInner({ controller }: KibitzInnerProps): React.ReactElemen
                 onReturnToLive={onReturnToLive}
                 onRoomsOpened={onRoomsOpened}
                 roomActivitySource={controller}
+                roomsOnEntry={isKibitzEntryState(location.state) ? location.key : null}
                 roomSettings={{
                     ready: activeRoom?.id === resolvedRoom.id,
                     canEditRoom: canManageRoom,

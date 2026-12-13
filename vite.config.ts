@@ -16,7 +16,7 @@
  */
 
 import { createLogger, defineConfig } from "vite";
-import type { Plugin, ResolvedConfig, ViteDevServer, ProxyOptions } from "vite";
+import type { Plugin, ResolvedConfig, ViteDevServer, ProxyOptions, Rolldown } from "vite";
 import react from "@vitejs/plugin-react";
 //import circularDependency from "vite-plugin-circular-dependency";
 import path from "path";
@@ -234,7 +234,24 @@ export default defineConfig({
                           const version = getVersionInfo();
                           return `modules/[name]-${version}-[hash].js`;
                       },
-                      // No manual chunking - React.lazy() handles dynamic imports naturally
+                      /*
+                       * The page links one stylesheet: ogs.min.css, the entry
+                       * chunk's CSS. Vite preloads a chunk's CSS only for a
+                       * dynamic import, so CSS in a chunk the entry imports
+                       * statically never loads for the first paint. `$initial`
+                       * is every module the entry reaches statically, so
+                       * grouping them keeps that CSS in ogs.min.css. This is
+                       * the layout Rollup produced before Vite 8.
+                       *
+                       * Do not add `maxSize`: splitting this group puts CSS
+                       * back into a statically imported chunk. The
+                       * ogs:check-entry-css plugin below fails the build if
+                       * that ever happens.
+                       */
+                      codeSplitting: {
+                          groups: [{ name: "initial", tags: ["$initial"] }],
+                      },
+                      // React.lazy() handles dynamic imports naturally
                       manualChunks: undefined,
                   },
               },
@@ -395,6 +412,52 @@ export default defineConfig({
         CLIENT: true,
     },
     plugins: [
+        /*
+         * Fails the build if the entry chunk statically imports a chunk that
+         * carries CSS: nothing loads that CSS for the first paint. See the
+         * codeSplitting group above, which is what keeps it from happening.
+         * To re-verify this guard, remove that group and build.
+         *
+         * The i18n bundle is only read as text by xgettext, so it is exempt.
+         */
+        ...(OGS_I18N_BUILD_MODE
+            ? []
+            : [
+                  {
+                      name: "ogs:check-entry-css",
+                      enforce: "post",
+                      apply: "build",
+                      generateBundle(_options, bundle) {
+                          const chunks = Object.values(bundle).filter(
+                              (file): file is Rolldown.OutputChunk => file.type === "chunk",
+                          );
+                          const entry = chunks.find((chunk) => chunk.isEntry);
+                          const seen = new Set<string>();
+                          const queue = [...(entry?.imports ?? [])];
+                          while (queue.length > 0) {
+                              const name = queue.shift();
+                              if (name === undefined || seen.has(name)) {
+                                  continue;
+                              }
+                              seen.add(name);
+                              const chunk = chunks.find((each) => each.fileName === name);
+                              if (!chunk) {
+                                  continue;
+                              }
+                              const css = [...(chunk.viteMetadata?.importedCss ?? [])];
+                              if (css.length > 0) {
+                                  this.error(
+                                      `${css.join(", ")} will not load for the first paint: ` +
+                                          `the entry chunk statically imports ${name}, so ` +
+                                          `nothing preloads its CSS and the page links only ` +
+                                          `the entry's own stylesheet.`,
+                                  );
+                              }
+                              queue.push(...chunk.imports);
+                          }
+                      },
+                  } satisfies Plugin,
+              ]),
         proxyWarningLoggerPlugin(),
         {
             name: "moderator-ui-resolver",

@@ -357,6 +357,10 @@ export interface DataSchema
     pending_league_match: rest_api.online_league.MatchStatus & { side?: string; key?: string };
 
     [player_notes_key: `player-notes.${number}.${number}`]: string;
+    [peer_review_feedback_draft_key: `peer-review-feedback-draft.${number}`]: {
+        score: number | null;
+        text: string;
+    };
     [learning_hub_key: `learning-hub.${string}`]: { [page_number: number]: true };
     [moderator_join_game_publicly_key: `moderator.join-game-publicly.${string}`]: boolean;
     [puzzle_last_visited_key: `puzzle.collection.${number}.last-visited`]: number;

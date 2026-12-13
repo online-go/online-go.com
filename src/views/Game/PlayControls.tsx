@@ -105,6 +105,19 @@ export function PlayControls({ annulment_reason }: PlayControlsProps): React.Rea
         goban.setMode("play");
     };
 
+    const [move_text, set_move_text] = React.useState<string>("");
+    React.useEffect(() => {
+        const sync_move_text = () => set_move_text(goban.engine.cur_move?.text || "");
+        goban.on("load", sync_move_text);
+        goban.on("cur_move", sync_move_text);
+        sync_move_text();
+
+        return () => {
+            goban.off("load", sync_move_text);
+            goban.off("cur_move", sync_move_text);
+        };
+    }, [goban]);
+
     const rematch = () => {
         try {
             (document.activeElement as HTMLElement)?.blur();
@@ -124,6 +137,21 @@ export function PlayControls({ annulment_reason }: PlayControlsProps): React.Rea
     return (
         <div className="PlayControls">
             {!is_portrait && <GameActionArea />}
+            {move_text ? (
+                <div className="move-comments">
+                    <textarea
+                        id="game-move-node-text"
+                        aria-label={pgettext(
+                            "Accessible label for the move comment box",
+                            "Move comments",
+                        )}
+                        rows={5}
+                        className="form-control"
+                        value={move_text}
+                        readOnly
+                    />
+                </div>
+            ) : null}
             {annulled && (
                 <div className="annulled-indicator">
                     {pgettext("Displayed to the user when the game is annulled", "Game Annulled")}

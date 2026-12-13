@@ -72,6 +72,29 @@
         display: flex;
         align-items: flex-end;
     }
+
+    .KibitzChatPanel-emptyRoom {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.4rem 0.5rem;
+        border-top: 1px solid var(--shade3);
+        color: var(--fg);
+        font-size: 0.8rem;
+        line-height: 1.25;
+
+        span {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
+        button {
+            flex: 0 0 auto;
+            margin: 0;
+            white-space: nowrap;
+        }
+    }
 }
 
 /* The scrolling log. Selectors stay at this scope so they keep the same

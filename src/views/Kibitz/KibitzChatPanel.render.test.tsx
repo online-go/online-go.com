@@ -26,6 +26,7 @@ import type {
     KibitzVariationSummary,
     KibitzWatchedGame,
 } from "@/models/kibitz";
+import * as data from "@/lib/data";
 import { KibitzChatPanel } from "./KibitzChatPanel";
 import { sanitizeMessage } from "@/lib/misc";
 
@@ -360,6 +361,7 @@ describe("KibitzChatPanel watched games", () => {
         render(
             <KibitzChatPanel
                 {...baseProps()}
+                room={{ ...makeRoom(), current_game: { game_id: 42 } } as KibitzRoomSummary}
                 items={[completed]}
                 mode="room"
                 getHistoryGame={() => game}
@@ -510,6 +512,7 @@ describe("KibitzChatPanel variation posts", () => {
                 {...props}
                 room={{
                     ...pendingRoom,
+                    current_game: { game_id: 42 } as KibitzRoomSummary["current_game"],
                     preset: {
                         ...pendingRoom.preset!,
                         selection_status: "watching",
@@ -992,6 +995,34 @@ describe("Kibitz room chat move references", () => {
         expect(screen.getAllByText("Move 12")).toHaveLength(2);
     });
 
+    test("opens moves of an earlier game in that game", () => {
+        const props = propsWithGame();
+        const onOpenChatVariation = jest.fn();
+        render(
+            <KibitzChatPanel
+                {...props}
+                onOpenChatVariation={onOpenChatVariation}
+                items={[
+                    {
+                        ...makeChatItem("old", "room-stream", "Earlier game"),
+                        game_id: 41,
+                        move_number: 12,
+                        viewing_position: { game_id: 41, move_number: 7 },
+                    },
+                ]}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Move 12" }));
+        expect(onOpenChatVariation).toHaveBeenLastCalledWith(
+            expect.objectContaining({ game_id: 41, analysis_from: 12, analysis_moves: "" }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "(looking at move 7)" }));
+        expect(onOpenChatVariation).toHaveBeenLastCalledWith(
+            expect.objectContaining({ game_id: 41, analysis_from: 7, analysis_moves: "" }),
+        );
+        expect(props.onOpenChatMove).not.toHaveBeenCalled();
+    });
+
     test("links each historical group at its first comment", () => {
         const props = propsWithGame();
         const oldGameId = 41;
@@ -1033,6 +1064,7 @@ describe("Kibitz room chat move references", () => {
         const { container } = render(
             <KibitzChatPanel
                 {...props}
+                room={{ ...props.room, kind: "user" }}
                 getHistoryGame={(id) => (id === oldGameId ? oldGame : undefined)}
                 items={items}
                 variations={[makeVariation()]}
@@ -1190,6 +1222,20 @@ describe.each(["room", "game"] as const)("%s chat scrolling", (mode) => {
         expect(container.querySelector(".chat-lines")?.scrollTop).toBe(scrollHeight);
     });
 
+    test("keeps following when a late scroll event lands after more history rendered", () => {
+        const { container, rerender } = render(<KibitzChatPanel {...chatProps()} />);
+        flushFrames();
+        const log = container.querySelector<HTMLDivElement>(".chat-lines")!;
+        expect(log.scrollTop).toBe(1000);
+        scrollHeight = 1500;
+        fireEvent.scroll(log, { target: { scrollTop: 1000 } });
+        expect(log.scrollTop).toBe(1500);
+        scrollHeight = 1800;
+        rerender(<KibitzChatPanel {...chatProps("room-1", 3)} />);
+        flushFrames();
+        expect(log.scrollTop).toBe(1800);
+    });
+
     test("keeps the reading position when messages arrive in the same room", () => {
         const { container, rerender } = render(<KibitzChatPanel {...chatProps()} />);
         flushFrames();
@@ -1325,5 +1371,52 @@ describe("room presence and read-state batching", () => {
         flushFrames();
         expect(mockRoomProxy.channel.markAsRead).not.toHaveBeenCalled();
         unmount();
+    });
+});
+
+describe("empty preset room invitation", () => {
+    beforeEach(() => {
+        data.set("kibitz.chat_tab", "room");
+    });
+
+    const invitation = "Tip: you can start your own room for any game and invite others.";
+
+    test("invites the only viewer of a preset room to start a room", () => {
+        const onCreateRoom = jest.fn();
+        render(
+            <KibitzChatPanel
+                {...baseProps()}
+                room={{ ...makeRoom(), viewer_count: 1 }}
+                onCreateRoom={onCreateRoom}
+            />,
+        );
+        expect(screen.getByText(invitation)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Create a room" }));
+        expect(onCreateRoom).toHaveBeenCalledTimes(1);
+    });
+
+    test("shows the line without a button when the reader cannot create a room", () => {
+        render(<KibitzChatPanel {...baseProps()} />);
+        expect(screen.getByText(invitation)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Create a room" })).toBeNull();
+    });
+
+    test.each([
+        ["a preset room with other viewers", { viewer_count: 2 }],
+        ["a room someone started", { kind: "user" as const, viewer_count: 1 }],
+    ])("leaves out the invitation in %s", (_label, overrides) => {
+        render(
+            <KibitzChatPanel
+                {...baseProps()}
+                room={{ ...makeRoom(), ...overrides }}
+                onCreateRoom={jest.fn()}
+            />,
+        );
+        expect(screen.queryByText(invitation)).toBeNull();
+    });
+
+    test("is not shown on the game chat tab", () => {
+        render(<KibitzChatPanel {...baseProps()} mode="game" onCreateRoom={jest.fn()} />);
+        expect(screen.queryByText(invitation)).toBeNull();
     });
 });

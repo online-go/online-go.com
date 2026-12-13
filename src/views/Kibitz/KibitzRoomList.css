@@ -108,24 +108,29 @@
         }
     }
 
-    /* A quiet "+ Room" row at the end of the list. */
-    .KibitzRoomList-footerAction {
-        display: block;
-        width: 100%;
-        height: auto;
-        margin: 0.15rem 0 0;
-        padding: 0.25rem 0.5rem;
-        border: 0;
-        border-radius: 0;
-        box-shadow: none;
-        background: transparent;
-        color: var(--shade1);
-        font-size: 0.85rem;
-        text-align: left;
-        cursor: pointer;
+    .KibitzRoomList-intro {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.4rem 0.5rem 0.1rem;
+    }
+
+    .KibitzRoomList-introText {
+        flex: 1 1 auto;
+        min-width: 0;
+        margin: 0;
+        color: var(--fg);
+        font-size: 0.8rem;
+        line-height: 1.25;
+    }
+
+    .KibitzRoomList-createButton {
+        flex: 0 0 auto;
+        margin: 0;
+        white-space: nowrap;
 
         &:hover {
-            color: var(--fg);
             text-decoration: none;
         }
     }

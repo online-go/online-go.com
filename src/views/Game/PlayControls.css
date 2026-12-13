@@ -158,6 +158,7 @@
      * up with it and fills the remaining width of the sidebar. */
     .move-comments {
         margin: 0 0.5em;
+        width: calc(100% - 1em);
 
         textarea {
             display: block;

@@ -50,5 +50,39 @@ export function getVisibleKibitzStreamItems(
         }
     }
 
-    return items.filter((item) => !isPendingGameChangeNotice(item) || item === activeNotice);
+    const hideUncommented = room.kind === "preset";
+    const commentedGameIds = new Set<number>();
+    if (hideUncommented) {
+        for (const item of items) {
+            if ((item.type === "chat" || item.type === "variation_posted") && item.game_id) {
+                commentedGameIds.add(item.game_id);
+            }
+        }
+    }
+
+    return items.filter((item) => {
+        if (isPendingGameChangeNotice(item)) {
+            return item === activeNotice;
+        }
+        return !hideUncommented || !isUncommentedGameLine(item, room, commentedGameIds);
+    });
+}
+
+/** A preset room's system line about a game nobody commented on: the game
+ *  change and result lines a quiet room collects for every game it shows.
+ *  Lines for the current or the pending game, and lines with no game, stay. */
+function isUncommentedGameLine(
+    item: KibitzStreamItem,
+    room: KibitzRoomSummary,
+    commentedGameIds: ReadonlySet<number>,
+): boolean {
+    return (
+        item.type === "system" &&
+        item.source !== "game-chat" &&
+        Number.isSafeInteger(item.game_id) &&
+        (item.game_id ?? 0) > 0 &&
+        item.game_id !== room.current_game?.game_id &&
+        item.game_id !== room.preset?.pending_game_id &&
+        !commentedGameIds.has(item.game_id!)
+    );
 }
