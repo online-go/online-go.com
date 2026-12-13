@@ -126,6 +126,7 @@ export const defaults = {
     "endless-puzzles.difficulty": "normal" as EndlessDifficulty,
     "endless-puzzles.highlight-style": "outline" as "outline" | "fill",
     "endless-puzzles.highlight-always": true,
+    "endless-puzzles.stats-expanded": false,
     "puzzle.randomize.color": true,
     "puzzle.randomize.transform": true,
     "puzzle.sound": true,
