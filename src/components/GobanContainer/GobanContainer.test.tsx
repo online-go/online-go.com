@@ -144,3 +144,24 @@ test("keeps writing the offsets to the positioned wrapper once the board div is 
     const side = goban.computeMetrics().width;
     expect(wrapper.style.left).toBe(`${Math.ceil((CONTAINER_WIDTH - side) / 2)}px`);
 });
+
+test("a board view fills the whole container, and the board is centred again after it", () => {
+    const goban = new FakeGoban();
+    const setBoardViewSize = jest.fn();
+    Object.assign(goban, { setBoardViewSize });
+    render(<GobanContainer goban={goban as unknown as GobanRenderer} respectContainerBounds />);
+    const board_div = goban.config.board_div;
+    act(() => goban.emit("load", {}));
+    expectCentered(goban);
+
+    // Goban marks the div when it switches to a board view such as the 3D board.
+    act(() => board_div.setAttribute("data-goban-board-view", ""));
+    return Promise.resolve().then(() => {
+        expect(setBoardViewSize).toHaveBeenLastCalledWith(CONTAINER_WIDTH, CONTAINER_HEIGHT);
+        expect(board_div.style.left).toBe("0px");
+        expect(board_div.style.top).toBe("0px");
+
+        act(() => board_div.removeAttribute("data-goban-board-view"));
+        return Promise.resolve().then(() => expectCentered(goban));
+    });
+});

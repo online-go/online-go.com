@@ -80,6 +80,20 @@
         }
     }
 
+    /* A board view (the 3D board) is not a square: it frames the bowls and the clock around
+     * the board too. While goban shows one, the stage takes the whole column, as in the
+     * fallback below, and GobanContainer gives the board div the whole container. This is
+     * the one case where what the stage holds changes its layout. */
+    &:not(.portrait) .GobanView-center > .GobanView-stage:has([data-goban-board-view]) {
+        width: 100%;
+        height: 100%;
+
+        .goban-container {
+            flex: 1 1 auto;
+            aspect-ratio: auto;
+        }
+    }
+
     /* Without container query units the board size above is not known, so
      * the stage fills the column instead and GobanContainer centers the
      * board in it. */
