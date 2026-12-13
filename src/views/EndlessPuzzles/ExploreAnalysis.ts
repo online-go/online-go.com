@@ -35,8 +35,6 @@ export type ExploreStatus = "analyzing" | "ready" | "disconnected" | "failed";
 
 export interface ExploreState {
     status: ExploreStatus;
-    /** The board is zoomed, and the AI's best move is outside the area shown. */
-    bestMoveOutside: boolean;
 }
 
 type ChannelListener = (data: PositionAnalysisData | null) => void;
@@ -70,13 +68,14 @@ export class ExploreAnalysis {
     private stopped = false;
 
     /**
-     * @param bounds The area shown when the board is zoomed, or undefined.
+     * @param bounds The area shown when the board is zoomed, or undefined. When the AI's
+     *   best move is outside this area, the board zooms out to show all of the board.
      * @param onState Called each time the state changes.
      */
     constructor(
         private readonly goban: GobanRenderer,
         puzzle_id: number,
-        private readonly bounds: GobanBounds | undefined,
+        private bounds: GobanBounds | undefined,
         private readonly onState: (state: ExploreState) => void,
     ) {
         this.channel_id = `ai-position-analysis-stream-endless-${puzzle_id}-${uuid()}`;
@@ -243,16 +242,17 @@ export class ExploreAnalysis {
                     : this.failed.has(board_string)
                       ? "failed"
                       : "analyzing",
-                bestMoveOutside: false,
             });
             return;
         }
 
-        drawAnalysis(goban, data, cur_move.state.player);
         const best = data.analysis.branches[0]?.moves[0];
-        this.onState({
-            status: "ready",
-            bestMoveOutside: !!this.bounds && !!best && best.x >= 0 && outside(this.bounds, best),
-        });
+        if (this.bounds && best && best.x >= 0 && outside(this.bounds, best)) {
+            this.bounds = undefined;
+            const { width, height } = goban.engine;
+            goban.setBounds({ top: 0, left: 0, bottom: height - 1, right: width - 1 });
+        }
+        drawAnalysis(goban, data, cur_move.state.player);
+        this.onState({ status: "ready" });
     }
 }

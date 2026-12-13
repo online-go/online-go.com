@@ -246,7 +246,8 @@ export function GobanContainer({
      * does not resize, so nothing else recenters the board. Sizing again on
      * load keeps the board centered no matter which arrives first, the data
      * or the container's debounced resize. Showing or hiding the evaluation
-     * bar changes the board's size the same way. */
+     * bar, or changing the area of the board shown, changes the board's size
+     * the same way. */
     React.useEffect(() => {
         if (!goban) {
             return;
@@ -254,9 +255,11 @@ export function GobanContainer({
         const resize = () => onResizeRef.current(/* no_debounce */ true, /* do_cb */ false);
         goban.on("load", resize);
         goban.on("evaluation-bar.updated", resize);
+        goban.on("bounds.updated", resize);
         return () => {
             goban.off("load", resize);
             goban.off("evaluation-bar.updated", resize);
+            goban.off("bounds.updated", resize);
         };
     }, [goban]);
 
