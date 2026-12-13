@@ -31,7 +31,7 @@ import {
 import { _, interpolate, pgettext } from "@/lib/translate";
 import { dup, errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
-import { rank_deviation, rank_to_rating, rankString, rating_to_rank } from "@/lib/rank_utils";
+import { rank_to_rating } from "@/lib/rank_utils";
 import { useUser } from "@/lib/hooks";
 import { MODERATOR_POWERS } from "@/lib/moderation";
 import { toast } from "@/lib/toast";
@@ -48,6 +48,7 @@ import {
     EndlessDifficulty,
     EndlessModerationDetail,
     EndlessPuzzle,
+    EndlessStats,
     fetchModerationDetail,
     fetchNext,
     fetchPuzzle,
@@ -72,6 +73,7 @@ import { EndlessExplore } from "./EndlessExplore";
 import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
+import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
 import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
 import "./EndlessPuzzles.css";
 
@@ -90,9 +92,6 @@ interface Current {
      * other than the signed-in player's own open attempt.
      */
     casual: EndlessCasualReason | null;
-    /** The player's puzzle rating and deviation when the puzzle was served; 0 in review mode. */
-    rating: number;
-    deviation: number;
     transform: TransformSettings;
     /** The puzzle, marks and crop as shown, with the transform applied. */
     board: EndlessBoard;
@@ -110,6 +109,15 @@ type Phase = "loading" | "empty" | "missing" | "error" | "playing" | "submitting
 
 /** The Correct! or Incorrect banner shown for the position on the board. */
 type Feedback = "correct" | "wrong" | null;
+
+/** The player's puzzle rating and deviation, in rating points. */
+interface Rating {
+    rating: number;
+    deviation: number;
+}
+
+/** A signed-in player's totals before the server first sends them. */
+const NO_STATS: EndlessStats = { points: 0, run: 0, best_run: 0, daily_solves: 0 };
 
 /** Explore mode: the board is in analyze mode with the AI analysis on it. */
 interface Exploring {
@@ -266,6 +274,12 @@ export function EndlessPuzzles(): React.ReactElement {
         status: "analyzing",
         bestMoveOutside: false,
     });
+    /** Null until a response gives the rating. Review mode keeps the last one. */
+    const [rating, setRating] = React.useState<Rating | null>(null);
+    const [stats, setStats] = React.useState<EndlessStats | null>(null);
+    /** Set only right after a rated result, for the stats row to count to the new totals. */
+    const [statsChange, setStatsChange] = React.useState<EndlessStatsChange | null>(null);
+    const statsChangeKeyRef = React.useRef(0);
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
 
     const gobanDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -335,6 +349,23 @@ export function EndlessPuzzles(): React.ReactElement {
                     );
                     loadNextRef.current();
                     return;
+                }
+                const { rating_before, rating_after } = response;
+                if (
+                    cur.casual === null &&
+                    !response.casual &&
+                    rating_before !== undefined &&
+                    rating_after !== undefined
+                ) {
+                    setRating((r) => r && { ...r, rating: rating_after });
+                    if (response.stats) {
+                        setStats(response.stats);
+                    }
+                    setStatsChange({
+                        points: response.points?.total ?? 0,
+                        rating: rating_after - rating_before,
+                        key: ++statsChangeKeyRef.current,
+                    });
                 }
                 setResult(response);
                 setPhase("finished");
@@ -421,6 +452,7 @@ export function EndlessPuzzles(): React.ReactElement {
         setFeedback(null);
         setStars(0);
         setGoalRevealed(false);
+        setStatsChange(null);
     }, []);
 
     /** Shows a puzzle, and puts its id in the address without a new history entry. */
@@ -452,6 +484,12 @@ export function EndlessPuzzles(): React.ReactElement {
                         return;
                     }
                     resetPuzzleState();
+                    if (response.puzzle) {
+                        setRating({ rating: response.rating, deviation: response.deviation });
+                        if (response.stats) {
+                            setStats(response.stats);
+                        }
+                    }
                     // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
                     setTreeShown(false);
                     if (!response.puzzle) {
@@ -469,8 +507,6 @@ export function EndlessPuzzles(): React.ReactElement {
                         attemptId: response.attempt_id,
                         review: false,
                         casual: response.casual ?? null,
-                        rating: response.rating,
-                        deviation: response.deviation,
                         transform,
                         board: transformedBoard(response.puzzle, transform),
                         resultSent: false,
@@ -542,8 +578,6 @@ export function EndlessPuzzles(): React.ReactElement {
                         attemptId: null,
                         review: true,
                         casual: null,
-                        rating: 0,
-                        deviation: 0,
                         transform,
                         board: transformedBoard(puzzle, transform),
                         resultSent: false,
@@ -935,24 +969,15 @@ export function EndlessPuzzles(): React.ReactElement {
                                         </button>
                                     </div>
                                 )}
-                                {!finished && !current.review && (
-                                    <div>
-                                        {interpolate(
-                                            pgettext(
-                                                "Endless puzzles: rank and uncertainty in ranks",
-                                                "Your puzzle rank: %s ± %s",
-                                            ),
-                                            [
-                                                rankString(rating_to_rank(current.rating), true),
-                                                rank_deviation(
-                                                    current.rating,
-                                                    current.deviation,
-                                                ).toFixed(1),
-                                            ],
-                                        )}
-                                    </div>
-                                )}
                                 {difficultySelect}
+                                {rating && (
+                                    <EndlessPuzzleStats
+                                        stats={user.anonymous ? null : (stats ?? NO_STATS)}
+                                        rating={rating.rating}
+                                        deviation={rating.deviation}
+                                        change={statsChange}
+                                    />
+                                )}
                             </div>
                         </>
                     }

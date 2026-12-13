@@ -16,8 +16,7 @@
  */
 
 import * as React from "react";
-import { interpolate, pgettext } from "@/lib/translate";
-import { rankString } from "@/lib/rank_utils";
+import { pgettext } from "@/lib/translate";
 import { EndlessCasualReason, ResultResponse } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleResult.css";
 
@@ -28,10 +27,6 @@ interface EndlessPuzzleResultProps {
     feedback: "correct" | "wrong" | null;
     /** Why the attempt is not rated; null when it is. */
     casual: EndlessCasualReason | null;
-}
-
-function signed(n: number): string {
-    return n > 0 ? `+${n}` : `${n}`;
 }
 
 function notRatedText(casual: EndlessCasualReason): string {
@@ -50,9 +45,9 @@ function notRatedText(casual: EndlessCasualReason): string {
 }
 
 /**
- * The result of the first try: solved or not, the rating change and the new rank. The
- * outcome line is left out when the banner above already says the same. An attempt that is
- * not rated says why in place of the rating change.
+ * The result of the first try: solved or not. The outcome line is left out when the banner
+ * above already says the same. An attempt that is not rated says why. The stats row of the
+ * panel shows the rating change.
  */
 export function EndlessPuzzleResult({
     result,
@@ -61,10 +56,6 @@ export function EndlessPuzzleResult({
 }: EndlessPuzzleResultProps): React.ReactElement {
     const solved = result?.outcome === "solved";
     const bannerSaysOutcome = feedback === (solved ? "correct" : "wrong");
-    const ratingChange =
-        !casual && result?.rating_before !== undefined && result?.rating_after !== undefined
-            ? Math.round(result.rating_after - result.rating_before)
-            : null;
 
     return (
         <div className="EndlessPuzzleResult">
@@ -85,21 +76,7 @@ export function EndlessPuzzleResult({
                 </div>
             )}
 
-            {ratingChange !== null && (
-                <div className="rating-change">
-                    {interpolate(pgettext("Endless puzzle rating change", "Rating change: %s"), [
-                        signed(ratingChange),
-                    ])}
-                </div>
-            )}
             {casual && result && <div className="not-rated">{notRatedText(casual)}</div>}
-            {!casual && result?.rank !== undefined && (
-                <div className="rank">
-                    {interpolate(pgettext("Endless puzzles: rank", "Your puzzle rank: %s"), [
-                        rankString(result.rank, true),
-                    ])}
-                </div>
-            )}
 
             <div className="explore">
                 {pgettext(
