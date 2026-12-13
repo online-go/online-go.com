@@ -35,6 +35,7 @@ import { MODERATOR_POWERS } from "@/lib/moderation";
 import * as preferences from "@/lib/preferences";
 import { get, post } from "@/lib/requests";
 import { ai_socket } from "@/lib/sockets";
+import { rankString, rating_to_rank } from "@/lib/rank_utils";
 import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
@@ -303,13 +304,29 @@ beforeEach(() => {
     preferences.set("puzzle.randomize.transform", true);
     preferences.set("endless-puzzles.highlight-style", "outline");
     preferences.set("endless-puzzles.highlight-always", true);
+    preferences.set("endless-puzzles.stats-expanded", false);
     // Below one half, so no transform applies unless a test says otherwise.
     jest.spyOn(Math, "random").mockReturnValue(0.1);
 });
 
 afterEach(() => {
     jest.restoreAllMocks();
+    setReducedMotion(undefined);
 });
+
+/** jsdom has no matchMedia; with `reduce` set, the stats row shows new numbers at once. */
+function setReducedMotion(reduce: boolean | undefined) {
+    Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value:
+            reduce === undefined
+                ? undefined
+                : (query: string) => ({
+                      matches: reduce && query === "(prefers-reduced-motion: reduce)",
+                  }),
+    });
+}
 
 test("an empty pool shows a message and no error", async () => {
     mockFetchNext.mockResolvedValue({ puzzle: null });
@@ -365,7 +382,7 @@ test("a wrong answer offers Try again, not Next, until the player sees a hint", 
         lastGoban().emit("puzzle-wrong-answer");
     });
 
-    expect(await screen.findByText("Rating change: -50")).toBeInTheDocument();
+    expect(await screen.findByText("\u221250")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
     expect(enabledNextButtons()).toHaveLength(0);
     expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
@@ -724,7 +741,7 @@ async function answer(how: "puzzle-wrong-answer" | "puzzle-correct-answer") {
     act(() => {
         lastGoban().emit(how);
     });
-    await screen.findByText(how === "puzzle-wrong-answer" ? "Rating change: -50" : "Rate puzzle");
+    await screen.findByText(how === "puzzle-wrong-answer" ? "\u221250" : "Rate puzzle");
 }
 
 function aiMessages(): string[] {
@@ -973,4 +990,183 @@ test("a retired puzzle opened from a link says so", async () => {
     expect(
         await screen.findByText("This puzzle is retired and is no longer served."),
     ).toBeInTheDocument();
+});
+
+const STATS = { points: 1284, run: 4, best_run: 12, daily_solves: 2 };
+
+const STATS_NEXT = { ...SIGNED_IN_NEXT, stats: STATS } satisfies NextResponse;
+
+/** The row of points and rating at the bottom of the panel. */
+function statsRow(): HTMLElement {
+    return document.querySelector(".EndlessPuzzleStats") as HTMLElement;
+}
+
+function deltas(): string[] {
+    return Array.from(statsRow().querySelectorAll(".delta")).map((d) => d.textContent ?? "");
+}
+
+/** A rated solve that earns 21 points and 12 rating points. */
+const RATED_SOLVE = {
+    outcome: "solved",
+    rating_before: 1500,
+    rating_after: 1512,
+    rank: rating_to_rank(1512),
+    points: { base: 15, run_bonus: 6, daily_bonus: 0, total: 21 },
+    stats: { points: 1305, run: 5, best_run: 12, daily_solves: 3 },
+};
+
+test("the stats row shows the points, and the rating and rank", async () => {
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    expect(statsRow()).toHaveAttribute("aria-expanded", "false");
+    expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+    expect(
+        within(statsRow()).getByText(`1500 (${rankString(rating_to_rank(1500))})`),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
+    expect(deltas()).toEqual([]);
+});
+
+test("a click on the stats row shows the run and the daily bonus, and is remembered", async () => {
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    const { unmount } = renderPage();
+    await screen.findByText("Capture the stones");
+
+    fireEvent.click(statsRow());
+
+    expect(statsRow()).toHaveAttribute("aria-expanded", "true");
+    expect(preferences.get("endless-puzzles.stats-expanded")).toBe(true);
+    const row = within(statsRow());
+    expect(row.getByText("Points")).toBeInTheDocument();
+    expect(row.getByText("1,284")).toBeInTheDocument();
+    expect(row.getByText(/^1500 \(.* ± .*\)$/)).toBeInTheDocument();
+    expect(row.getByText("4 in a row · best 12")).toBeInTheDocument();
+    expect(row.getByText("Daily bonus: 2 of 3")).toBeInTheDocument();
+    unmount();
+
+    renderPage();
+    await screen.findByText("Capture the stones");
+    expect(statsRow()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(statsRow());
+    expect(preferences.get("endless-puzzles.stats-expanded")).toBe(false);
+});
+
+test("a signed-out visitor is asked to sign in to earn points", async () => {
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
+    expect(within(statsRow()).getByText(/^1500 \(/)).toBeInTheDocument();
+
+    fireEvent.click(statsRow());
+    expect(within(statsRow()).getByText("Rating")).toBeInTheDocument();
+    expect(within(statsRow()).queryByText("Points")).not.toBeInTheDocument();
+    expect(within(statsRow()).queryByText(/in a row/)).not.toBeInTheDocument();
+});
+
+test("a rated result shows the new totals with the changes, and the next puzzle clears them", async () => {
+    setReducedMotion(true);
+    preferences.set("endless-puzzles.stats-expanded", true);
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
+    const row = within(statsRow());
+    expect(row.getByText("1,305")).toBeInTheDocument();
+    expect(row.getByText(/^1512 \(/)).toBeInTheDocument();
+    expect(row.getByText("5 in a row · best 12")).toBeInTheDocument();
+    expect(row.getByText("Daily bonus: done")).toBeInTheDocument();
+    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
+
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        rating: 1512,
+        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
+        stats: RATED_SOLVE.stats,
+    });
+    fireEvent.click(enabledNextButtons()[0]);
+
+    await waitFor(() =>
+        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/10"),
+    );
+    expect(deltas()).toEqual([]);
+    expect(within(statsRow()).getByText("1,305")).toBeInTheDocument();
+});
+
+test("a rated miss shows only the rating change", async () => {
+    setReducedMotion(true);
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: "failed",
+        rating_before: 1500,
+        rating_after: 1488,
+        points: { base: 0, run_bonus: 0, daily_bonus: 0, total: 0 },
+        stats: { ...STATS, run: 0 },
+    });
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-wrong-answer");
+    });
+
+    await waitFor(() => expect(deltas()).toEqual(["\u221212"]));
+    expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+});
+
+test("a casual result changes nothing in the stats row", async () => {
+    mockFetchPuzzle.mockResolvedValue({ ...STATS_NEXT, casual: "link" });
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
+    renderPage("/puzzles/endless/9");
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
+    expect(deltas()).toEqual([]);
+    expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+});
+
+test("a signed-out visitor's rated result shows the local rating change and posts nothing", async () => {
+    setReducedMotion(true);
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    const before = getAnonymousRating();
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        attempt_id: null,
+        rating: before.rating,
+        deviation: before.deviation,
+    });
+    mockFinishAttempt.mockImplementation(
+        jest.requireActual<typeof import("@/lib/endless_puzzles")>("@/lib/endless_puzzles")
+            .finishAttempt,
+    );
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await waitFor(() => expect(deltas()).toHaveLength(1));
+    const after = getAnonymousRating();
+    expect(deltas()).toEqual([`+${Math.round(after.rating - before.rating)}`]);
+    expect(
+        within(statsRow()).getByText(new RegExp(`^${Math.round(after.rating)} \\(`)),
+    ).toBeInTheDocument();
+    expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
+    expect(mockPost).not.toHaveBeenCalled();
 });
