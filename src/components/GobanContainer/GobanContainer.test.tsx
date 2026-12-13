@@ -49,6 +49,13 @@ class FakeGoban extends EventEmitter {
         this.square_size = Math.floor((display_width - reserved) / (this.board_size + 2));
     }
 
+    /** Shows `size` columns and rows of the board. */
+    setBounds(size: number): void {
+        this.board_size = size;
+        this.setSquareSizeBasedOnDisplayWidth(this.display_width);
+        this.emit("bounds.updated", { top: 0, left: 0, bottom: size - 1, right: size - 1 });
+    }
+
     setEvaluationBar(shown: boolean): void {
         this.evaluation_bar = shown;
         this.setSquareSizeBasedOnDisplayWidth(this.display_width);
@@ -122,6 +129,16 @@ test("recenters the board when the evaluation bar is shown and hidden", () => {
 
     act(() => goban.setEvaluationBar(false));
     expect(goban.computeMetrics().width).toBe(side);
+    expectCentered(goban);
+});
+
+test("recenters the board when the area of the board shown changes", () => {
+    const goban = new FakeGoban();
+    render(<GobanContainer goban={goban as unknown as GobanRenderer} respectContainerBounds />);
+    act(() => goban.setBounds(7));
+    expectCentered(goban);
+
+    act(() => goban.setBounds(19));
     expectCentered(goban);
 });
 

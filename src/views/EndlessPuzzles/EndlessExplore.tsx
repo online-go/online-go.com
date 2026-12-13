@@ -31,7 +31,7 @@ interface EndlessExploreProps {
     onLeave: () => void;
 }
 
-function statusText({ status, bestMoveOutside }: ExploreState): string[] {
+function statusText({ status }: ExploreState): string[] {
     const lines: string[] = [];
     switch (status) {
         case "analyzing":
@@ -53,14 +53,6 @@ function statusText({ status, bestMoveOutside }: ExploreState): string[] {
                 ),
             );
             break;
-    }
-    if (bestMoveOutside) {
-        lines.push(
-            pgettext(
-                "Endless puzzles: the AI's best move is outside the zoomed part of the board",
-                "The AI's best move is elsewhere on the board",
-            ),
-        );
     }
     return lines;
 }

@@ -68,6 +68,11 @@ jest.mock("@/lib/sockets", () => {
     };
 });
 
+jest.mock("@/components/AIReview/positionAnalysis", () => ({
+    ...jest.requireActual("@/components/AIReview/positionAnalysis"),
+    drawAnalysis: jest.fn(),
+}));
+
 jest.mock("@/lib/toast", () => ({ toast: jest.fn() }));
 jest.mock("@/lib/sfx", () => ({ sfx: { play: jest.fn() } }));
 jest.mock("@/components/Report", () => ({ openReport: jest.fn() }));
@@ -96,6 +101,8 @@ class MockGoban {
         move_tree: { traverse() {} },
         rules: "japanese",
         komi: 0,
+        width: 9,
+        height: 9,
         jumpTo: jest.fn(),
     };
     on(event: string, listener: Listener) {
@@ -108,6 +115,7 @@ class MockGoban {
         (this.listeners[event] ?? []).forEach((listener) => listener(...args));
     }
     setMode = jest.fn();
+    setBounds = jest.fn();
     showFirst() {}
     showPrevious = jest.fn(() => {
         const cur = this.engine.cur_move as { parent: unknown };
@@ -773,8 +781,11 @@ test("showing the move tree during a rated attempt counts as a hint", async () =
 });
 
 /** Plays a puzzle to a wrong (or correct) answer and waits for the result to be recorded. */
-async function answer(how: "puzzle-wrong-answer" | "puzzle-correct-answer") {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+async function answer(
+    how: "puzzle-wrong-answer" | "puzzle-correct-answer",
+    next: NextResponse = SIGNED_IN_NEXT,
+) {
+    mockFetchNext.mockResolvedValue(next);
     mockFinishAttempt.mockResolvedValue({
         outcome: how === "puzzle-wrong-answer" ? "failed" : "solved",
         rating_before: 1500,
@@ -875,6 +886,61 @@ test("Explore answer subscribes, then sends the board on screen for analysis", a
         mockAiSendPromise.mock.invocationCallOrder[0],
     );
     expect(screen.getByText("Analyzing...")).toBeInTheDocument();
+});
+
+describe("exploring a zoomed board", () => {
+    const BOUNDS = { left: 0, top: 0, right: 4, bottom: 3 };
+
+    async function exploreZoomed() {
+        preferences.set("puzzle.zoom", true);
+        preferences.set("puzzle.randomize.transform", false);
+        const puzzle = SIGNED_IN_NEXT.puzzle;
+        await answer("puzzle-wrong-answer", {
+            ...SIGNED_IN_NEXT,
+            puzzle: { ...puzzle, content: { ...puzzle.content, bounds: BOUNDS } },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+    }
+
+    /** Sends the AI's analysis of the board on screen, with its best move at `x`, `y`. */
+    function analysis(x: number, y: number) {
+        const channel_id = mockAiSend.mock.calls[0][1].channel_id as string;
+        const channels = ai_socket as unknown as { emit(channel: string, data: unknown): void };
+        act(() => {
+            channels.emit(channel_id, {
+                board_string: BOARD.flat().join(""),
+                analysis: {
+                    score: 0,
+                    win_rate: 0.5,
+                    branches: [{ moves: [{ x, y }], visits: 10, score: 0, win_rate: 0.5 }],
+                },
+            });
+        });
+    }
+
+    test("the board stays zoomed while the AI's best move is in the area shown", async () => {
+        await exploreZoomed();
+        analysis(4, 3);
+        expect(lastGoban().setBounds).not.toHaveBeenCalled();
+    });
+
+    test("the board zooms out when the AI's best move is outside the area shown", async () => {
+        await exploreZoomed();
+        analysis(5, 3);
+        expect(lastGoban().setBounds).toHaveBeenCalledWith({
+            top: 0,
+            left: 0,
+            bottom: 8,
+            right: 8,
+        });
+    });
+
+    test("leaving explore zooms back in", async () => {
+        await exploreZoomed();
+        analysis(8, 8);
+        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
+    });
 });
 
 test("exploring posts no result", async () => {

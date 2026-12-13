@@ -274,7 +274,6 @@ export function EndlessPuzzles(): React.ReactElement {
     const [exploring, setExploring] = React.useState(false);
     const [exploreState, setExploreState] = React.useState<ExploreState>({
         status: "analyzing",
-        bestMoveOutside: false,
     });
     /** Null until a response gives the rating. Review mode keeps the last one. */
     const [rating, setRating] = React.useState<Rating | null>(null);
@@ -798,13 +797,20 @@ export function EndlessPuzzles(): React.ReactElement {
         setExploring(true);
     };
 
-    /** Leaves explore mode, back to the position and banner it started from. */
+    /**
+     * Leaves explore mode, back to the position and banner it started from, and back to the
+     * zoomed area if exploring zoomed out.
+     */
     const leaveExploring = () => {
         const exploringFrom = exploreRef.current;
         const goban = controllerRef.current?.goban;
+        const bounds = currentRef.current?.board.bounds;
         stopExploring();
         if (!exploringFrom || !goban) {
             return;
+        }
+        if (zoom && bounds) {
+            goban.setBounds(bounds);
         }
         goban.setMode("puzzle", true);
         goban.engine.jumpTo(exploringFrom.from);
