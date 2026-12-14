@@ -48,6 +48,11 @@ const channels = ai_socket as unknown as {
 /** Waits this long after a move before asking for its analysis, so stepping through moves asks once. */
 const REQUEST_DELAY_MS = 50;
 
+/** The bounds that show all of a `width` x `height` board. */
+export function wholeBoard({ width, height }: { width: number; height: number }): GobanBounds {
+    return { top: 0, left: 0, bottom: height - 1, right: width - 1 };
+}
+
 function outside(bounds: GobanBounds, { x, y }: JGOFMove): boolean {
     return x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom;
 }
@@ -78,7 +83,7 @@ export class ExploreAnalysis {
     constructor(
         private readonly goban: GobanRenderer,
         puzzle_id: number,
-        private readonly bounds: GobanBounds | undefined,
+        private bounds: GobanBounds | undefined,
         private readonly onState: (state: ExploreState) => void,
     ) {
         this.channel_id = `ai-position-analysis-stream-endless-${puzzle_id}-${uuid()}`;
@@ -90,6 +95,16 @@ export class ExploreAnalysis {
         if (ai_socket.connected) {
             this.subscribe();
         }
+        this.show();
+    }
+
+    /**
+     * Changes the area shown when the board is zoomed, after the board was set to show
+     * it, or to show all of the board when `bounds` is undefined.
+     */
+    setZoomArea(bounds: GobanBounds | undefined): void {
+        this.bounds = bounds;
+        this.zoomed_out = false;
         this.show();
     }
 
@@ -254,12 +269,7 @@ export class ExploreAnalysis {
             const zoom_out = !!blue && blue.x >= 0 && outside(this.bounds, blue);
             if (zoom_out !== this.zoomed_out) {
                 this.zoomed_out = zoom_out;
-                const { width, height } = goban.engine;
-                goban.setBounds(
-                    zoom_out
-                        ? { top: 0, left: 0, bottom: height - 1, right: width - 1 }
-                        : this.bounds,
-                );
+                goban.setBounds(zoom_out ? wholeBoard(goban.engine) : this.bounds);
             }
         }
         drawAnalysis(goban, data, cur_move.state.player);

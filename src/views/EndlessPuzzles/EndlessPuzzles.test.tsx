@@ -104,7 +104,9 @@ class MockGoban {
         width: 9,
         height: 9,
         jumpTo: jest.fn(),
+        place: jest.fn(),
     };
+    waiting_for_puzzle_reply = false;
     on(event: string, listener: Listener) {
         (this.listeners[event] ??= []).push(listener);
     }
@@ -886,6 +888,78 @@ test("Explore answer subscribes, then sends the board on screen for analysis", a
         mockAiSendPromise.mock.invocationCallOrder[0],
     );
     expect(screen.getByText("Analyzing...")).toBeInTheDocument();
+});
+
+describe("changing the layout keeps the position on the board", () => {
+    const BOUNDS = { left: 0, top: 0, right: 4, bottom: 3 };
+
+    /** Shows the puzzle, cropped to BOUNDS, with the moves C3 (black) then B2 (white) played. */
+    async function playing() {
+        data.set("user", { ...TEST_USER, is_moderator: true });
+        preferences.set("puzzle.zoom", true);
+        const puzzle = SIGNED_IN_NEXT.puzzle;
+        mockFetchNext.mockResolvedValue({
+            ...SIGNED_IN_NEXT,
+            puzzle: { ...puzzle, content: { ...puzzle.content, bounds: BOUNDS } },
+        });
+        renderPage();
+        await screen.findByText("Capture the stones");
+        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "ccbb";
+    }
+
+    function flipHorizontally() {
+        fireEvent.click(screen.getByRole("switch", { name: "Debug" }));
+        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
+    }
+
+    test("zooming changes the area shown on the same board", async () => {
+        await playing();
+        const boards = mockGobans.length;
+
+        fireEvent.click(screen.getByRole("switch", { name: "Zoom" }));
+        expect(lastGoban().setBounds).toHaveBeenLastCalledWith({
+            top: 0,
+            left: 0,
+            bottom: 8,
+            right: 8,
+        });
+        fireEvent.click(screen.getByRole("switch", { name: "Zoom" }));
+        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
+        expect(mockGobans.length).toBe(boards);
+    });
+
+    test("a flipped board plays the moves again, flipped", async () => {
+        await playing();
+        const boards = mockGobans.length;
+
+        flipHorizontally();
+        expect(mockGobans.length).toBe(boards + 1);
+        expect(lastGoban().engine.place.mock.calls.map(([x, y]) => [x, y])).toEqual([
+            [6, 2],
+            [7, 1],
+        ]);
+    });
+
+    test("a move that waits for the puzzle's reply is not played again", async () => {
+        await playing();
+        lastGoban().waiting_for_puzzle_reply = true;
+
+        flipHorizontally();
+        expect(lastGoban().engine.place.mock.calls.map(([x, y]) => [x, y])).toEqual([[6, 2]]);
+    });
+
+    test("exploring continues on the flipped board", async () => {
+        data.set("user", { ...TEST_USER, is_moderator: true });
+        await answer("puzzle-wrong-answer");
+        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "cc";
+        mockAiSend.mockClear();
+
+        flipHorizontally();
+        expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
+        expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
+        expect(aiMessages()).toContain("ai-analyze-subscribe");
+    });
 });
 
 describe("exploring a zoomed board", () => {
