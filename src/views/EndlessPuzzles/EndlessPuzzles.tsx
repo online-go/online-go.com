@@ -1194,7 +1194,7 @@ export function EndlessPuzzles(): React.ReactElement {
                                     onLeave={leaveExploring}
                                 />
                             )}
-                            {offerNext && (
+                            {(offerNext || solvedBefore) && (
                                 <div className="actions">
                                     <button
                                         className="btn primary"
