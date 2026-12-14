@@ -687,6 +687,26 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     }, [shownController, highlightStyle, highlightAlways, goalRevealed]);
 
+    /**
+     * After a wrong answer the board takes no moves, until the player goes back (Try again,
+     * Reset, or a move back in the tree) or starts explore mode.
+     */
+    const boardLocked = feedback === "wrong" && !exploring;
+    React.useEffect(() => {
+        const div = gobanDivRef.current;
+        if (!boardLocked || !shownController || !div) {
+            return;
+        }
+        div.classList.add("locked");
+        shownController.goban.disableStonePlacement();
+        return () => {
+            div.classList.remove("locked");
+            if (controllerRef.current === shownController) {
+                shownController.goban.updateTitleAndStonePlacement();
+            }
+        };
+    }, [boardLocked, shownController]);
+
     React.useEffect(() => {
         window.document.title = pgettext("Page title", "Endless puzzles");
         return () => {
