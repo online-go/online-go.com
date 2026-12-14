@@ -66,16 +66,19 @@ export class ExploreAnalysis {
     private request_timer: ReturnType<typeof setTimeout> | null = null;
     private frame: number | null = null;
     private stopped = false;
+    /** The board shows all of the board, not the zoomed area. */
+    private zoomed_out = false;
 
     /**
-     * @param bounds The area shown when the board is zoomed, or undefined. When the AI's
-     *   best move is outside this area, the board zooms out to show all of the board.
+     * @param bounds The area shown when the board is zoomed, or undefined. While the AI's
+     *   final choice (the blue move) for the position on the board is outside this area,
+     *   the board shows all of the board.
      * @param onState Called each time the state changes.
      */
     constructor(
         private readonly goban: GobanRenderer,
         puzzle_id: number,
-        private bounds: GobanBounds | undefined,
+        private readonly bounds: GobanBounds | undefined,
         private readonly onState: (state: ExploreState) => void,
     ) {
         this.channel_id = `ai-position-analysis-stream-endless-${puzzle_id}-${uuid()}`;
@@ -246,11 +249,18 @@ export class ExploreAnalysis {
             return;
         }
 
-        const best = data.analysis.branches[0]?.moves[0];
-        if (this.bounds && best && best.x >= 0 && outside(this.bounds, best)) {
-            this.bounds = undefined;
-            const { width, height } = goban.engine;
-            goban.setBounds({ top: 0, left: 0, bottom: height - 1, right: width - 1 });
+        if (this.bounds && !data.intermediate) {
+            const blue = data.analysis.branches[0]?.moves[0];
+            const zoom_out = !!blue && blue.x >= 0 && outside(this.bounds, blue);
+            if (zoom_out !== this.zoomed_out) {
+                this.zoomed_out = zoom_out;
+                const { width, height } = goban.engine;
+                goban.setBounds(
+                    zoom_out
+                        ? { top: 0, left: 0, bottom: height - 1, right: width - 1 }
+                        : this.bounds,
+                );
+            }
         }
         drawAnalysis(goban, data, cur_move.state.player);
         this.onState({ status: "ready" });
