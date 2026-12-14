@@ -125,6 +125,8 @@ class MockGoban {
     }
     setMode = jest.fn();
     setBounds = jest.fn();
+    disableStonePlacement = jest.fn();
+    updateTitleAndStonePlacement = jest.fn();
     showFirst() {}
     showPrevious = jest.fn(() => {
         const cur = this.engine.cur_move as { parent: unknown };
@@ -457,6 +459,57 @@ test("Try again goes back to just before the wrong move, not to the start", asyn
     expect(goban.engine.cur_move).toBe(w1);
     expect(mockGobans).toHaveLength(gobansBefore);
     expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
+});
+
+/** The div the last board was drawn in. */
+function boardDiv(): HTMLElement {
+    return (mockConfigs[mockConfigs.length - 1] as GobanRendererConfig).board_div as HTMLElement;
+}
+
+test("after a wrong answer the board takes no moves, until Explore answer or Try again", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: "failed",
+        rating_before: 1500,
+        rating_after: 1450,
+    });
+    renderPage();
+    await screen.findByText("Capture the stones");
+    const goban = lastGoban();
+    const board = boardDiv();
+    expect(board).not.toHaveClass("locked");
+
+    act(() => {
+        goban.emit("puzzle-wrong-answer");
+    });
+
+    expect(board).toHaveClass("locked");
+    expect(goban.disableStonePlacement).toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
+    expect(board).not.toHaveClass("locked");
+    expect(goban.updateTitleAndStonePlacement).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+    expect(board).toHaveClass("locked");
+
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    expect(boardDiv()).not.toHaveClass("locked");
+});
+
+test("a correct answer leaves the board open", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
+    expect(boardDiv()).not.toHaveClass("locked");
+    expect(lastGoban().disableStonePlacement).not.toHaveBeenCalled();
 });
 
 test("Try again while exploring stops exploring, then goes back to just before the wrong move", async () => {
