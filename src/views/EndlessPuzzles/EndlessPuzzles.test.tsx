@@ -336,6 +336,7 @@ beforeEach(() => {
     preferences.set("endless-puzzles.highlight-style", "outline");
     preferences.set("endless-puzzles.highlight-always", true);
     preferences.set("endless-puzzles.stats-expanded", false);
+    preferences.set("endless-puzzles.difficulty", "normal");
     // Below one half, so no transform applies unless a test says otherwise.
     jest.spyOn(Math, "random").mockReturnValue(0.1);
 });
@@ -1206,7 +1207,6 @@ test("the address gets the id of the puzzle shown, with no new history entry", a
     await screen.findByText("Capture the stones");
 
     expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/9");
-    expect(screen.getByRole("link", { name: "#9" })).toHaveAttribute("href", "/puzzles/endless/9");
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
@@ -1231,10 +1231,11 @@ test("Next adds a history entry, and the browser's Back opens the puzzle before 
     );
 
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
+    const boardsBefore = mockConfigs.length;
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
     await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith(9));
-    expect(await screen.findByRole("link", { name: "#9" })).toBeInTheDocument();
+    await waitFor(() => expect(mockConfigs.length).toBeGreaterThan(boardsBefore));
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
 });
 
@@ -1379,7 +1380,30 @@ test("the stats row shows the points, the run and the rating, with no rank", asy
     expect(deltas()).toEqual([]);
 });
 
-test("a click on the stats row shows the run and the daily bonus, and is remembered", async () => {
+test("the difficulty is in the settings, and the panel shows no puzzle number", async () => {
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "#9" })).not.toBeInTheDocument();
+    const settings = within(document.querySelector(".PuzzleSettings") as HTMLElement);
+    expect(settings.getByText("Difficulty")).toBeInTheDocument();
+    expect(settings.getByRole("button", { name: "Normal" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+
+    fireEvent.click(settings.getByRole("button", { name: "Harder" }));
+
+    expect(preferences.get("endless-puzzles.difficulty")).toBe("harder");
+    expect(settings.getByRole("button", { name: "Harder" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+});
+
+test("a click on the stats row shows each number on its own line, and is remembered", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
     const { unmount } = renderPage();
     await screen.findByText("Capture the stones");
@@ -1393,8 +1417,9 @@ test("a click on the stats row shows the run and the daily bonus, and is remembe
     expect(row.getByText("1,284")).toBeInTheDocument();
     expect(row.getByText(/^1500 ± \d+$/)).toBeInTheDocument();
     expect(statsRow()).not.toHaveTextContent(rankString(rating_to_rank(1500)));
-    expect(row.getByText("4 in a row · best 12")).toBeInTheDocument();
-    expect(row.getByText("Daily bonus: 2 of 3")).toBeInTheDocument();
+    expect(row.getByText("Streak")).toBeInTheDocument();
+    expect(streak()).toHaveTextContent("4");
+    expect(statsRow()).not.toHaveTextContent(/in a row|Daily bonus/);
     unmount();
 
     renderPage();
@@ -1417,7 +1442,7 @@ test("a signed-out visitor is asked to sign in to earn points", async () => {
     fireEvent.click(statsRow());
     expect(within(statsRow()).getByText("Rating")).toBeInTheDocument();
     expect(within(statsRow()).queryByText("Points")).not.toBeInTheDocument();
-    expect(within(statsRow()).queryByText(/in a row/)).not.toBeInTheDocument();
+    expect(within(statsRow()).queryByText("Streak")).not.toBeInTheDocument();
 });
 
 test("a rated result shows the new totals with the changes, and the next puzzle clears them", async () => {
@@ -1436,8 +1461,6 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     const row = within(statsRow());
     expect(row.getByText("1,305")).toBeInTheDocument();
     expect(row.getByText(/^1512 ± \d+$/)).toBeInTheDocument();
-    expect(row.getByText("5 in a row · best 12")).toBeInTheDocument();
-    expect(row.getByText("Daily bonus: done")).toBeInTheDocument();
     expect(streak()).toHaveTextContent("5");
     expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();

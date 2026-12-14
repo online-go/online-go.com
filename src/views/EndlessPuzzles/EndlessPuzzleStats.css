@@ -26,7 +26,7 @@
     box-shadow: none;
     background: none;
     color: inherit;
-    font-size: inherit;
+    font-size: 1.15rem;
     line-height: 1.4;
     text-align: left;
     font-variant-numeric: tabular-nums;
@@ -46,6 +46,10 @@
         justify-content: space-between;
         align-items: baseline;
         gap: 0.5rem;
+    }
+
+    .label {
+        font-size: 0.8em;
     }
 
     .value,

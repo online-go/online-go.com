@@ -47,6 +47,18 @@ interface PuzzleSettingsMarkedStones {
     onAlwaysChange: (always: boolean) => void;
 }
 
+/** A setting with a few values, shown as a row of buttons. */
+export interface PuzzleSettingsChoice<T extends string = string> {
+    key: string;
+    /** The icon classes, for example "fa fa-signal". */
+    icon: string;
+    label: string;
+    value: T;
+    options: { value: T; label: string }[];
+    /** A method, so that a choice of a narrower value type is a `PuzzleSettingsChoice`. */
+    onChange(value: T): void;
+}
+
 interface PuzzleSettingsProps {
     transform_x: boolean;
     transform_h: boolean;
@@ -68,6 +80,8 @@ interface PuzzleSettingsProps {
     onRandomizeChange?: () => void;
     /** Omitted on pages that do not mark the stones of the puzzle: the rows are then not shown. */
     marked_stones?: PuzzleSettingsMarkedStones;
+    /** Page settings shown first in the list. */
+    choices?: PuzzleSettingsChoice[];
 }
 
 interface ToggleRow {
@@ -96,6 +110,7 @@ export function PuzzleSettings({
     onCoordinatesChange,
     onRandomizeChange,
     marked_stones,
+    choices,
 }: PuzzleSettingsProps): React.ReactElement {
     const [randomize_transform, setRandomizeTransform] = React.useState(
         preferences.get("puzzle.randomize.transform"),
@@ -289,48 +304,54 @@ export function PuzzleSettings({
         );
     };
 
-    const style_choices: { style: GroupHighlightStyle; label: string }[] = [
-        {
-            style: "outline",
-            label: pgettext("How the stones a puzzle is about are marked", "Outline"),
-        },
-        {
-            style: "fill",
-            label: pgettext("How the stones a puzzle is about are marked", "Highlight"),
-        },
-    ];
+    const all_choices: PuzzleSettingsChoice[] = [...(choices ?? [])];
+    if (marked_stones) {
+        const marked_stones_choice: PuzzleSettingsChoice<GroupHighlightStyle> = {
+            key: "marked_stones_style",
+            icon: "fa fa-paint-brush",
+            label: pgettext("How the stones a puzzle is about are marked", "Marked stones"),
+            value: marked_stones.style,
+            options: [
+                {
+                    value: "outline",
+                    label: pgettext("How the stones a puzzle is about are marked", "Outline"),
+                },
+                {
+                    value: "fill",
+                    label: pgettext("How the stones a puzzle is about are marked", "Highlight"),
+                },
+            ],
+            onChange: marked_stones.onStyleChange,
+        };
+        all_choices.push(marked_stones_choice);
+    }
+
+    const renderChoiceRow = (choice: PuzzleSettingsChoice) => (
+        <li key={choice.key}>
+            <div className="PuzzleSettings-row PuzzleSettings-choice-row">
+                <i className={`PuzzleSettings-row-icon ${choice.icon}`} />
+                <span className="PuzzleSettings-row-label">{choice.label}</span>
+                <span className="btn-group PuzzleSettings-choice">
+                    {choice.options.map(({ value, label }) => (
+                        <button
+                            key={value}
+                            className={"xs" + (choice.value === value ? " active" : "")}
+                            aria-pressed={choice.value === value}
+                            onClick={() => choice.onChange(value)}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </span>
+            </div>
+        </li>
+    );
 
     return (
         <div className="PuzzleSettings">
             <h3 className="PuzzleSettings-heading">{_("Settings")}</h3>
             <ul className="PuzzleSettings-list">
-                {marked_stones && (
-                    <li>
-                        <div className="PuzzleSettings-row PuzzleSettings-choice-row">
-                            <i className="PuzzleSettings-row-icon fa fa-paint-brush" />
-                            <span className="PuzzleSettings-row-label">
-                                {pgettext(
-                                    "How the stones a puzzle is about are marked",
-                                    "Marked stones",
-                                )}
-                            </span>
-                            <span className="btn-group PuzzleSettings-choice">
-                                {style_choices.map(({ style, label }) => (
-                                    <button
-                                        key={style}
-                                        className={
-                                            "xs" + (marked_stones.style === style ? " active" : "")
-                                        }
-                                        aria-pressed={marked_stones.style === style}
-                                        onClick={() => marked_stones.onStyleChange(style)}
-                                    >
-                                        {label}
-                                    </button>
-                                ))}
-                            </span>
-                        </div>
-                    </li>
-                )}
+                {all_choices.map(renderChoiceRow)}
                 {marked_stones_rows.map(renderToggleRow)}
                 {settings.map(renderToggleRow)}
             </ul>

@@ -41,11 +41,6 @@
         color: var(--shade1);
         font-size: 0.9rem;
 
-        .puzzle-number {
-            color: inherit;
-            font-size: 0.8rem;
-        }
-
         .retired {
             text-align: center;
         }

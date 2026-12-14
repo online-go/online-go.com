@@ -29,7 +29,7 @@ import {
     MoveTree,
     PuzzleConfig,
 } from "goban";
-import { _, interpolate, pgettext } from "@/lib/translate";
+import { _, pgettext } from "@/lib/translate";
 import { dup, errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
 import { rank_to_rating } from "@/lib/rank_utils";
@@ -71,7 +71,7 @@ import { clearHintMarks, playPuzzleSound, showHintMarks } from "@/views/Puzzle/p
 import { PuzzleControls } from "@/views/Puzzle/PuzzleControls";
 import { PuzzleFeedback } from "@/views/Puzzle/PuzzleFeedback";
 import { PuzzleRating } from "@/views/Puzzle/PuzzleRating";
-import { PuzzleSettings } from "@/views/Puzzle/PuzzleSettings";
+import { PuzzleSettings, PuzzleSettingsChoice } from "@/views/Puzzle/PuzzleSettings";
 import { EndlessExplore } from "./EndlessExplore";
 import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
@@ -983,6 +983,15 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     };
 
+    const difficultyChoice: PuzzleSettingsChoice<EndlessDifficulty> = {
+        key: "difficulty",
+        icon: "fa fa-signal",
+        label: pgettext("Endless puzzle difficulty setting", "Difficulty"),
+        value: difficulty,
+        options: DIFFICULTIES.map((d) => ({ value: d, label: difficultyLabel(d) })),
+        onChange: setDifficulty,
+    };
+
     const difficultySelect = (
         <label className="difficulty">
             {pgettext("Endless puzzle difficulty setting", "Difficulty")}{" "}
@@ -1075,6 +1084,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     onToggleTransformColor={() => toggleTransform("transform_color")}
                     onToggleZoom={toggleZoom}
                     onCoordinatesChange={setLabelPosition}
+                    choices={[difficultyChoice]}
                     marked_stones={{
                         style: highlightStyle,
                         always: highlightAlways,
@@ -1101,22 +1111,6 @@ export function EndlessPuzzles(): React.ReactElement {
                                 <PuzzleRating compact value={stars} rated onChange={rate} />
                             )}
                             <div className="endless-puzzle-info">
-                                <Link
-                                    className="puzzle-number"
-                                    to={puzzlePath(current.puzzle.id)}
-                                    title={pgettext(
-                                        "Endless puzzles: tooltip of the puzzle number",
-                                        "Link to this puzzle",
-                                    )}
-                                >
-                                    {interpolate(
-                                        pgettext(
-                                            "Endless puzzles: the number of the puzzle shown",
-                                            "#%s",
-                                        ),
-                                        [current.puzzle.id],
-                                    )}
-                                </Link>
                                 {current.puzzle.retired && (
                                     <div className="retired">
                                         {pgettext(
@@ -1132,7 +1126,6 @@ export function EndlessPuzzles(): React.ReactElement {
                                         </button>
                                     </div>
                                 )}
-                                {difficultySelect}
                                 {rating && (
                                     <EndlessPuzzleStats
                                         stats={user.anonymous ? null : (stats ?? NO_STATS)}
