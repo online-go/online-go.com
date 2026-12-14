@@ -732,10 +732,34 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [buildBoard]);
 
     /**
+     * Leaves explore mode, back to the position and banner it started from, and back to the
+     * zoomed area if exploring zoomed out.
+     */
+    const leaveExploring = React.useCallback(() => {
+        const exploringFrom = exploreRef.current;
+        const goban = controllerRef.current?.goban;
+        const bounds = currentRef.current?.board.bounds;
+        stopExploring();
+        if (!exploringFrom || !goban) {
+            return;
+        }
+        if (zoom && bounds) {
+            goban.setBounds(bounds);
+        }
+        goban.setMode("puzzle", true);
+        goban.engine.jumpTo(exploringFrom.from);
+        setFeedback(exploringFrom.feedback);
+    }, [stopExploring, zoom]);
+
+    /**
      * After a wrong answer, goes back to the position just before the wrong move, so the player
-     * tries that move again. When there is no such position, the puzzle starts over.
+     * tries that move again. When there is no such position, the puzzle starts over. In explore
+     * mode, it leaves explore mode first, so the AI analysis stops.
      */
     const tryAgain = React.useCallback(() => {
+        if (exploreRef.current) {
+            leaveExploring();
+        }
         const goban = controllerRef.current?.goban;
         const target = goban ? retryPosition(goban.engine.cur_move) : null;
         if (!goban || !target) {
@@ -748,7 +772,7 @@ export function EndlessPuzzles(): React.ReactElement {
             goban.showPrevious();
         }
         forceRender();
-    }, [resetBoard, removeHints]);
+    }, [resetBoard, removeHints, leaveExploring]);
 
     /** Goes back to the start; explore mode stays on. */
     const resetPosition = React.useCallback(() => {
@@ -824,26 +848,6 @@ export function EndlessPuzzles(): React.ReactElement {
             feedback,
         };
         setExploring(true);
-    };
-
-    /**
-     * Leaves explore mode, back to the position and banner it started from, and back to the
-     * zoomed area if exploring zoomed out.
-     */
-    const leaveExploring = () => {
-        const exploringFrom = exploreRef.current;
-        const goban = controllerRef.current?.goban;
-        const bounds = currentRef.current?.board.bounds;
-        stopExploring();
-        if (!exploringFrom || !goban) {
-            return;
-        }
-        if (zoom && bounds) {
-            goban.setBounds(bounds);
-        }
-        goban.setMode("puzzle", true);
-        goban.engine.jumpTo(exploringFrom.from);
-        setFeedback(exploringFrom.feedback);
     };
 
     const rate = (value: number) => {
