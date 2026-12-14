@@ -21,6 +21,7 @@ import {
     decodeMoves,
     encodeMoves,
     GobanBounds,
+    GobanRenderer,
     GobanRendererConfig,
     GroupHighlight,
     GroupHighlightStyle,
@@ -58,6 +59,7 @@ import {
     ResultResponse,
     retryPosition,
     splitContent,
+    untransformMoves,
 } from "@/lib/endless_puzzles";
 import { puzzlePlayConfig } from "@/views/Puzzle/PuzzleEditing";
 import {
@@ -76,7 +78,7 @@ import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
 import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
 import { COUNT_UP_SHOWN_MS } from "./useCountUp";
-import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
+import { ExploreAnalysis, ExploreState, wholeBoard } from "./ExploreAnalysis";
 import "./EndlessPuzzles.css";
 
 /** The attempt in progress. */
@@ -139,6 +141,33 @@ function transformPacked(
     return encodeMoves(
         transform.transformCoordinates(puzzle, decodeMoves(moves, width, height), width, height),
     );
+}
+
+/** Maps packed moves shown with transform `from` to the same moves shown with transform `to`. */
+function retransformMoves(
+    moves: string,
+    board: EndlessBoard,
+    from: TransformSettings,
+    to: TransformSettings,
+): string {
+    const { width, height } = board.puzzle;
+    return transformPacked(
+        new PuzzleTransform(to),
+        board.puzzle,
+        untransformMoves(moves, from, width ?? 19),
+        width ?? 19,
+        height ?? 19,
+    );
+}
+
+/** Plays packed `moves` from the start of the puzzle, and returns the position they reach. */
+function playMoves(goban: GobanRenderer, moves: string): MoveTree {
+    const engine = goban.engine;
+    engine.jumpTo(engine.move_tree);
+    for (const { x, y } of decodeMoves(moves, engine.width, engine.height)) {
+        engine.place(x, y, true, false, true, false, false);
+    }
+    return engine.cur_move;
 }
 
 /** Maps the served crop onto the board as shown. */
@@ -835,19 +864,82 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     };
 
+    /**
+     * Builds the board again for a changed transform, and plays the moves again, mapped by
+     * `remap`, to the position the player was at. In explore mode, the analysis starts again
+     * from the same positions. A reply of the puzzle that still waits is not played on the
+     * new board, so the player's move that it replies to is not played again.
+     */
+    const rebuildKeepingPlace = (cur: Current, remap: (moves: string) => string) => {
+        const goban = controllerRef.current?.goban;
+        if (!goban) {
+            resetBoard();
+            return;
+        }
+        const exploring = exploreRef.current;
+        let moves = goban.engine.cur_move.getMoveStringToThisPoint();
+        if (!exploring && goban.waiting_for_puzzle_reply) {
+            moves = moves.slice(0, -2);
+        }
+        const from = exploring?.from.getMoveStringToThisPoint() ?? "";
+        const shownFeedback = feedback;
+
+        buildBoard(cur);
+        removeHints();
+        const next = controllerRef.current?.goban;
+        if (!next) {
+            return;
+        }
+        if (exploring) {
+            next.setMode("analyze", true);
+            const fromMove = playMoves(next, remap(from));
+            playMoves(next, remap(moves));
+            exploreRef.current = {
+                analysis: new ExploreAnalysis(
+                    next,
+                    cur.puzzle.id,
+                    zoom ? cur.board.bounds : undefined,
+                    setExploreState,
+                ),
+                from: fromMove,
+                feedback: exploring.feedback,
+            };
+            setExploring(true);
+        } else {
+            playMoves(next, remap(moves));
+        }
+        setFeedback(shownFeedback);
+        forceRender();
+    };
+
     const toggleTransform = (what: Transformation) => {
         const cur = currentRef.current;
         if (!cur) {
             return;
         }
+        const { transform_color, transform_h, transform_x, transform_v } = cur.transform;
+        const before = new TransformSettings(
+            transform_color,
+            transform_h,
+            transform_x,
+            transform_v,
+        );
         cur.transform[what] = !cur.transform[what];
+        const after = cur.transform;
+        const shown = cur.board;
         cur.board = transformedBoard(cur.puzzle, cur.transform);
-        resetBoard();
+        rebuildKeepingPlace(cur, (moves) => retransformMoves(moves, shown, before, after));
     };
 
+    /** Zooms in or out on the board as it is, so the position on it stays. */
     const toggleZoom = () => {
+        const goban = controllerRef.current?.goban;
+        const bounds = zoom ? undefined : currentRef.current?.board.bounds;
         setZoom(!zoom);
-        resetBoard();
+        if (goban) {
+            goban.setBounds(bounds ?? wholeBoard(goban.engine));
+            exploreRef.current?.analysis.setZoomArea(bounds);
+        }
     };
 
     const setLabelPosition = (label_position: LabelPosition) => {
