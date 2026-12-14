@@ -45,6 +45,7 @@ import { ai_socket } from "@/lib/sockets";
 import { rankString, rating_to_rank } from "@/lib/rank_utils";
 import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
+import { moment } from "@/lib/translate";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
@@ -1272,6 +1273,59 @@ test("the address of a puzzle opens that puzzle, and Next goes back to normal pl
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
 });
 
+test("a puzzle solved before says when, offers Explore answer at once, and can be solved again", async () => {
+    mockFetchPuzzle.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        casual: "played",
+        solved_at: "2026-03-04T05:06:00+00:00",
+    });
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
+    renderPage("/puzzles/endless/9");
+    await screen.findByText("Capture the stones");
+    const goban = lastGoban();
+
+    expect(
+        screen.getByText(
+            `You solved this puzzle on ${moment("2026-03-04T05:06:00+00:00").format("LL")}.`,
+        ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
+    expect(boardDiv()).not.toHaveClass("locked");
+
+    act(() => {
+        goban.emit("puzzle-correct-answer");
+    });
+
+    expect(await screen.findByText("Not rated: played before")).toBeInTheDocument();
+    expect(mockFinishAttempt).toHaveBeenCalledWith(expect.objectContaining({ solved: true }));
+    expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
+});
+
+test("Explore answer on a puzzle solved before explores from the start", async () => {
+    mockFetchPuzzle.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        casual: "played",
+        solved_at: "2026-03-04T05:06:00+00:00",
+    });
+    renderPage("/puzzles/endless/9");
+    await screen.findByText("Capture the stones");
+
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+
+    expect(lastGoban().setMode).toHaveBeenLastCalledWith("analyze", true);
+    expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
+    expect(mockFinishAttempt).not.toHaveBeenCalled();
+});
+
+test("a puzzle played but not solved before offers no Explore answer until it is answered", async () => {
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
+    renderPage("/puzzles/endless/9");
+    await screen.findByText("Capture the stones");
+
+    expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
+});
+
 test("a casual result says why it is not rated and shows no rating change", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
     mockFinishAttempt.mockResolvedValue({ outcome: "failed", wrong_line: "aa", casual: true });
@@ -1372,7 +1426,8 @@ test("the stats row shows the points, the run and the rating, with no rank", asy
     await screen.findByText("Capture the stones");
 
     expect(statsRow()).toHaveAttribute("aria-expanded", "false");
-    expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+    expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,284/);
+    expect(statsRow()).not.toHaveTextContent(/points/i);
     expect(streak()).toHaveTextContent("4");
     expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
     expect(statsRow()).not.toHaveTextContent(rankString(rating_to_rank(1500)));
@@ -1529,7 +1584,7 @@ test("a rated miss shows only the rating change, and the run goes away", async (
     });
 
     await waitFor(() => expect(deltas()).toEqual(["\u221212"]));
-    expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+    expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
     expect(streak()).toBeNull();
 });
 
@@ -1545,7 +1600,7 @@ test("a casual result changes nothing in the stats row", async () => {
 
     expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
     expect(deltas()).toEqual([]);
-    expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+    expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
 });
 
 test("a signed-out visitor's rated result shows the local rating change and posts nothing", async () => {

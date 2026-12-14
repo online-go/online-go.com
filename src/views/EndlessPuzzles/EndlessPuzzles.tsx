@@ -29,7 +29,7 @@ import {
     MoveTree,
     PuzzleConfig,
 } from "goban";
-import { _, pgettext } from "@/lib/translate";
+import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { dup, errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
 import { rank_to_rating } from "@/lib/rank_utils";
@@ -95,6 +95,8 @@ interface Current {
      * other than the signed-in player's own open attempt.
      */
     casual: EndlessCasualReason | null;
+    /** When the player last solved this puzzle before, as an ISO time; null when never. */
+    solvedAt: string | null;
     transform: TransformSettings;
     /** The puzzle, marks and crop as shown, with the transform applied. */
     board: EndlessBoard;
@@ -553,6 +555,7 @@ export function EndlessPuzzles(): React.ReactElement {
                             attemptId: response.attempt_id,
                             review: false,
                             casual: response.casual ?? null,
+                            solvedAt: response.solved_at ?? null,
                             transform,
                             board: transformedBoard(response.puzzle, transform),
                             resultSent: false,
@@ -628,6 +631,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         attemptId: null,
                         review: true,
                         casual: null,
+                        solvedAt: null,
                         transform,
                         board: transformedBoard(puzzle, transform),
                         resultSent: false,
@@ -850,8 +854,9 @@ export function EndlessPuzzles(): React.ReactElement {
     };
 
     /**
-     * Starts explore mode from the position on the board. It is offered only after the
-     * result was sent, so nothing is posted; it counts as seeing the answer.
+     * Starts explore mode from the position on the board. It is offered after the result
+     * was sent, or from the start on a puzzle the player solved before, which is not rated.
+     * It counts as seeing the answer.
      */
     const explore = () => {
         const cur = currentRef.current;
@@ -1053,11 +1058,12 @@ export function EndlessPuzzles(): React.ReactElement {
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
     const canRate = signedIn && result !== null && offerNext;
     const atStart = !goban.engine.cur_move.parent;
+    /** A puzzle the player solved before, not answered yet this time. */
+    const solvedBefore = current.solvedAt !== null && phase === "playing";
     // The AI server analyzes square boards only.
     const showExplore =
         !user.anonymous &&
-        finished &&
-        (feedback !== null || exploring) &&
+        ((finished && (feedback !== null || exploring)) || solvedBefore) &&
         current.puzzle.content.width === current.puzzle.content.height;
 
     return (
@@ -1138,7 +1144,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         </>
                     }
                 >
-                    {(feedback || phase === "submitting" || offerNext) && (
+                    {(feedback || phase === "submitting" || offerNext || solvedBefore) && (
                         <PuzzleFeedback
                             goban={goban}
                             show_correct={feedback === "correct"}
@@ -1146,6 +1152,17 @@ export function EndlessPuzzles(): React.ReactElement {
                             onNext={next}
                             onTryAgain={tryAgain}
                         >
+                            {solvedBefore && current.solvedAt && (
+                                <div className="solved-before">
+                                    {interpolate(
+                                        pgettext(
+                                            "Endless puzzles: the player solved this puzzle before, on a date",
+                                            "You solved this puzzle on %s.",
+                                        ),
+                                        [moment(current.solvedAt).format("LL")],
+                                    )}
+                                </div>
+                            )}
                             {phase === "submitting" && (
                                 <div className="submitting">
                                     {pgettext(

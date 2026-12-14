@@ -27,7 +27,8 @@
         gap: 1rem;
     }
 
-    .submitting {
+    .submitting,
+    .solved-before {
         text-align: center;
         padding: 0.5rem;
     }

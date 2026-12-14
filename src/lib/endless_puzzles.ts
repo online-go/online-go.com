@@ -136,6 +136,11 @@ export type NextResponse =
           deviation: number;
           /** The signed-in player's totals; absent for anonymous players. */
           stats?: EndlessStats;
+          /**
+           * For a puzzle the player played before, when they last solved it, as an ISO time;
+           * absent when they never solved it.
+           */
+          solved_at?: string;
       };
 
 /** For a `void` outcome the server sends only `outcome`. */

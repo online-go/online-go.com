@@ -62,7 +62,7 @@ test("the change appears first, then the numbers count, and the change stays aft
     const change = { points: 21, rating: 12, runBefore: 4, startedAt: performance.now() };
     rerender(show(AFTER, 1512, change));
 
-    expect(row().points).toBe("1,284 points");
+    expect(row().points).toBe("1,284");
     expect(row().rating).toBe("1500");
     expect(row().deltas).toEqual([
         { text: "+21", className: "delta up appearing" },
@@ -78,7 +78,7 @@ test("the change appears first, then the numbers count, and the change stays aft
     expect(row().streak).toHaveClass("bump");
 
     advance(COUNT_MS);
-    expect(row().points).toBe("1,305 points");
+    expect(row().points).toBe("1,305");
     expect(row().rating).toBe("1512");
     expect(row().deltas).toEqual([
         { text: "+21", className: "delta up" },
