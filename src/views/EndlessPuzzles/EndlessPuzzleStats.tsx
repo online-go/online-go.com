@@ -135,15 +135,7 @@ export function EndlessPuzzleStats({
     const streak = stats && streakLabel(stats.run, change, animation);
 
     const pointsText = stats
-        ? interpolate(
-              npgettext(
-                  "Endless puzzles: the player's points total",
-                  "%s point",
-                  "%s points",
-                  pointsValue,
-              ),
-              [shownPoints],
-          )
+        ? shownPoints
         : pgettext(
               "Endless puzzles: shown to signed-out players in place of points",
               "Sign in to earn points",
@@ -195,7 +187,14 @@ export function EndlessPuzzleStats({
                 </>
             ) : (
                 <span className="line">
-                    <span className="points">
+                    <span
+                        className="points"
+                        title={
+                            stats
+                                ? pgettext("Endless puzzles: the points total", "Points")
+                                : undefined
+                        }
+                    >
                         {pointsText}
                         {deltaLabel(pointsDelta, animation)}
                         {streak}
