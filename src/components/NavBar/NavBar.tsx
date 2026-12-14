@@ -231,7 +231,12 @@ export function NavBar(): React.ReactElement {
                                     "Puzzle Collections",
                                 )}
                                 to="/puzzles"
-                                icon={<i className="fa fa-th-large" />}
+                                icon={
+                                    <span className="puzzle-collections-icon">
+                                        <i className="fa fa-puzzle-piece" />
+                                        <i className="fa fa-puzzle-piece" />
+                                    </span>
+                                }
                             />
                             {peerReviewAvailable && (
                                 <MenuLink
