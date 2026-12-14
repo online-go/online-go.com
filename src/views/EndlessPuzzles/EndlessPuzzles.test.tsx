@@ -902,13 +902,15 @@ describe("exploring a zoomed board", () => {
         fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
     }
 
-    /** Sends the AI's analysis of the board on screen, with its best move at `x`, `y`. */
-    function analysis(x: number, y: number) {
+    /** Sends the AI's analysis of the board on screen, with its blue move at `x`, `y`. */
+    function analysis(x: number, y: number, intermediate = false) {
         const channel_id = mockAiSend.mock.calls[0][1].channel_id as string;
         const channels = ai_socket as unknown as { emit(channel: string, data: unknown): void };
         act(() => {
             channels.emit(channel_id, {
                 board_string: BOARD.flat().join(""),
+                intermediate,
+                final: !intermediate,
                 analysis: {
                     score: 0,
                     win_rate: 0.5,
@@ -918,13 +920,13 @@ describe("exploring a zoomed board", () => {
         });
     }
 
-    test("the board stays zoomed while the AI's best move is in the area shown", async () => {
+    test("the board stays zoomed while the blue move is in the area shown", async () => {
         await exploreZoomed();
         analysis(4, 3);
         expect(lastGoban().setBounds).not.toHaveBeenCalled();
     });
 
-    test("the board zooms out when the AI's best move is outside the area shown", async () => {
+    test("the board zooms out while the blue move is outside the area shown", async () => {
         await exploreZoomed();
         analysis(5, 3);
         expect(lastGoban().setBounds).toHaveBeenCalledWith({
@@ -933,6 +935,19 @@ describe("exploring a zoomed board", () => {
             bottom: 8,
             right: 8,
         });
+
+        analysis(2, 2);
+        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
+        expect(lastGoban().setBounds).toHaveBeenCalledTimes(2);
+    });
+
+    test("the zoom does not change until the AI's search is final", async () => {
+        await exploreZoomed();
+        analysis(8, 8, true);
+        expect(lastGoban().setBounds).not.toHaveBeenCalled();
+
+        analysis(8, 8);
+        expect(lastGoban().setBounds).toHaveBeenCalledTimes(1);
     });
 
     test("leaving explore zooms back in", async () => {
