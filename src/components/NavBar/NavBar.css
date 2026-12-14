@@ -103,6 +103,7 @@ header.NavBar {
 
             .MenuLink:hover {
                 background-color: var(--shade4);
+                --menu-icon-gap-color: var(--shade4);
             }
 
             &:hover,
@@ -456,6 +457,45 @@ header.NavBar {
 
                 &.fa-graduation-cap {
                     font-size: 14px;
+                }
+            }
+
+            /* Two small puzzle pieces, the back one up and to the left and a shade darker. */
+            .puzzle-collections-icon {
+                position: relative;
+                display: inline-block;
+                flex-shrink: 0;
+                width: 16px;
+                height: 16px;
+                margin-left: 0.5rem;
+                margin-right: 0.5rem;
+
+                .fa {
+                    position: absolute;
+                    width: auto;
+                    max-width: none;
+                    height: auto;
+                    margin: 0;
+                    font-size: 11px;
+                    line-height: 1;
+                }
+
+                .fa:first-child {
+                    top: 0;
+                    left: 0;
+                    color: color-mix(in srgb, currentColor 60%, black);
+                }
+
+                /* A thin gap in the background color keeps the pieces apart when both are dark. */
+                .fa:last-child {
+                    right: 0;
+                    bottom: 0;
+                    --gap: var(--menu-icon-gap-color, var(--navbar-background-color));
+                    text-shadow:
+                        1px 0 0 var(--gap),
+                        -1px 0 0 var(--gap),
+                        0 1px 0 var(--gap),
+                        0 -1px 0 var(--gap);
                 }
             }
         }
