@@ -42,7 +42,7 @@ import { MODERATOR_POWERS } from "@/lib/moderation";
 import * as preferences from "@/lib/preferences";
 import { get, post } from "@/lib/requests";
 import { ai_socket } from "@/lib/sockets";
-import { rank_deviation, rankString, rating_to_rank } from "@/lib/rank_utils";
+import { rankString, rating_to_rank } from "@/lib/rank_utils";
 import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
@@ -1293,6 +1293,11 @@ function statsRow(): HTMLElement {
     return document.querySelector(".EndlessPuzzleStats") as HTMLElement;
 }
 
+/** The flame and the run next to the points; null when there is no run. */
+function streak(): HTMLElement | null {
+    return statsRow().querySelector(".streak");
+}
+
 function deltas(): string[] {
     return Array.from(statsRow().querySelectorAll(".delta")).map((d) => d.textContent ?? "");
 }
@@ -1307,16 +1312,16 @@ const RATED_SOLVE = {
     stats: { points: 1305, run: 5, best_run: 12, daily_solves: 3 },
 };
 
-test("the stats row shows the points, and the rating and rank", async () => {
+test("the stats row shows the points, the run and the rating, with no rank", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
     renderPage();
     await screen.findByText("Capture the stones");
 
     expect(statsRow()).toHaveAttribute("aria-expanded", "false");
     expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
-    expect(
-        within(statsRow()).getByText(`1500 (${rankString(rating_to_rank(1500))})`),
-    ).toBeInTheDocument();
+    expect(streak()).toHaveTextContent("4");
+    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
+    expect(statsRow()).not.toHaveTextContent(rankString(rating_to_rank(1500)));
     expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
     expect(deltas()).toEqual([]);
 });
@@ -1333,7 +1338,8 @@ test("a click on the stats row shows the run and the daily bonus, and is remembe
     const row = within(statsRow());
     expect(row.getByText("Points")).toBeInTheDocument();
     expect(row.getByText("1,284")).toBeInTheDocument();
-    expect(row.getByText(/^1500 \(.* ± .*\)$/)).toBeInTheDocument();
+    expect(row.getByText(/^1500 ± \d+$/)).toBeInTheDocument();
+    expect(statsRow()).not.toHaveTextContent(rankString(rating_to_rank(1500)));
     expect(row.getByText("4 in a row · best 12")).toBeInTheDocument();
     expect(row.getByText("Daily bonus: 2 of 3")).toBeInTheDocument();
     unmount();
@@ -1352,7 +1358,8 @@ test("a signed-out visitor is asked to sign in to earn points", async () => {
     await screen.findByText("Capture the stones");
 
     expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
-    expect(within(statsRow()).getByText(/^1500 \(/)).toBeInTheDocument();
+    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
+    expect(streak()).toBeNull();
 
     fireEvent.click(statsRow());
     expect(within(statsRow()).getByText("Rating")).toBeInTheDocument();
@@ -1375,9 +1382,10 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
     const row = within(statsRow());
     expect(row.getByText("1,305")).toBeInTheDocument();
-    expect(row.getByText(/^1512 \(/)).toBeInTheDocument();
+    expect(row.getByText(/^1512 ± \d+$/)).toBeInTheDocument();
     expect(row.getByText("5 in a row · best 12")).toBeInTheDocument();
     expect(row.getByText("Daily bonus: done")).toBeInTheDocument();
+    expect(streak()).toHaveTextContent("5");
     expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
 
@@ -1396,7 +1404,22 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     expect(within(statsRow()).getByText("1,305")).toBeInTheDocument();
 });
 
-test("a rated result updates the rank uncertainty from the deviation after it", async () => {
+test("a rated solve shows the run from before it first, then the run after it", async () => {
+    mockFetchNext.mockResolvedValue(STATS_NEXT);
+    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
+    renderPage();
+    await screen.findByText("Capture the stones");
+
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+
+    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
+    expect(streak()).toHaveTextContent("4");
+    await waitFor(() => expect(streak()).toHaveTextContent("5"), { timeout: 3000 });
+});
+
+test("a rated result updates the rating uncertainty from the deviation after it", async () => {
     setReducedMotion(true);
     preferences.set("endless-puzzles.stats-expanded", true);
     mockFetchNext.mockResolvedValue(STATS_NEXT);
@@ -1409,12 +1432,10 @@ test("a rated result updates the rank uncertainty from the deviation after it", 
     });
 
     await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
-    expect(within(statsRow()).getByText(/±/)).toHaveTextContent(
-        `± ${rank_deviation(RATED_SOLVE.rating_after, 60).toFixed(1)}`,
-    );
+    expect(within(statsRow()).getByText(/±/)).toHaveTextContent(/^\+121512 ± 60$/);
 });
 
-test("a rated miss shows only the rating change", async () => {
+test("a rated miss shows only the rating change, and the run goes away", async () => {
     setReducedMotion(true);
     mockFetchNext.mockResolvedValue(STATS_NEXT);
     mockFinishAttempt.mockResolvedValue({
@@ -1433,6 +1454,7 @@ test("a rated miss shows only the rating change", async () => {
 
     await waitFor(() => expect(deltas()).toEqual(["\u221212"]));
     expect(within(statsRow()).getByText("1,284 points")).toBeInTheDocument();
+    expect(streak()).toBeNull();
 });
 
 test("a casual result changes nothing in the stats row", async () => {
@@ -1474,9 +1496,9 @@ test("a signed-out visitor's rated result shows the local rating change and post
     await waitFor(() => expect(deltas()).toHaveLength(1));
     const after = getAnonymousRating();
     expect(deltas()).toEqual([`+${Math.round(after.rating - before.rating)}`]);
-    expect(
-        within(statsRow()).getByText(new RegExp(`^${Math.round(after.rating)} \\(`)),
-    ).toBeInTheDocument();
+    expect(statsRow().querySelector(".rating")).toHaveTextContent(
+        new RegExp(`${Math.round(after.rating)}$`),
+    );
     expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
 });
