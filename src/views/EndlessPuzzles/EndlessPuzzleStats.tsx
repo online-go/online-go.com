@@ -18,7 +18,7 @@
 import * as React from "react";
 import { interpolate, npgettext, pgettext } from "@/lib/translate";
 import { usePreference } from "@/lib/preferences";
-import { DAILY_BONUS_SOLVES, EndlessStats } from "@/lib/endless_puzzles";
+import { EndlessStats } from "@/lib/endless_puzzles";
 import { ChangeAnimation, useChangeAnimation } from "./useChangeAnimation";
 import "./EndlessPuzzleStats.css";
 
@@ -114,8 +114,8 @@ function streakLabel(
 }
 
 /**
- * The player's points and puzzle rating, in one row at the bottom of the panel. A click
- * shows the run and the daily bonus too. After a rated result the change appears next to
+ * The player's points and puzzle rating, in one row at the bottom of the panel, with the
+ * streak next to the points. A click shows each on its own line, with a label. After a rated result the change appears next to
  * each number, then the numbers count to their new values. The change stays until the next
  * puzzle.
  */
@@ -166,7 +166,6 @@ export function EndlessPuzzleStats({
                             <span className="value">
                                 {deltaLabel(pointsDelta, animation)}
                                 {shownPoints}
-                                {streak}
                             </span>
                         </span>
                     )}
@@ -187,29 +186,10 @@ export function EndlessPuzzleStats({
                     </span>
                     {stats && (
                         <span className="line">
-                            {interpolate(
-                                pgettext(
-                                    "Endless puzzles: rated solves in a row, and the best run",
-                                    "%s in a row · best %s",
-                                ),
-                                [stats.run, stats.best_run],
-                            )}
-                        </span>
-                    )}
-                    {stats && (
-                        <span className="line">
-                            {stats.daily_solves >= DAILY_BONUS_SOLVES
-                                ? pgettext(
-                                      "Endless puzzles: the daily bonus is earned for today",
-                                      "Daily bonus: done",
-                                  )
-                                : interpolate(
-                                      pgettext(
-                                          "Endless puzzles: rated solves today, of those the daily bonus needs",
-                                          "Daily bonus: %s of %s",
-                                      ),
-                                      [stats.daily_solves, DAILY_BONUS_SOLVES],
-                                  )}
+                            <span className="label">
+                                {pgettext("Endless puzzles: rated solves in a row", "Streak")}
+                            </span>
+                            <span className="value">{streak ?? 0}</span>
                         </span>
                     )}
                 </>
