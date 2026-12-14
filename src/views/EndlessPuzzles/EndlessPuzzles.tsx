@@ -329,7 +329,7 @@ export function EndlessPuzzles(): React.ReactElement {
     /** Bumped by every load and on unmount, so that late responses are dropped. */
     const loadTokenRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
-    const loadNextRef = React.useRef<() => void>(() => undefined);
+    const loadNextRef = React.useRef<(replace?: boolean) => void>(() => undefined);
     /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
     const historyRef = React.useRef<number[]>([]);
     const moveTreeContainerRef = React.useRef<HTMLElement | undefined>(undefined);
@@ -385,7 +385,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         </div>,
                         5000,
                     );
-                    loadNextRef.current();
+                    loadNextRef.current(true);
                     return;
                 }
                 const { rating_before, rating_after, deviation_after } = response;
@@ -499,13 +499,18 @@ export function EndlessPuzzles(): React.ReactElement {
         setStatsChange(null);
     }, []);
 
-    /** Shows a puzzle, and puts its id in the address without a new history entry. */
+    /**
+     * Shows a puzzle, and puts its id in the address. Going on from a puzzle shown to another
+     * adds a history entry, so the browser's Back goes back to it. The first puzzle shown, and
+     * a puzzle shown with `replace`, take the place of the entry instead.
+     */
     const startPuzzle = React.useCallback(
-        (cur: Current) => {
+        (cur: Current, replace = false) => {
+            const shown = currentRef.current !== null;
             currentRef.current = cur;
             const path = puzzlePath(cur.puzzle.id);
             if (pathnameRef.current !== path) {
-                void navigateRef.current(path, { replace: true });
+                void navigateRef.current(path, { replace: replace || !shown });
             }
             const history = historyRef.current;
             if (history[history.length - 1] !== cur.puzzle.id) {
@@ -517,9 +522,12 @@ export function EndlessPuzzles(): React.ReactElement {
         [buildBoard],
     );
 
-    /** Shows the puzzle of a `next` response, or says why there is none. */
+    /**
+     * Shows the puzzle of a `next` response, or says why there is none. With `replace`, the
+     * puzzle takes the place of the history entry of the puzzle shown.
+     */
     const load = React.useCallback(
-        (request: () => Promise<NextResponse>) => {
+        (request: () => Promise<NextResponse>, replace = false) => {
             const token = ++loadTokenRef.current;
             setLoadingNext(true);
             request()
@@ -546,17 +554,20 @@ export function EndlessPuzzles(): React.ReactElement {
                         new TransformSettings(),
                         randomTransformFlags(),
                     );
-                    startPuzzle({
-                        puzzle: response.puzzle,
-                        attemptId: response.attempt_id,
-                        review: false,
-                        casual: response.casual ?? null,
-                        transform,
-                        board: transformedBoard(response.puzzle, transform),
-                        resultSent: false,
-                        solved: false,
-                        hintShown: false,
-                    });
+                    startPuzzle(
+                        {
+                            puzzle: response.puzzle,
+                            attemptId: response.attempt_id,
+                            review: false,
+                            casual: response.casual ?? null,
+                            transform,
+                            board: transformedBoard(response.puzzle, transform),
+                            resultSent: false,
+                            solved: false,
+                            hintShown: false,
+                        },
+                        replace,
+                    );
                 })
                 .catch((err: unknown) => {
                     if (token !== loadTokenRef.current) {
@@ -581,8 +592,10 @@ export function EndlessPuzzles(): React.ReactElement {
         [resetPuzzleState, startPuzzle, destroyBoard],
     );
 
+    /** Shows the next puzzle. With `replace`, it takes the place of the puzzle shown in the history. */
     const loadNext = React.useCallback(
-        () => load(() => fetchNext(preferences.get("endless-puzzles.difficulty"))),
+        (replace = false) =>
+            load(() => fetchNext(preferences.get("endless-puzzles.difficulty")), replace),
         [load],
     );
     loadNextRef.current = loadNext;
@@ -998,7 +1011,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 </p>
                 {difficultySelect}
                 <div className="actions">
-                    <button onClick={loadNext} disabled={loadingNext}>
+                    <button onClick={() => loadNext()} disabled={loadingNext}>
                         {phase === "missing"
                             ? _("Next")
                             : pgettext("Endless puzzles: load a puzzle again", "Try again")}

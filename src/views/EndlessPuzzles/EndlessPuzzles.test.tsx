@@ -18,7 +18,14 @@
 import * as React from "react";
 import type { GobanRendererConfig } from "goban";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from "react-router-dom";
+import {
+    MemoryRouter,
+    Route,
+    Routes,
+    useLocation,
+    useNavigate,
+    useNavigationType,
+} from "react-router-dom";
 
 import {
     EndlessModerationDetail,
@@ -219,11 +226,17 @@ const SIGNED_IN_NEXT = {
     },
 } satisfies NextResponse;
 
-/** Shows the address and how the last navigation changed the history. */
+/** Shows the address and how the last navigation changed the history, with the browser's Back. */
 function LocationProbe() {
     const location = useLocation();
     const navigationType = useNavigationType();
-    return <div data-testid="location">{`${navigationType} ${location.pathname}`}</div>;
+    const navigate = useNavigate();
+    return (
+        <>
+            <div data-testid="location">{`${navigationType} ${location.pathname}`}</div>
+            <button onClick={() => void navigate(-1)}>Browser back</button>
+        </>
+    );
 }
 
 function renderPage(path = "/puzzles/endless") {
@@ -492,17 +505,24 @@ test("Try again while exploring stops exploring, then goes back to just before t
     expect(engine.cur_move).toBe(w1);
 });
 
-test("a void result says so and loads the next puzzle", async () => {
+test("a void result says so and loads the next puzzle in place of it in the history", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
     renderPage();
     await screen.findByText("Capture the stones");
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
+    });
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
     });
 
     await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+        expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/10"),
+    );
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Solved")).not.toBeInTheDocument();
 });
@@ -1138,13 +1158,40 @@ test("the address gets the id of the puzzle shown, with no new history entry", a
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
 
+test("Next adds a history entry, and the browser's Back opens the puzzle before it", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    renderPage();
+    await screen.findByText("Capture the stones");
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
+    });
+    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
+
+    fireEvent.click(enabledNextButtons()[0]);
+    await waitFor(() =>
+        expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/10"),
+    );
+
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
+    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
+    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith(9));
+    expect(await screen.findByRole("link", { name: "#9" })).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
+});
+
 test("a puzzle opened from the panel puts its id in the address", async () => {
     serveModeration();
     await openModPanel();
 
     await openByNumber(42);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/42");
+    expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/42");
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
 
@@ -1221,7 +1268,7 @@ test("the address of a puzzle that does not exist says so and offers Next", asyn
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await screen.findByText("Capture the stones");
-    expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/9");
+    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/9");
 });
 
 test("a retired puzzle opened from a link says so", async () => {
