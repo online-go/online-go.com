@@ -1290,6 +1290,8 @@ test("a puzzle solved before says when, offers Explore answer at once, and can b
         ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
+    expect(enabledNextButtons()).not.toHaveLength(0);
+    expect(document.querySelector(".actions .btn.primary")).toHaveTextContent("Next");
     expect(boardDiv()).not.toHaveClass("locked");
 
     act(() => {
@@ -1315,6 +1317,15 @@ test("Explore answer on a puzzle solved before explores from the start", async (
     expect(lastGoban().setMode).toHaveBeenLastCalledWith("analyze", true);
     expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
     expect(mockFinishAttempt).not.toHaveBeenCalled();
+
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
+    });
+    fireEvent.click(document.querySelector(".actions .btn.primary") as HTMLElement);
+    await waitFor(() =>
+        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/10"),
+    );
 });
 
 test("a puzzle played but not solved before offers no Explore answer until it is answered", async () => {
@@ -1324,6 +1335,7 @@ test("a puzzle played but not solved before offers no Explore answer until it is
 
     expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
+    expect(document.querySelector(".actions .btn.primary")).toBeNull();
 });
 
 test("a casual result says why it is not rated and shows no rating change", async () => {
