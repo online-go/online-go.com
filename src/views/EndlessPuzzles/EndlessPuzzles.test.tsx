@@ -446,6 +446,52 @@ test("Try again goes back to just before the wrong move, not to the start", asyn
     expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
 });
 
+test("Try again while exploring stops exploring, then goes back to just before the wrong move", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: "failed",
+        rating_before: 1500,
+        rating_after: 1450,
+    });
+    renderPage();
+    await screen.findByText("Capture the stones");
+    const goban = lastGoban();
+    const engine = goban.engine as { cur_move: unknown; jumpTo: jest.Mock };
+    engine.jumpTo.mockImplementation((move: unknown) => {
+        engine.cur_move = move;
+    });
+    const node = (player: number, parent: object | null, correct_answer = false) => ({
+        ...goban.engine.cur_move,
+        player,
+        parent,
+        correct_answer,
+        branches: [] as object[],
+    });
+    const root = node(0, null);
+    const b1 = node(1, root);
+    const w1 = node(2, b1);
+    const b2 = node(1, w1, true);
+    const wrong = node(1, w1);
+    const explored = node(2, wrong);
+    root.branches.push(b1);
+    b1.branches.push(w1);
+    w1.branches.push(b2, wrong);
+    wrong.branches.push(explored);
+    engine.cur_move = wrong;
+    act(() => {
+        goban.emit("puzzle-wrong-answer");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
+    engine.cur_move = explored;
+
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+
+    expect(aiMessages()).toContain("ai-analyze-unsubscribe");
+    expect(goban.setMode).toHaveBeenLastCalledWith("puzzle", true);
+    expect(screen.queryByRole("button", { name: "Stop exploring" })).not.toBeInTheDocument();
+    expect(engine.cur_move).toBe(w1);
+});
+
 test("a void result says so and loads the next puzzle", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
