@@ -77,7 +77,6 @@ import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult } from "./EndlessPuzzleResult";
 import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
-import { COUNT_UP_SHOWN_MS } from "./useCountUp";
 import { ExploreAnalysis, ExploreState, wholeBoard } from "./ExploreAnalysis";
 import "./EndlessPuzzles.css";
 
@@ -307,17 +306,10 @@ export function EndlessPuzzles(): React.ReactElement {
     /** Null until a response gives the rating. Review mode keeps the last one. */
     const [rating, setRating] = React.useState<Rating | null>(null);
     const [stats, setStats] = React.useState<EndlessStats | null>(null);
-    /** Set only right after a rated result, for the stats row to count to the new totals. */
+    const statsRef = React.useRef(stats);
+    statsRef.current = stats;
+    /** Set from a rated result until the next puzzle, for the stats row to show the changes. */
     const [statsChange, setStatsChange] = React.useState<EndlessStatsChange | null>(null);
-    const statsChangeKeyRef = React.useRef(0);
-    React.useEffect(() => {
-        if (!statsChange) {
-            return;
-        }
-        // Cleared once shown, so a panel that mounts again later does not count again.
-        const timer = setTimeout(() => setStatsChange(null), COUNT_UP_SHOWN_MS + 100);
-        return () => clearTimeout(timer);
-    }, [statsChange]);
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
 
     const gobanDivRef = React.useRef<HTMLDivElement | null>(null);
@@ -408,7 +400,8 @@ export function EndlessPuzzles(): React.ReactElement {
                     setStatsChange({
                         points: response.points?.total ?? 0,
                         rating: Math.round(rating_after) - Math.round(rating_before),
-                        key: ++statsChangeKeyRef.current,
+                        runBefore: statsRef.current?.run ?? 0,
+                        startedAt: performance.now(),
                     });
                 }
                 setResult(response);

@@ -18,17 +18,18 @@
 import * as React from "react";
 import { interpolate, npgettext, pgettext } from "@/lib/translate";
 import { usePreference } from "@/lib/preferences";
-import { rank_deviation, rankString, rating_to_rank } from "@/lib/rank_utils";
 import { DAILY_BONUS_SOLVES, EndlessStats } from "@/lib/endless_puzzles";
-import { CountUp, useCountUp } from "./useCountUp";
+import { ChangeAnimation, useChangeAnimation } from "./useChangeAnimation";
 import "./EndlessPuzzleStats.css";
 
-/** The changes of the last rated result, for the stats row to count to. */
+/** The changes of the last rated result, for the stats row to show. */
 export interface EndlessStatsChange {
     points: number;
     rating: number;
-    /** New for each result, so the same change twice counts again. */
-    key: number;
+    /** The rated solves in a row before the result. */
+    runBefore: number;
+    /** When the result came, as a `performance.now()` time. New for each result. */
+    startedAt: number;
 }
 
 interface EndlessPuzzleStatsProps {
@@ -36,29 +37,87 @@ interface EndlessPuzzleStatsProps {
     stats: EndlessStats | null;
     rating: number;
     deviation: number;
-    /** Set only right after a rated result; null shows the numbers with no count. */
+    /** Set from a rated result until the next puzzle; null shows the numbers with no change. */
     change: EndlessStatsChange | null;
 }
 
-function deltaLabel(count: CountUp): React.ReactElement | null {
-    if (count.delta === null) {
+/** The number to show for a value that changed by `delta`, at this point of the animation. */
+function animatedValue(value: number, delta: number, animation: ChangeAnimation): number {
+    switch (animation.stage) {
+        case "appear":
+            return value - delta;
+        case "count":
+            return value - delta + delta * animation.progress;
+        default:
+            return value;
+    }
+}
+
+function deltaLabel(delta: number, animation: ChangeAnimation): React.ReactElement | null {
+    if (animation.stage === "idle" || delta === 0) {
         return null;
     }
     return (
         <span
             className={
-                "delta " + (count.delta > 0 ? "up" : "down") + (count.fading ? " fading" : "")
+                "delta " +
+                (delta > 0 ? "up" : "down") +
+                (animation.stage === "appear" ? " appearing" : "")
             }
         >
-            {count.delta > 0 ? `+${count.delta}` : `−${-count.delta}`}
+            {delta > 0 ? `+${delta}` : `−${-delta}`}
+        </span>
+    );
+}
+
+/**
+ * The flame and the rated solves in a row, when there is a run. With a change, the run
+ * changes when the numbers start to count: it shows, goes up, or goes away.
+ */
+function streakLabel(
+    run: number,
+    change: EndlessStatsChange | null,
+    animation: ChangeAnimation,
+): React.ReactElement | null {
+    let shown = run;
+    let effect = "";
+    if (change && animation.stage === "appear") {
+        shown = change.runBefore;
+    } else if (change && animation.stage === "count") {
+        if (run === 0) {
+            shown = change.runBefore;
+            effect = " leaving";
+        } else if (change.runBefore === 0) {
+            effect = " appearing";
+        } else if (run > change.runBefore) {
+            effect = " bump";
+        }
+    }
+    if (shown < 1) {
+        return null;
+    }
+    const label = interpolate(
+        npgettext(
+            "Endless puzzles: rated solves in a row",
+            "%s solve in a row",
+            "%s solves in a row",
+            shown,
+        ),
+        [shown],
+    );
+    return (
+        <span className={"streak" + effect} title={label} aria-label={label}>
+            <i className="fa fa-fire" aria-hidden="true" />
+            {shown}
         </span>
     );
 }
 
 /**
  * The player's points and puzzle rating, in one row at the bottom of the panel. A click
- * shows the run and the daily bonus too. After a rated result the numbers count to their new
- * values, with the change next to them.
+ * shows the run and the daily bonus too. After a rated result the change appears next to
+ * each number, then the numbers count to their new values. The change stays until the next
+ * puzzle.
  */
 export function EndlessPuzzleStats({
     stats,
@@ -67,14 +126,13 @@ export function EndlessPuzzleStats({
     change,
 }: EndlessPuzzleStatsProps): React.ReactElement {
     const [expanded, setExpanded] = usePreference("endless-puzzles.stats-expanded");
-    const points = useCountUp(
-        stats?.points ?? 0,
-        change && { delta: change.points, key: change.key },
-    );
-    const ratingCount = useCountUp(rating, change && { delta: change.rating, key: change.key });
-    const shownPoints = Math.round(points.shown).toLocaleString();
-    const shownRating = Math.round(ratingCount.shown);
-    const rank = rating_to_rank(ratingCount.shown);
+    const animation = useChangeAnimation(change?.startedAt ?? null);
+    const pointsDelta = Math.round(change?.points ?? 0);
+    const ratingDelta = Math.round(change?.rating ?? 0);
+    const pointsValue = Math.round(animatedValue(stats?.points ?? 0, pointsDelta, animation));
+    const shownPoints = pointsValue.toLocaleString();
+    const shownRating = Math.round(animatedValue(rating, ratingDelta, animation));
+    const streak = stats && streakLabel(stats.run, change, animation);
 
     const pointsText = stats
         ? interpolate(
@@ -82,7 +140,7 @@ export function EndlessPuzzleStats({
                   "Endless puzzles: the player's points total",
                   "%s point",
                   "%s points",
-                  Math.round(points.shown),
+                  pointsValue,
               ),
               [shownPoints],
           )
@@ -106,8 +164,9 @@ export function EndlessPuzzleStats({
                                 {pgettext("Endless puzzles: the points total", "Points")}
                             </span>
                             <span className="value">
-                                {deltaLabel(points)}
+                                {deltaLabel(pointsDelta, animation)}
                                 {shownPoints}
+                                {streak}
                             </span>
                         </span>
                     )}
@@ -116,17 +175,13 @@ export function EndlessPuzzleStats({
                             {pgettext("Endless puzzles: the puzzle rating", "Rating")}
                         </span>
                         <span className="value">
-                            {deltaLabel(ratingCount)}
+                            {deltaLabel(ratingDelta, animation)}
                             {interpolate(
                                 pgettext(
-                                    "Endless puzzles: rating, rank and uncertainty in ranks",
-                                    "%s (%s ± %s)",
+                                    "Endless puzzles: rating and its uncertainty, in rating points",
+                                    "%s ± %s",
                                 ),
-                                [
-                                    shownRating,
-                                    rankString(rank, true),
-                                    rank_deviation(rating, deviation).toFixed(1),
-                                ],
+                                [shownRating, Math.round(deviation)],
                             )}
                         </span>
                     </span>
@@ -162,14 +217,12 @@ export function EndlessPuzzleStats({
                 <span className="line">
                     <span className="points">
                         {pointsText}
-                        {deltaLabel(points)}
+                        {deltaLabel(pointsDelta, animation)}
+                        {streak}
                     </span>
                     <span className="rating">
-                        {deltaLabel(ratingCount)}
-                        {interpolate(
-                            pgettext("Endless puzzles: a rating and the rank for it", "%s (%s)"),
-                            [shownRating, rankString(rank)],
-                        )}
+                        {deltaLabel(ratingDelta, animation)}
+                        {shownRating}
                     </span>
                 </span>
             )}

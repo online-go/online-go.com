@@ -55,10 +55,9 @@
     }
 
     .delta {
+        display: inline-block;
         font-weight: 700;
         margin: 0 0.35rem;
-        opacity: 1;
-        transition: opacity 0.5s ease;
 
         &.up {
             color: var(--success);
@@ -68,14 +67,64 @@
             color: var(--reject);
         }
 
-        &.fading {
-            opacity: 0;
+        &.appearing {
+            animation: EndlessPuzzleStats-appear 0.3s ease-out;
+        }
+    }
+
+    .streak {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.2rem;
+        margin-left: 0.35rem;
+        font-weight: 700;
+
+        .fa-fire {
+            color: #f57c00;
+        }
+
+        &.appearing {
+            animation: EndlessPuzzleStats-appear 0.3s ease-out;
+        }
+
+        &.bump {
+            animation: EndlessPuzzleStats-bump 0.4s ease-out;
+        }
+
+        &.leaving {
+            animation: EndlessPuzzleStats-leave 0.4s ease-in forwards;
         }
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .delta {
-            transition: none;
+        .delta,
+        .streak {
+            animation: none !important;
         }
+    }
+}
+
+@keyframes EndlessPuzzleStats-appear {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* One pop when the run goes up; it does not repeat. */
+@keyframes EndlessPuzzleStats-bump {
+    50% {
+        transform: scale(1.3);
+    }
+}
+
+@keyframes EndlessPuzzleStats-leave {
+    to {
+        opacity: 0;
+        transform: scale(0.6);
     }
 }
