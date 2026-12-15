@@ -43,7 +43,7 @@ import { useUser, useData } from "@/lib/hooks";
 import { OmniSearch } from "./OmniSearch";
 import { Hamburger } from "./Hamburger";
 import { forwardRef, useId, useState } from "react";
-import { MODERATOR_POWERS } from "@/lib/moderation";
+import { canModerateEndlessPuzzles, MODERATOR_POWERS } from "@/lib/moderation";
 import { endlessPuzzlesVisible } from "@/lib/endless_puzzles_rollout";
 import { openDemoBoardModal } from "../DemoBoardModal";
 import { usePeerReviewAvailability } from "@/views/PeerReview/usePeerReviewAvailability";
@@ -80,11 +80,7 @@ export function NavBar(): React.ReactElement {
     const [banned_user_id] = useData("appeals.banned_user_id");
     const peerReviewAvailable = usePeerReviewAvailability().available;
     const showEndlessPuzzles = endlessPuzzlesVisible(user);
-    const canModerateEndlessPuzzles =
-        showEndlessPuzzles &&
-        (user.is_moderator ||
-            user.is_superuser ||
-            (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0);
+    const showEndlessModeration = showEndlessPuzzles && canModerateEndlessPuzzles(user);
 
     const { registerTargetItem } = React.useContext(DynamicHelp.Api);
 
@@ -458,7 +454,7 @@ export function NavBar(): React.ReactElement {
                                     icon={<i className="fa fa-gavel" />}
                                 />
                             )}
-                            {canModerateEndlessPuzzles && (
+                            {showEndlessModeration && (
                                 <MenuLink
                                     title={_("Endless Puzzles")}
                                     to="/moderator/endless-puzzles"

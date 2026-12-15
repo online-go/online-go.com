@@ -34,7 +34,7 @@ import { dup, errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
 import { rank_to_rating } from "@/lib/rank_utils";
 import { useUser } from "@/lib/hooks";
-import { MODERATOR_POWERS } from "@/lib/moderation";
+import { canModerateEndlessPuzzles } from "@/lib/moderation";
 import { toast } from "@/lib/toast";
 import { GobanController } from "@/lib/GobanController";
 import { GobanView } from "@/components/GobanView";
@@ -276,10 +276,7 @@ export function EndlessPuzzles(): React.ReactElement {
     navigateRef.current = navigate;
     const pathnameRef = React.useRef("");
     pathnameRef.current = useLocation().pathname;
-    const canModerate =
-        user.is_moderator ||
-        user.is_superuser ||
-        (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0;
+    const canModerate = canModerateEndlessPuzzles(user);
     const [difficulty, setDifficulty] = preferences.usePreference("endless-puzzles.difficulty");
     const [zoom, setZoom] = preferences.usePreference("puzzle.zoom");
     const [highlightStyle, setHighlightStyle] = preferences.usePreference(

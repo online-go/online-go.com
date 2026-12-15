@@ -41,6 +41,15 @@ export enum MODERATOR_POWERS {
     HANDLE_ENDLESS_PUZZLES = 0b10000000000,
 }
 
+/** True when the user may moderate endless puzzles: a moderator, a superuser, or a holder of that power. */
+export function canModerateEndlessPuzzles(user: rest_api.UserConfig): boolean {
+    return (
+        user.is_moderator ||
+        user.is_superuser ||
+        (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0
+    );
+}
+
 export const MOD_POWER_NAMES: { [key in MODERATOR_POWERS]: string } = {
     [MODERATOR_POWERS.NONE]: pgettext("... as in 'moderators powers: None'", "None"),
     [MODERATOR_POWERS.HANDLE_SCORE_CHEAT]: pgettext(
