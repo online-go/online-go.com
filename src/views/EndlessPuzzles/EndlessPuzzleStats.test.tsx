@@ -75,7 +75,6 @@ test("the change appears first, then the numbers count, and the change stays aft
     expect(counting).toBeGreaterThan(1500);
     expect(counting).toBeLessThan(1512);
     expect(row().streak).toHaveTextContent("5");
-    expect(row().streak).toHaveClass("bump");
 
     advance(COUNT_MS);
     expect(row().points).toBe("1,305");
@@ -85,7 +84,6 @@ test("the change appears first, then the numbers count, and the change stays aft
         { text: "+12", className: "delta up" },
     ]);
     expect(row().streak).toHaveTextContent("5");
-    expect(row().streak).not.toHaveClass("bump");
 });
 
 test("a panel that mounts again after the animation shows the end, with no new count", () => {

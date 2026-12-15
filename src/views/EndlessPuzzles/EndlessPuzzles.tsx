@@ -155,9 +155,9 @@ function retransformMoves(
     return transformPacked(
         new PuzzleTransform(to),
         board.puzzle,
-        untransformMoves(moves, from, width ?? 19),
-        width ?? 19,
-        height ?? 19,
+        untransformMoves(moves, from, width),
+        width,
+        height,
     );
 }
 
@@ -580,7 +580,12 @@ export function EndlessPuzzles(): React.ReactElement {
                     if (!currentRef.current) {
                         setPhase("error");
                     } else {
-                        // After a void result the old board is still up; offer Next again.
+                        // The old board is still up, for example after a void result or a
+                        // browser Back: put its id back in the address, and offer Next again.
+                        const path = puzzlePath(currentRef.current.puzzle.id);
+                        if (pathnameRef.current !== path) {
+                            void navigateRef.current(path, { replace: true });
+                        }
                         setPhase((p) => (p === "submitting" ? "finished" : p));
                     }
                 });
@@ -669,7 +674,11 @@ export function EndlessPuzzles(): React.ReactElement {
                     setModDetail(detail);
                 }
             })
-            .catch(errorAlerter);
+            .catch((err: unknown) => {
+                if (!cancelled) {
+                    errorAlerter(err);
+                }
+            });
         return () => {
             cancelled = true;
         };
@@ -1053,10 +1062,10 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const goban = controller.goban;
     const finished = phase === "finished";
-    const signedIn = current.attemptId !== null;
+    const hasAttempt = current.attemptId !== null;
     const movingOn = canMoveOn(current);
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
-    const canRate = signedIn && result !== null && offerNext;
+    const canRate = hasAttempt && result !== null && offerNext;
     const atStart = !goban.engine.cur_move.parent;
     /** A puzzle the player solved before, not answered yet this time. */
     const solvedBefore = current.solvedAt !== null && phase === "playing";
@@ -1275,7 +1284,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 onClick={next}
             />
 
-            {signedIn && (
+            {hasAttempt && (
                 <GobanView.Tab
                     id="puzzle-report"
                     icon="flag"

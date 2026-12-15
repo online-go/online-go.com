@@ -89,8 +89,6 @@ function streakLabel(
             effect = " leaving";
         } else if (change.runBefore === 0) {
             effect = " appearing";
-        } else if (run > change.runBefore) {
-            effect = " bump";
         }
     }
     if (shown < 1) {
@@ -115,9 +113,9 @@ function streakLabel(
 
 /**
  * The player's points and puzzle rating, in one row at the bottom of the panel, with the
- * streak next to the points. A click shows each on its own line, with a label. After a rated result the change appears next to
- * each number, then the numbers count to their new values. The change stays until the next
- * puzzle.
+ * streak next to the points. A click shows each on its own line, with a label. After a rated
+ * result the change appears next to each number, then the numbers count to their new values.
+ * The change stays until the next puzzle.
  */
 export function EndlessPuzzleStats({
     stats,

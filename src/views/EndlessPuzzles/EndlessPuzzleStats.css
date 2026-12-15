@@ -91,10 +91,6 @@
             animation: EndlessPuzzleStats-appear 0.3s ease-out;
         }
 
-        &.bump {
-            animation: EndlessPuzzleStats-bump 0.4s ease-out;
-        }
-
         &.leaving {
             animation: EndlessPuzzleStats-leave 0.4s ease-in forwards;
         }
@@ -116,13 +112,6 @@
     to {
         opacity: 1;
         transform: scale(1);
-    }
-}
-
-/* One pop when the run goes up; it does not repeat. */
-@keyframes EndlessPuzzleStats-bump {
-    50% {
-        transform: scale(1.3);
     }
 }
 

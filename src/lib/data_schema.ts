@@ -28,6 +28,7 @@ import type { TimeControl, TimeControlTypes } from "@/components/TimeControl";
 import type { JosekiFilter } from "@/components/JosekiVariationFilter";
 import type { Challenge } from "@/lib/challenge_utils";
 import type { PeerReviewConfig } from "@/views/PeerReview/types";
+import type { AnonymousRating } from "@/lib/endless_puzzles";
 
 type TimeControlSpeed = TimeControlTypes.TimeControlSpeed;
 type TimeControlSystem = TimeControlTypes.TimeControlSystem;
@@ -332,7 +333,7 @@ export interface DataSchema
     "announcement.last-type": string;
     "announcement.last-duration": number;
     "demo.settings": DemoSettings;
-    "endless-puzzles.anonymous-rating": { rating: number; deviation: number };
+    "endless-puzzles.anonymous-rating": AnonymousRating;
 
     "preferred-game-settings": rest_api.ChallengeDetails[];
 

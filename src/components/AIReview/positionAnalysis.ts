@@ -130,12 +130,7 @@ export function drawAnalysis(
         }
         // only show numbers for well explored moves
         // show number for AI choice and played moves[0] as well
-        if (
-            mv &&
-            (i === 0 ||
-                //true || // debugging
-                branch.visits >= Math.min(50, 0.1 * total_visits))
-        ) {
+        if (mv && (i === 0 || branch.visits >= Math.min(50, 0.1 * total_visits))) {
             if (parseFloat(key).toPrecision(2).length < key.length) {
                 key = parseFloat(key).toPrecision(2);
             }

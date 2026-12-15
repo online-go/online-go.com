@@ -252,8 +252,15 @@ export function Report(props: ReportProperties): React.ReactElement {
         .filter((x) => has_moderator_powers || !x.cm_only)
         // malicious_report is offered only while viewing a score-cheating report
         .filter((x) => x.type !== "malicious_report" || source_report_type === "score_cheating")
-        // endless_puzzle is offered only when a puzzle is being reported
+        // endless_puzzle is offered only when a puzzle is being reported, and a puzzle
+        // with no player is reported only as a puzzle
         .filter((x) => x.type !== "endless_puzzle" || reported_endless_puzzle_id !== undefined)
+        .filter(
+            (x) =>
+                x.type === "endless_puzzle" ||
+                reported_endless_puzzle_id === undefined ||
+                !!reported_user_id,
+        )
         .filter((x) => !isSandbaggingReportType(x.type) || x.type === sandbagging_type);
 
     // A type the dialog does not offer counts as no selection, whether a caller

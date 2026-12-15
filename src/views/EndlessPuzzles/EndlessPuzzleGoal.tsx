@@ -46,6 +46,8 @@ export function EndlessPuzzleGoal({
     return (
         <span
             className="EndlessPuzzleGoal reveal"
+            role="button"
+            aria-pressed={revealed}
             tabIndex={0}
             title={pgettext(
                 "Endless puzzles: tooltip of the goal when the marked stones show only on hover",
