@@ -28,8 +28,7 @@ import * as data from "@/lib/data";
 import { dup } from "@/lib/misc";
 import { get, post } from "@/lib/requests";
 import { pgettext } from "@/lib/translate";
-import { Glicko2Entry, glicko2_update } from "@/views/RatingCalculator/glicko2";
-import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
+import { Glicko2Entry, glicko2_update } from "@/lib/glicko2";
 
 export type EndlessDifficulty = "easier" | "normal" | "harder";
 export type EndlessGoal = "live" | "kill" | "race" | "gain";
@@ -156,6 +155,13 @@ export interface ResultResponse {
     stats?: EndlessStats;
 }
 
+/** The position flips of a board as shown, in the shape of the puzzle page's `TransformSettings`. */
+export interface PositionTransform {
+    transform_x: boolean;
+    transform_h: boolean;
+    transform_v: boolean;
+}
+
 export interface AnonymousRating {
     rating: number;
     deviation: number;
@@ -181,7 +187,7 @@ export interface AttemptFinish {
     /** The packed moves as played on the board on screen. */
     moves: string;
     /** The transform applied to the board on screen. */
-    transform: TransformSettings;
+    transform: PositionTransform;
     /** True when goban reported a correct answer. */
     solved: boolean;
     hintUsed: boolean;
@@ -280,7 +286,7 @@ export async function fetchPuzzle(puzzleId: number): Promise<NextResponse> {
     return getNext({ puzzle_id: puzzleId });
 }
 
-export async function postResult(
+async function postResult(
     attemptId: number,
     moves: string,
     hintUsed: boolean,
@@ -348,7 +354,7 @@ export async function retirePuzzle(
  * inverse applies the flips in the opposite order and transposes last.
  * Assumes a square board of the given `size`.
  */
-export function untransformMoves(moves: string, settings: TransformSettings, size: number): string {
+export function untransformMoves(moves: string, settings: PositionTransform, size: number): string {
     return encodeMoves(
         decodeMoves(moves, size, size).map(({ x, y }) => {
             if (settings.transform_v) {
