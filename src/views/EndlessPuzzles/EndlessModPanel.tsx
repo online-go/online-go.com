@@ -22,7 +22,7 @@ import { errorAlerter } from "@/lib/misc";
 import { rank_deviation, rank_to_rating, rankString } from "@/lib/rank_utils";
 import {
     EndlessModerationDetail,
-    EndlessPuzzleState,
+    stateLabel,
     EndlessRetireReason,
     fetchNextPuzzleId,
     retirePuzzle,
@@ -46,17 +46,6 @@ interface EndlessModPanelProps {
     treeShown: boolean;
     onToggleTree: (shown: boolean) => void;
     moveTreeRef: (container: Resizable | null) => void;
-}
-
-function stateLabel(state: EndlessPuzzleState): string {
-    switch (state) {
-        case "calibrating":
-            return pgettext("State of an endless puzzle", "Calibrating");
-        case "active":
-            return pgettext("State of an endless puzzle", "Active");
-        case "retired":
-            return pgettext("State of an endless puzzle", "Retired");
-    }
 }
 
 /** The moderator tools for the puzzle on the board of the endless puzzles page. */
