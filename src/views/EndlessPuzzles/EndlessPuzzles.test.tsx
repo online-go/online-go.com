@@ -370,7 +370,7 @@ test("an empty pool shows a message and no error", async () => {
     expect(errorAlerter).not.toHaveBeenCalled();
 });
 
-test("only the first answer is recorded", async () => {
+test("only the first answer is recorded, and a later correct answer does not say Not solved", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "failed", rank: 19 });
     renderPage();
@@ -381,7 +381,9 @@ test("only the first answer is recorded", async () => {
         lastGoban().emit("puzzle-correct-answer");
     });
 
-    expect(await screen.findByText("Not solved")).toBeInTheDocument();
+    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
+    expect(screen.getByText("Correct!")).toBeInTheDocument();
+    expect(screen.queryByText("Not solved")).not.toBeInTheDocument();
     expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, moves: "aa", solved: false, hintUsed: false }),
@@ -467,6 +469,44 @@ test("Try again goes back to just before the wrong move, not to the start", asyn
 function boardDiv(): HTMLElement {
     return (mockConfigs[mockConfigs.length - 1] as GobanRendererConfig).board_div as HTMLElement;
 }
+
+test("a click on the Incorrect banner tries again too", async () => {
+    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
+    mockFinishAttempt.mockResolvedValue({
+        outcome: "failed",
+        rating_before: 1500,
+        rating_after: 1450,
+    });
+    renderPage();
+    await screen.findByText("Capture the stones");
+    const goban = lastGoban();
+    const gobansBefore = mockGobans.length;
+    const node = (player: number, parent: object | null, correct_answer = false) => ({
+        ...goban.engine.cur_move,
+        player,
+        parent,
+        correct_answer,
+        branches: [] as object[],
+    });
+    const root = node(0, null);
+    const b1 = node(1, root);
+    const w1 = node(2, b1);
+    const b2 = node(1, w1, true);
+    const wrong = node(1, w1);
+    root.branches.push(b1);
+    b1.branches.push(w1);
+    w1.branches.push(b2, wrong);
+    (goban.engine as { cur_move: unknown }).cur_move = wrong;
+
+    act(() => {
+        goban.emit("puzzle-wrong-answer");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Incorrect/ }));
+
+    expect(goban.engine.cur_move).toBe(w1);
+    expect(mockGobans).toHaveLength(gobansBefore);
+    expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
+});
 
 test("after a wrong answer the board takes no moves, until Explore answer or Try again", async () => {
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);

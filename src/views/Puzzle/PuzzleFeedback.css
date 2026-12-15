@@ -45,8 +45,28 @@
     }
 
     .incorrect {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin: 0;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
         background-color: var(--reject);
         color: var(--colored-background-fg);
+        line-height: inherit;
+        cursor: pointer;
+
+        &:before {
+            display: none;
+        }
+
+        &:hover,
+        &:focus-visible {
+            filter: none;
+            background-color: var(--reject);
+            color: var(--colored-background-fg);
+        }
     }
 
     .try-again {

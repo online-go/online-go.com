@@ -35,7 +35,10 @@ interface PuzzleFeedbackProps {
     children?: React.ReactNode;
 }
 
-/** The Correct! / Incorrect / Try again feedback and the puzzle and move text. */
+/**
+ * The Correct! / Incorrect / Try again feedback and the puzzle and move text. A click on
+ * "Correct!" goes to the next puzzle; a click on "Incorrect" tries again.
+ */
 export function PuzzleFeedback({
     goban,
     show_correct,
@@ -62,9 +65,9 @@ export function PuzzleFeedback({
 
             {(show_wrong || null) && (
                 <>
-                    <div className="incorrect">
+                    <button type="button" className="incorrect" onClick={onTryAgain}>
                         <i className="fa fa-times-circle-o reject-text"></i> {_("Incorrect")}
-                    </div>
+                    </button>
                     <div className="try-again">
                         <button className="try-again-button" onClick={onTryAgain}>
                             <i className="fa fa-refresh"></i> {_("Try again")}
