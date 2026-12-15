@@ -45,9 +45,9 @@ function notRatedText(casual: EndlessCasualReason): string {
 }
 
 /**
- * The result of the first try: solved or not. The outcome line is left out when the banner
- * above already says the same. An attempt that is not rated says why. The stats row of the
- * panel shows the rating change.
+ * The result of the first try: solved or not. The outcome line shows only when no Correct!
+ * or Incorrect banner is shown above. An attempt that is not rated says why. The stats row
+ * of the panel shows the rating change.
  */
 export function EndlessPuzzleResult({
     result,
@@ -55,12 +55,11 @@ export function EndlessPuzzleResult({
     casual,
 }: EndlessPuzzleResultProps): React.ReactElement {
     const solved = result?.outcome === "solved";
-    const bannerSaysOutcome = feedback === (solved ? "correct" : "wrong");
 
     return (
         <div className="EndlessPuzzleResult">
             {result ? (
-                !bannerSaysOutcome && (
+                feedback === null && (
                     <div className={"outcome " + (solved ? "solved" : "failed")}>
                         <i
                             className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")}
