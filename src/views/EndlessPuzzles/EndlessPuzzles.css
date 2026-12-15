@@ -47,17 +47,3 @@
         }
     }
 }
-
-.EndlessPuzzles-page {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 1rem;
-    padding: 2rem 1rem;
-
-    .actions {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-    }
-}
