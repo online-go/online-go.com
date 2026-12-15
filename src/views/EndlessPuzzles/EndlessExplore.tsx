@@ -31,30 +31,24 @@ interface EndlessExploreProps {
     onLeave: () => void;
 }
 
-function statusText({ status }: ExploreState): string[] {
-    const lines: string[] = [];
+/** The line that says what the analysis is waiting for; null when it is drawn. */
+function statusText({ status }: ExploreState): string | null {
     switch (status) {
         case "analyzing":
-            lines.push(pgettext("Endless puzzles: waiting for the AI analysis", "Analyzing..."));
-            break;
+            return pgettext("Endless puzzles: waiting for the AI analysis", "Analyzing...");
         case "disconnected":
-            lines.push(
-                pgettext(
-                    "Endless puzzles: the AI server is not connected",
-                    "The AI server is not connected.",
-                ),
+            return pgettext(
+                "Endless puzzles: the AI server is not connected",
+                "The AI server is not connected.",
             );
-            break;
         case "failed":
-            lines.push(
-                pgettext(
-                    "Endless puzzles: the AI server did not analyze the position",
-                    "The AI could not analyze this position.",
-                ),
+            return pgettext(
+                "Endless puzzles: the AI server did not analyze the position",
+                "The AI could not analyze this position.",
             );
-            break;
+        case "ready":
+            return null;
     }
-    return lines;
 }
 
 /** The Explore answer button of a finished endless puzzle, and the AI analysis status. */
@@ -68,13 +62,10 @@ export function EndlessExplore({
     const [offerShown, setOfferShown] = React.useState(false);
 
     if (exploring) {
+        const status = statusText(state);
         return (
             <div className="EndlessExplore">
-                {statusText(state).map((line) => (
-                    <div key={line} className="status">
-                        {line}
-                    </div>
-                ))}
+                {status && <div className="status">{status}</div>}
                 <button onClick={onLeave}>
                     {pgettext(
                         "Endless puzzles: leave the AI analysis and go back to the puzzle",

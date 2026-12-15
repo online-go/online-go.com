@@ -23,7 +23,6 @@
 
 import * as preferences from "@/lib/preferences";
 import { JGOFNumericPlayerColor, ColoredCircle, MoveTree, GobanRenderer, JGOFMove } from "goban";
-import { trimMaxMoves } from "./utils";
 import { resolveQualityPalette, withAlpha } from "./generateHeatmapAndMarks";
 
 /** One line the AI read, its first move first. */
@@ -53,8 +52,8 @@ export function stringifyBoardState(move: MoveTree): string {
     return move.state.board.reduce((a, b) => a + b.reduce((a, b) => a + b, ""), "");
 }
 
+/** Removes the heatmap and the circle of a drawn analysis. */
 export function clearAnalysis(goban: GobanRenderer) {
-    goban.setMarks({}, true); /* draw the remaining AI sequence as ghost marks, if any */
     goban.setHeatmap(undefined, true);
     goban.setColoredCircles([], false);
 }
@@ -87,17 +86,10 @@ export function drawAnalysis(
 
     const total_visits = branches.reduce((a: number, b) => a + b.visits, 0);
 
-    let marks: { [mark: string]: string } = {};
     const colored_circles: ColoredCircle[] = [];
-    let heatmap: Array<Array<number>> | null = null;
-    heatmap = [];
-    for (let y = 0; y < goban.engine.height; y++) {
-        const r: number[] = [];
-        for (let x = 0; x < goban.engine.width; x++) {
-            r.push(0);
-        }
-        heatmap.push(r);
-    }
+    const heatmap: number[][] = Array.from({ length: goban.engine.height }, () =>
+        Array(goban.engine.width).fill(0),
+    );
     for (let i = 0; i < branches.length; ++i) {
         const branch = branches[i];
         const mv = branch.moves[0];
@@ -130,7 +122,7 @@ export function drawAnalysis(
         }
         // only show numbers for well explored moves
         // show number for AI choice and played moves[0] as well
-        if (mv && (i === 0 || branch.visits >= Math.min(50, 0.1 * total_visits))) {
+        if (i === 0 || branch.visits >= Math.min(50, 0.1 * total_visits)) {
             if (parseFloat(key).toPrecision(2).length < key.length) {
                 key = parseFloat(key).toPrecision(2);
             }
@@ -153,12 +145,7 @@ export function drawAnalysis(
         }
     }
 
-    // Reduce moves shown to the variation-move-count from settings
-    marks = trimMaxMoves(marks);
-
     try {
-        /* draw the remaining AI sequence as ghost marks, if any */
-        goban.setMarks(marks, true, true);
         goban.setHeatmap(heatmap, true);
         goban.setColoredCircles(colored_circles, false);
     } catch (e) {
