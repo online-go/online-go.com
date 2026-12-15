@@ -293,7 +293,7 @@ export async function postRating(attemptId: number, stars: number): Promise<void
     await post(`${BASE}/attempts/${attemptId}/rate`, { stars });
 }
 
-export type EndlessPuzzleState = "calibrating" | "active" | "reverifying" | "retired";
+export type EndlessPuzzleState = "calibrating" | "active" | "retired";
 
 /** The reasons the moderator panel's quick retire buttons store. */
 export type EndlessRetireReason = "trivial" | "wrong";

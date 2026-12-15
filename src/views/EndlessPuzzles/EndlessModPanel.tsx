@@ -54,8 +54,6 @@ function stateLabel(state: EndlessPuzzleState): string {
             return pgettext("State of an endless puzzle", "Calibrating");
         case "active":
             return pgettext("State of an endless puzzle", "Active");
-        case "reverifying":
-            return pgettext("State of an endless puzzle", "Reverifying");
         case "retired":
             return pgettext("State of an endless puzzle", "Retired");
     }
