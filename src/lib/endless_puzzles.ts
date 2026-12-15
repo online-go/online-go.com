@@ -27,7 +27,6 @@ import {
 import * as data from "@/lib/data";
 import { dup } from "@/lib/misc";
 import { get, post } from "@/lib/requests";
-import { rating_to_rank } from "@/lib/rank_utils";
 import { pgettext } from "@/lib/translate";
 import { Glicko2Entry, glicko2_update } from "@/views/RatingCalculator/glicko2";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
@@ -100,9 +99,6 @@ export interface EndlessPuzzle {
     retired?: boolean;
 }
 
-/** The rated solves in a day that earn the daily bonus, as on the server. */
-export const DAILY_BONUS_SOLVES = 3;
-
 /** A signed-in player's points totals. */
 export interface EndlessStats {
     /** The points total. It only goes up. */
@@ -152,8 +148,6 @@ export interface ResultResponse {
     rating_after?: number;
     /** The player's rating deviation after the attempt. */
     deviation_after?: number;
-    rank?: number;
-    puzzle_rank?: number;
     /** True when the attempt was not rated; there are no rating fields then. */
     casual?: boolean;
     /** For a signed-in player's rated attempt: the points it earned. */
@@ -388,7 +382,6 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
             rating_before: before.rating,
             rating_after: after.rating,
             deviation_after: after.deviation,
-            rank: rating_to_rank(after.rating),
         };
     }
     return postResult(

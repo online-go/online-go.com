@@ -139,3 +139,10 @@ test("endless_puzzle is not offered without a puzzle id", async () => {
     await waitFor(() => expect(offeredTypes().length).toBeGreaterThan(0));
     expect(offeredTypes()).not.toContain("endless_puzzle");
 });
+
+test("a puzzle report with no player offers only the puzzle category", async () => {
+    render(<Report reported_endless_puzzle_id={42} report_type="endless_puzzle" />);
+
+    await screen.findByRole("button", { name: "Report Puzzle" });
+    expect(offeredTypes()).toEqual(["endless_puzzle"]);
+});

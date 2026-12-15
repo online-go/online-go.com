@@ -57,7 +57,6 @@ import { Moderator } from "@moderator-ui/Moderator";
 import { ObserveGames } from "@/views/ObserveGames";
 import { Puzzle } from "@/views/Puzzle";
 import { PuzzleList } from "@/views/PuzzleList";
-import { EndlessPuzzles } from "@/views/EndlessPuzzles";
 import { PuzzleCollectionList, PuzzleCollection } from "@/views/PuzzleCollection";
 import { Supporter } from "@/views/Supporter";
 import { Tournament } from "@/views/Tournament";
@@ -126,6 +125,18 @@ function LearningHubWithLoading() {
             }
         >
             <LearningHub />
+        </React.Suspense>
+    );
+}
+
+const EndlessPuzzles = React.lazy(() =>
+    import("@/views/EndlessPuzzles/EndlessPuzzles").then((m) => ({ default: m.EndlessPuzzles })),
+);
+
+function EndlessPuzzlesWithLoading() {
+    return (
+        <React.Suspense fallback={<Loading />}>
+            <EndlessPuzzles />
         </React.Suspense>
     );
 }
@@ -433,8 +444,8 @@ export const routes = (
                 />
                 <Route path="/ladders" element={<LadderList />} />
                 <Route path="/ladder/:ladder_id" element={<Ladder />} />
-                <Route path="/puzzles/endless" element={<EndlessPuzzles />} />
-                <Route path="/puzzles/endless/:puzzle_id" element={<EndlessPuzzles />} />
+                <Route path="/puzzles/endless" element={<EndlessPuzzlesWithLoading />} />
+                <Route path="/puzzles/endless/:puzzle_id" element={<EndlessPuzzlesWithLoading />} />
                 <Route path="/puzzles" element={<PuzzleList />} />
                 <Route path="/puzzle/:puzzle_id" element={<Puzzle />} />
                 <Route path="/puzzle-collections/:player_id" element={<PuzzleCollectionList />} />

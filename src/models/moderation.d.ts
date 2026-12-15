@@ -140,7 +140,7 @@ declare namespace rest_api {
             source: string;
             report_type: ReportType;
             reporting_user: PlayerCacheEntry;
-            reported_user: PlayerCacheEntry;
+            reported_user: PlayerCacheEntry | null;
             reported_is_banned?: boolean; // only full mods and empowered CMs get this
             reported_game: number;
             reported_game_white?: number;
