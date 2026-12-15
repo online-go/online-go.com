@@ -20,11 +20,14 @@ import { pgettext } from "@/lib/translate";
 import { EndlessCasualReason, ResultResponse } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleResult.css";
 
+/** The Correct! or Incorrect banner shown for the position on the board. */
+export type Feedback = "correct" | "wrong" | null;
+
 interface EndlessPuzzleResultProps {
     /** Null when the result could not be recorded. */
     result: ResultResponse | null;
     /** The Correct! or Incorrect banner shown above, if any. */
-    feedback: "correct" | "wrong" | null;
+    feedback: Feedback;
     /** Why the attempt is not rated; null when it is. */
     casual: EndlessCasualReason | null;
 }
