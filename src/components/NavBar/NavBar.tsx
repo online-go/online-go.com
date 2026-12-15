@@ -44,6 +44,7 @@ import { OmniSearch } from "./OmniSearch";
 import { Hamburger } from "./Hamburger";
 import { forwardRef, useId, useState } from "react";
 import { MODERATOR_POWERS } from "@/lib/moderation";
+import { endlessPuzzlesVisible } from "@/lib/endless_puzzles_rollout";
 import { openDemoBoardModal } from "../DemoBoardModal";
 import { usePeerReviewAvailability } from "@/views/PeerReview/usePeerReviewAvailability";
 import "./NavBar.css";
@@ -78,10 +79,12 @@ export function NavBar(): React.ReactElement {
     const [force_nav_close, setForceNavClose] = React.useState(false);
     const [banned_user_id] = useData("appeals.banned_user_id");
     const peerReviewAvailable = usePeerReviewAvailability().available;
+    const showEndlessPuzzles = endlessPuzzlesVisible(user);
     const canModerateEndlessPuzzles =
-        user.is_moderator ||
-        user.is_superuser ||
-        (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0;
+        showEndlessPuzzles &&
+        (user.is_moderator ||
+            user.is_superuser ||
+            (user.moderator_powers & MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES) !== 0);
 
     const { registerTargetItem } = React.useContext(DynamicHelp.Api);
 
@@ -217,27 +220,37 @@ export function NavBar(): React.ReactElement {
                                 to="/supporter"
                                 icon={<i className="fa fa-star" />}
                             />
-                            <MenuLink
-                                title={pgettext(
-                                    "Navigation menu link to endless puzzles",
-                                    "Puzzles",
-                                )}
-                                to="/puzzles/endless"
-                                icon={<i className="fa fa-puzzle-piece" />}
-                            />
-                            <MenuLink
-                                title={pgettext(
-                                    "Navigation menu link to the list of puzzle collections",
-                                    "Puzzle Collections",
-                                )}
-                                to="/puzzles"
-                                icon={
-                                    <span className="puzzle-collections-icon">
-                                        <i className="fa fa-puzzle-piece" />
-                                        <i className="fa fa-puzzle-piece" />
-                                    </span>
-                                }
-                            />
+                            {showEndlessPuzzles ? (
+                                <>
+                                    <MenuLink
+                                        title={pgettext(
+                                            "Navigation menu link to endless puzzles",
+                                            "Puzzles",
+                                        )}
+                                        to="/puzzles/endless"
+                                        icon={<i className="fa fa-puzzle-piece" />}
+                                    />
+                                    <MenuLink
+                                        title={pgettext(
+                                            "Navigation menu link to the list of puzzle collections",
+                                            "Puzzle Collections",
+                                        )}
+                                        to="/puzzles"
+                                        icon={
+                                            <span className="puzzle-collections-icon">
+                                                <i className="fa fa-puzzle-piece" />
+                                                <i className="fa fa-puzzle-piece" />
+                                            </span>
+                                        }
+                                    />
+                                </>
+                            ) : (
+                                <MenuLink
+                                    title={_("Puzzles")}
+                                    to="/puzzles"
+                                    icon={<i className="fa fa-puzzle-piece" />}
+                                />
+                            )}
                             {peerReviewAvailable && (
                                 <MenuLink
                                     title={_("Request a peer review")}
