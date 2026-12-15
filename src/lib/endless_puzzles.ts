@@ -301,6 +301,18 @@ export async function postRating(attemptId: number, stars: number): Promise<void
 
 export type EndlessPuzzleState = "calibrating" | "active" | "retired";
 
+/** The name of a puzzle state, as moderators see it. */
+export function stateLabel(state: EndlessPuzzleState): string {
+    switch (state) {
+        case "calibrating":
+            return pgettext("State of an endless puzzle", "Calibrating");
+        case "active":
+            return pgettext("State of an endless puzzle", "Active");
+        case "retired":
+            return pgettext("State of an endless puzzle", "Retired");
+    }
+}
+
 /** The reasons the moderator panel's quick retire buttons store. */
 export type EndlessRetireReason = "trivial" | "wrong";
 
