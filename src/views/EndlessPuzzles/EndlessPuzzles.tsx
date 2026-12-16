@@ -115,7 +115,7 @@ type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform
 
 /**
  * `missing`: there is no puzzle with the key of the link. `sign-in`: a signed-out visitor has
- * done the free puzzles.
+ * done the signed-out puzzles.
  */
 type Phase =
     | "loading"

@@ -1543,7 +1543,7 @@ test("at the end of the taster, a signed-out visitor is asked to sign in or regi
 
     expect(
         await screen.findByText(
-            "You have done the free puzzles. Sign in or create an account to get more puzzles at your strength.",
+            "Sign in or create an account to get more puzzles at your strength.",
         ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign In" })).toHaveAttribute(
@@ -1569,7 +1569,7 @@ test("the end of the taster after a code link takes the address of the page", as
 
     expect(
         await screen.findByText(
-            "You have done the free puzzles. Sign in or create an account to get more puzzles at your strength.",
+            "Sign in or create an account to get more puzzles at your strength.",
         ),
     ).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(/^REPLACE \/puzzles\/endless$/);
