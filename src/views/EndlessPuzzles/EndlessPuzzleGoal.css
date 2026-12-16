@@ -17,3 +17,27 @@
 .EndlessPuzzleGoal.reveal {
     cursor: help;
 }
+
+.EndlessPuzzleGoal-to-play {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    margin-right: 0.6em;
+    font-weight: normal;
+
+    &::before {
+        content: "";
+        width: 0.8em;
+        height: 0.8em;
+        border-radius: 50%;
+        border: 1px solid #888;
+    }
+
+    &.black::before {
+        background: #000;
+    }
+
+    &.white::before {
+        background: #fff;
+    }
+}
