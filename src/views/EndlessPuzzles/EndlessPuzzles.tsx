@@ -870,12 +870,9 @@ export function EndlessPuzzles(): React.ReactElement {
         return (
             <EndlessPuzzlesStatusPage
                 status={
-                    phase === "loading" ||
-                    phase === "empty" ||
-                    phase === "missing" ||
-                    phase === "sign-in"
-                        ? phase
-                        : "error"
+                    phase === "playing" || phase === "submitting" || phase === "finished"
+                        ? "error"
+                        : phase
                 }
                 difficulty={difficulty}
                 onDifficultyChange={changeDifficulty}
