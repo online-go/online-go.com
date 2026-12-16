@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import type { GobanRendererConfig } from "goban";
+import { GobanConfig, GobanRendererConfig, MoveTreeJson, TestGoban } from "goban";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
     MemoryRouter,
@@ -145,13 +145,25 @@ class MockGoban {
     deleteCustomMark() {}
 }
 
+/** The goban engine with a goban that draws nothing; a test can tap on it. */
+class MockRealGoban extends TestGoban {
+    click(x: number, y: number) {
+        this.tapAtImpl(x, y, false, false, false, 0);
+    }
+}
+
 const mockGobans: MockGoban[] = [];
 const mockConfigs: unknown[] = [];
+/** The boards built use MockRealGoban; else MockGoban. */
+let mockRealGoban = false;
 
 jest.mock("@/lib/GobanController", () => ({
     GobanController: class {
-        goban = new MockGoban();
-        constructor(config: unknown) {
+        goban: MockGoban;
+        constructor(config: GobanConfig) {
+            this.goban = mockRealGoban
+                ? (new MockRealGoban(config) as unknown as MockGoban)
+                : new MockGoban();
             mockGobans.push(this.goban);
             mockConfigs.push(config);
         }
@@ -367,6 +379,7 @@ async function openByNumber(id: number) {
 
 beforeEach(() => {
     mockGobans.length = 0;
+    mockRealGoban = false;
     // Requests the tests do not serve, such as the user config refresh, never answer.
     mockGet.mockReset().mockReturnValue(new Promise(() => undefined));
     mockPost.mockReset();
@@ -542,29 +555,6 @@ test("a correct answer leaves the board open", async () => {
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
     expect(boardDiv()).not.toHaveClass("locked");
     expect(lastGoban().disableStonePlacement).not.toHaveBeenCalled();
-});
-
-test("Try again while exploring stops exploring, then goes back to just before the wrong move", async () => {
-    mockFinishAttempt.mockResolvedValue(RATED_MISS);
-    await showPuzzle();
-    const goban = lastGoban();
-    const engine = goban.engine as { cur_move: unknown; jumpTo: jest.Mock };
-    engine.jumpTo.mockImplementation((move: unknown) => {
-        engine.cur_move = move;
-    });
-    const { node, w1, wrong } = wrongMoveTree(goban);
-    const explored = node(2, wrong);
-    wrong.branches.push(explored);
-    emit("puzzle-wrong-answer");
-    fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
-    engine.cur_move = explored;
-
-    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
-
-    expect(aiMessages()).toContain("ai-analyze-unsubscribe");
-    expect(goban.setMode).toHaveBeenLastCalledWith("puzzle", true);
-    expect(screen.queryByRole("button", { name: "Stop exploring" })).not.toBeInTheDocument();
-    expect(engine.cur_move).toBe(w1);
 });
 
 test("a void result says so and loads the next puzzle in place of it in the history", async () => {
@@ -1142,8 +1132,10 @@ describe("exploring a zoomed board", () => {
     test("leaving explore zooms back in", async () => {
         await exploreZoomed();
         analysis(8, 8);
+        const boards = mockConfigs.length;
         fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
+        expect(mockConfigs).toHaveLength(boards + 1);
+        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
     });
 });
 
@@ -1182,7 +1174,7 @@ test("leaving explore mode, and Next, unsubscribe from the analysis", async () =
     fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
 
     expect(unsubscribed()).toEqual([["ai-analyze-unsubscribe", { channel_id: first }]]);
-    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle", true);
+    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle");
     expect(screen.getByText("Incorrect")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
@@ -1211,7 +1203,7 @@ test("if Next fails while exploring, exploring goes on", async () => {
     expect(enabledNextButtons()).not.toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle", true);
+    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle");
 });
 
 test("the address gets the code of a rated puzzle, with no new history entry", async () => {
@@ -1744,4 +1736,133 @@ test("a signed-out visitor's rated result shows no rating change and posts nothi
     expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
     expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
+});
+
+describe("with the goban engine", () => {
+    /*
+     * Black plays E5, White replies F5 at once, then Black E6 is correct. Black A9 is wrong,
+     * and White B9 refutes it.
+     */
+    const MOVE_TREE: MoveTreeJson = {
+        x: -1,
+        y: -1,
+        branches: [
+            {
+                x: 4,
+                y: 4,
+                branches: [
+                    {
+                        x: 5,
+                        y: 4,
+                        branches: [
+                            { x: 4, y: 5, correct_answer: true },
+                            { x: 0, y: 0, branches: [{ x: 1, y: 0, wrong_answer: true }] },
+                        ],
+                    },
+                ],
+            },
+        ],
+    };
+
+    function realGoban(): MockRealGoban {
+        return lastGoban() as unknown as MockRealGoban;
+    }
+
+    function moves(): string {
+        return realGoban().engine.cur_move.getMoveStringToThisPoint();
+    }
+
+    /** Taps on the board, then waits for any automatic reply. */
+    async function play(x: number, y: number) {
+        act(() => realGoban().click(x, y));
+        await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+    }
+
+    async function showRealPuzzle() {
+        mockRealGoban = true;
+        preferences.set("puzzle.randomize.color", false);
+        preferences.set("puzzle.randomize.transform", false);
+        const puzzle = SIGNED_IN_NEXT.puzzle;
+        mockFetchNext.mockResolvedValue({
+            ...SIGNED_IN_NEXT,
+            puzzle: { ...puzzle, content: { ...puzzle.content, move_tree: MOVE_TREE } },
+        });
+        mockFinishAttempt.mockResolvedValue(RATED_MISS);
+        await showPuzzle();
+    }
+
+    test("Try again goes back to just before the wrong move, after the refutation", async () => {
+        await showRealPuzzle();
+        await play(4, 4);
+        expect(moves()).toBe("eefe");
+        await play(0, 0);
+        expect(moves()).toBe("eefeaaba");
+        expect(await screen.findByText("Incorrect")).toBeInTheDocument();
+
+        fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+
+        expect(moves()).toBe("eefe");
+    });
+
+    test("Try again after a wrong move with no reply goes back to just before it", async () => {
+        await showRealPuzzle();
+        await play(4, 4);
+        await play(8, 8);
+        expect(moves()).toBe("eefeii");
+        await screen.findByText("Incorrect");
+
+        fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+
+        expect(moves()).toBe("eefe");
+    });
+
+    test("the left arrow takes back the solver's move with the reply to it", async () => {
+        await showRealPuzzle();
+        await play(4, 4);
+        expect(moves()).toBe("eefe");
+
+        act(() => {
+            fireEvent.keyDown(document.body, { keyCode: 37 });
+        });
+
+        expect(moves()).toBe("");
+    });
+
+    test("Try again while exploring leaves explore mode, then goes back to just before the wrong move", async () => {
+        await showRealPuzzle();
+        await play(4, 4);
+        await play(0, 0);
+        await screen.findByText("\u221250");
+        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+        await play(2, 0);
+        expect(moves()).toBe("eefeaabaca");
+
+        fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+
+        expect(aiMessages()).toContain("ai-analyze-unsubscribe");
+        expect(screen.queryByRole("button", { name: "Stop exploring" })).not.toBeInTheDocument();
+        expect(moves()).toBe("eefe");
+        expect(realGoban().mode).toBe("puzzle");
+    });
+
+    test("a move added in explore mode is not a reply after leaving it", async () => {
+        await showRealPuzzle();
+        await play(6, 6);
+        await screen.findByText("\u221250");
+        expect(moves()).toBe("gg");
+
+        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+        await play(7, 7);
+        expect(moves()).toBe("gghh");
+        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+        expect(moves()).toBe("gg");
+        expect(screen.getByText("Incorrect")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+        expect(moves()).toBe("");
+
+        await play(6, 6);
+
+        expect(moves()).toBe("gg");
+        expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    });
 });
