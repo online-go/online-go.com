@@ -34,7 +34,6 @@ interface EndlessPuzzlesStatusPageProps {
     showDifficulty: boolean;
     /** True while a puzzle is loading. */
     busy: boolean;
-    /** Loads the next puzzle. */
     onLoad: () => void;
 }
 
@@ -75,31 +74,11 @@ export function EndlessPuzzlesStatusPage({
     if (status === "loading") {
         return <div className="EndlessPuzzlesStatusPage" />;
     }
-    const backToPuzzles = (
-        <Link to="/puzzles">{pgettext("Link to the puzzle list", "Back to puzzles")}</Link>
-    );
-    if (status === "sign-in") {
-        return (
-            <div className="EndlessPuzzlesStatusPage">
-                <h2>{pgettext("Page title", "Endless puzzles")}</h2>
-                <p>{message(status)}</p>
-                <div className="actions">
-                    <Link className="btn primary" to="/sign-in#/puzzles/endless">
-                        {pgettext("This is the text on a `login` button", "Sign In")}
-                    </Link>
-                    <Link className="btn" to="/register#/puzzles/endless">
-                        {pgettext("Sign up for an account", "Register")}
-                    </Link>
-                    {backToPuzzles}
-                </div>
-            </div>
-        );
-    }
     return (
         <div className="EndlessPuzzlesStatusPage">
             <h2>{pgettext("Page title", "Endless puzzles")}</h2>
             <p>{message(status)}</p>
-            {showDifficulty && (
+            {showDifficulty && status !== "sign-in" && (
                 <label className="difficulty">
                     {pgettext("Endless puzzle difficulty setting", "Difficulty")}{" "}
                     <select
@@ -115,12 +94,23 @@ export function EndlessPuzzlesStatusPage({
                 </label>
             )}
             <div className="actions">
-                <button onClick={onLoad} disabled={busy}>
-                    {status === "missing"
-                        ? _("Next")
-                        : pgettext("Endless puzzles: load a puzzle again", "Try again")}
-                </button>
-                {backToPuzzles}
+                {status === "sign-in" ? (
+                    <>
+                        <Link className="btn primary" to="/sign-in#/puzzles/endless">
+                            {pgettext("This is the text on a `login` button", "Sign In")}
+                        </Link>
+                        <Link className="btn" to="/register#/puzzles/endless">
+                            {pgettext("Sign up for an account", "Register")}
+                        </Link>
+                    </>
+                ) : (
+                    <button onClick={onLoad} disabled={busy}>
+                        {status === "missing"
+                            ? _("Next")
+                            : pgettext("Endless puzzles: load a puzzle again", "Try again")}
+                    </button>
+                )}
+                <Link to="/puzzles">{pgettext("Link to the puzzle list", "Back to puzzles")}</Link>
             </div>
         </div>
     );

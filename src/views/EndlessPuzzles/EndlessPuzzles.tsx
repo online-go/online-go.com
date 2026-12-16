@@ -397,9 +397,6 @@ export function EndlessPuzzles(): React.ReactElement {
                     }
                     resetPuzzleState();
                     tasterEndRef.current = false;
-                    if (response.puzzle) {
-                        setFromPuzzle(response);
-                    }
                     // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
                     setTreeShown(false);
                     if (!response.puzzle) {
@@ -417,6 +414,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         }
                         return;
                     }
+                    setFromPuzzle(response);
                     const transform = Object.assign(
                         new TransformSettings(),
                         randomTransformFlags(),

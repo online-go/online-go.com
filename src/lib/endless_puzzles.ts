@@ -257,14 +257,6 @@ export async function fetchPuzzle(key: string): Promise<NextResponse> {
     return getNext(/^\d+$/.test(key) ? { puzzle_id: Number(key) } : { code: key });
 }
 
-async function postResult(
-    attemptId: number,
-    moves: string,
-    hintUsed: boolean,
-): Promise<ResultResponse> {
-    return post(`${BASE}/attempts/${attemptId}/result`, { moves, hint_used: hintUsed });
-}
-
 /** Rates the puzzle of a finished attempt, 1 to 5 stars. Rating again replaces the earlier stars. */
 export async function postRating(attemptId: number, stars: number): Promise<void> {
     await post(`${BASE}/attempts/${attemptId}/rate`, { stars });
@@ -367,11 +359,10 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
         data.set(TASTER_DONE_KEY, getTasterDone() + 1);
         return { outcome: solved ? "solved" : "failed" };
     }
-    return postResult(
-        attemptId,
-        untransformMoves(finish.moves, finish.transform, puzzle.content.width),
-        finish.hintUsed,
-    );
+    return post(`${BASE}/attempts/${attemptId}/result`, {
+        moves: untransformMoves(finish.moves, finish.transform, puzzle.content.width),
+        hint_used: finish.hintUsed,
+    });
 }
 
 /** The parts of a goban move tree node that retryPosition reads. */
