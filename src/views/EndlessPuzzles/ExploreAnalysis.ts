@@ -16,6 +16,7 @@
  */
 
 import { GobanBounds, GobanRenderer, JGOFMove, MoveTree } from "goban";
+import * as data from "@/lib/data";
 import { ai_socket } from "@/lib/sockets";
 import { uuid } from "@/lib/misc";
 import {
@@ -67,6 +68,8 @@ export class ExploreAnalysis {
     private readonly cache = new Map<string, PositionAnalysisData>();
     /** Positions with a search in progress on this connection. */
     private readonly searching = new Set<string>();
+    /** Positions the board showed again while their search was in progress. */
+    private readonly asked_again = new Set<string>();
     private readonly failed = new Set<string>();
     private request_timer: ReturnType<typeof setTimeout> | null = null;
     private frame: number | null = null;
@@ -91,6 +94,7 @@ export class ExploreAnalysis {
         ai_socket.on("connect", this.onConnect);
         ai_socket.on("disconnect", this.onDisconnect);
         goban.on("cur_move", this.onMove);
+        data.watch("config.user_jwt", this.onSignIn, false, true);
 
         if (ai_socket.connected) {
             this.subscribe();
@@ -124,6 +128,7 @@ export class ExploreAnalysis {
         ai_socket.off("connect", this.onConnect);
         ai_socket.off("disconnect", this.onDisconnect);
         this.goban.off("cur_move", this.onMove);
+        data.unwatch("config.user_jwt", this.onSignIn);
         if (ai_socket.connected) {
             ai_socket.send("ai-analyze-unsubscribe", { channel_id: this.channel_id });
         }
@@ -141,6 +146,7 @@ export class ExploreAnalysis {
 
     private onConnect = (): void => {
         this.searching.clear();
+        this.asked_again.clear();
         this.failed.clear();
         // The socket authenticates on connect; subscribe after that.
         requestAnimationFrame(() => {
@@ -149,6 +155,19 @@ export class ExploreAnalysis {
                 this.show();
             }
         });
+    };
+
+    /**
+     * The AI socket authenticates again when the user's token changes. A search refused
+     * before that, such as one sent as a guest while the page signed in, can now succeed.
+     */
+    private onSignIn = (): void => {
+        if (this.stopped) {
+            return;
+        }
+        this.failed.clear();
+        this.request();
+        this.show();
     };
 
     private onDisconnect = (): void => {
@@ -194,7 +213,11 @@ export class ExploreAnalysis {
         let move = engine.cur_move;
         const board_string = stringifyBoardState(move);
         const known = this.cache.get(board_string);
-        if ((known && !known.intermediate) || this.searching.has(board_string)) {
+        if (known && !known.intermediate) {
+            return;
+        }
+        if (this.searching.has(board_string)) {
+            this.asked_again.add(board_string);
             return;
         }
         this.searching.add(board_string);
@@ -227,25 +250,33 @@ export class ExploreAnalysis {
             })
             .then((response: PositionAnalysisData | null | undefined) => {
                 this.searching.delete(board_string);
-                if (!response) {
-                    this.onCanceled(board_string);
-                } else if (response.analysis) {
+                if (response?.analysis) {
                     this.onData({ ...response, board_string });
+                } else {
+                    // The server refused the position, for example for a guest.
+                    this.fail(board_string);
                 }
+                this.askAgainIfShown(board_string);
             })
             .catch((error: unknown) => {
+                // The server cancels a search when this connection asks for another position.
                 this.searching.delete(board_string);
                 console.error("ai-analyze-position error", error);
                 this.fail(board_string);
+                this.askAgainIfShown(board_string);
             });
     }
 
     /**
-     * The server cancels a search when this connection asks for another position. The
-     * position is searched again when the board shows it, now or later.
+     * Asks again for a position the board showed again while its search was in progress,
+     * if the board still shows it. Each visit gives at most one more request.
      */
-    private onCanceled(board_string: string): void {
-        if (!this.stopped && board_string === stringifyBoardState(this.goban.engine.cur_move)) {
+    private askAgainIfShown(board_string: string): void {
+        if (
+            this.asked_again.delete(board_string) &&
+            !this.stopped &&
+            board_string === stringifyBoardState(this.goban.engine.cur_move)
+        ) {
             this.request();
         }
     }

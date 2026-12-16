@@ -16,7 +16,7 @@
  */
 
 import type { GobanRenderer } from "goban";
-import "@/lib/data";
+import * as data from "@/lib/data";
 import { ai_socket } from "@/lib/sockets";
 import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
 
@@ -137,7 +137,7 @@ const requested = () => searches.map((s) => s.board_string);
 test("a position whose search was canceled is searched again when the board shows it again", async () => {
     expect(requested()).toEqual([boardString(A)]);
     await goTo(B);
-    searches[0].resolve(null);
+    searches[0].reject(new Error("No data"));
     await jest.advanceTimersByTimeAsync(0);
 
     await goTo(A);
@@ -151,7 +151,7 @@ test("a search canceled while the board is back at its position is asked again",
     await goTo(A);
     expect(requested()).toEqual([boardString(A), boardString(B)]);
 
-    searches[0].resolve(null);
+    searches[0].reject(new Error("No data"));
     await jest.advanceTimersByTimeAsync(0);
 
     expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
@@ -160,7 +160,7 @@ test("a search canceled while the board is back at its position is asked again",
 test("a position with only an intermediate result is searched again on a later visit", async () => {
     sendAnalysis(A, true);
     await goTo(B);
-    searches[0].resolve(null);
+    searches[0].reject(new Error("No data"));
     await jest.advanceTimersByTimeAsync(0);
 
     await goTo(A);
@@ -188,4 +188,38 @@ test("a position with a final result, or a search in progress, is not searched a
     await goTo(B);
 
     expect(requested()).toEqual([boardString(A), boardString(B)]);
+});
+
+test("a refused search fails and is not asked again while the board stays at its position", async () => {
+    searches[0].resolve(null);
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(requested()).toEqual([boardString(A)]);
+    expect(states[states.length - 1]).toEqual({ status: "failed" });
+});
+
+test("a search refused after the board came back to its position is asked once more", async () => {
+    await goTo(B);
+    await goTo(A);
+    searches[0].resolve(null);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
+
+    searches[2].resolve(null);
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
+    expect(states[states.length - 1]).toEqual({ status: "failed" });
+});
+
+test("a refused search is asked again after the user signs in", async () => {
+    searches[0].resolve(null);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(requested()).toEqual([boardString(A)]);
+
+    data.set("config.user_jwt", "signed-in");
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(requested()).toEqual([boardString(A), boardString(A)]);
+    expect(states[states.length - 1]).toEqual({ status: "analyzing" });
 });
