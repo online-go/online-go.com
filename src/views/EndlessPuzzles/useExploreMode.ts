@@ -39,7 +39,8 @@ export function useExploreMode() {
 
     /**
      * Starts the AI analysis on `goban`, which is already in analyze mode. `bounds` is the
-     * zoomed area, or undefined when the board is not zoomed.
+     * zoomed area, or undefined when the board is not zoomed. `onZoomOut` is called when the
+     * analysis zooms the board out to all of the board.
      */
     const start = React.useCallback(
         (
@@ -48,9 +49,10 @@ export function useExploreMode() {
             bounds: GobanBounds | undefined,
             from: MoveTree,
             feedback: Feedback,
+            onZoomOut: () => void,
         ) => {
             ref.current = {
-                analysis: new ExploreAnalysis(goban, channelKey, bounds, setState),
+                analysis: new ExploreAnalysis(goban, channelKey, bounds, setState, onZoomOut),
                 from,
                 feedback,
             };

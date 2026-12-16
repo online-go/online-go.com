@@ -128,18 +128,22 @@ export function groupHighlights(
     });
 }
 
-/** The goban config to play `board`, with the marked stones from the preferences. */
+/**
+ * The goban config to play `board`, with the marked stones from the preferences. The board
+ * shows the zoomed area when zoom is on, unless `zoomedOut`.
+ */
 export function gobanConfig(
     board: EndlessBoard,
     board_div: HTMLDivElement,
     move_tree_container: HTMLElement | undefined,
+    zoomedOut = false,
 ): GobanRendererConfig {
     const puzzle = dup(board.puzzle);
     return {
         ...puzzlePlayConfig(
             puzzle,
             board_div,
-            preferences.get("puzzle.zoom") ? board.bounds : undefined,
+            preferences.get("puzzle.zoom") && !zoomedOut ? board.bounds : undefined,
         ),
         puzzle_description: "",
         puzzle_player_move_mode: puzzle.puzzle_player_move_mode ?? "free",

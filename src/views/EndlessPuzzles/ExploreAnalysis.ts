@@ -78,16 +78,18 @@ export class ExploreAnalysis {
     private zoomed_out = false;
 
     /**
-     * @param bounds The area shown when the board is zoomed, or undefined. While the AI's
-     *   final choice (the blue move) for the position on the board is outside this area,
-     *   the board shows all of the board.
+     * @param bounds The area shown when the board is zoomed, or undefined. When the AI's
+     *   final choice (the blue move) for a position is outside this area, the board shows
+     *   all of the board, and stays so for later positions.
      * @param onState Called each time the state changes.
+     * @param onZoomOut Called when the board zooms out to all of the board.
      */
     constructor(
         private readonly goban: GobanRenderer,
         channelKey: string,
         private bounds: GobanBounds | undefined,
         private readonly onState: (state: ExploreState) => void,
+        private readonly onZoomOut: () => void = () => {},
     ) {
         this.channel_id = `ai-position-analysis-stream-endless-${channelKey}-${uuid()}`;
         channels.on(this.channel_id, this.onData);
@@ -313,12 +315,12 @@ export class ExploreAnalysis {
             return;
         }
 
-        if (this.bounds && !data.intermediate) {
+        if (this.bounds && !this.zoomed_out && !data.intermediate) {
             const blue = data.analysis.branches[0]?.moves[0];
-            const zoom_out = !!blue && blue.x >= 0 && outside(this.bounds, blue);
-            if (zoom_out !== this.zoomed_out) {
-                this.zoomed_out = zoom_out;
-                goban.setBounds(zoom_out ? wholeBoard(goban.engine) : this.bounds);
+            if (blue && blue.x >= 0 && outside(this.bounds, blue)) {
+                this.zoomed_out = true;
+                goban.setBounds(wholeBoard(goban.engine));
+                this.onZoomOut();
             }
         }
         drawAnalysis(goban, data, cur_move.state.player);
