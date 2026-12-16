@@ -101,6 +101,10 @@ export function EndlessModPanel({
 
     const stats = detail?.id === puzzleId ? detail : null;
     const retireDisabled = !stats || stats.state === "retired" || working;
+    const idLabel = pgettext(
+        "Endless puzzles moderator panel: field for a puzzle id",
+        "Puzzle number",
+    );
 
     return (
         <div className="EndlessModPanel">
@@ -118,14 +122,8 @@ export function EndlessModPanel({
                     min={1}
                     value={idText}
                     onChange={(ev) => setIdText(ev.target.value)}
-                    placeholder={pgettext(
-                        "Endless puzzles moderator panel: field for a puzzle id",
-                        "Puzzle number",
-                    )}
-                    aria-label={pgettext(
-                        "Endless puzzles moderator panel: field for a puzzle id",
-                        "Puzzle number",
-                    )}
+                    placeholder={idLabel}
+                    aria-label={idLabel}
                 />
                 <button type="submit" disabled={busy || !idText}>
                     {pgettext("Endless puzzles moderator panel: open a puzzle by id", "Open")}

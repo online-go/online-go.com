@@ -255,12 +255,10 @@ export function Report(props: ReportProperties): React.ReactElement {
         .filter((x) => x.type !== "malicious_report" || source_report_type === "score_cheating")
         // endless_puzzle is offered only when a puzzle is being reported, and a puzzle
         // with no player is reported only as a puzzle
-        .filter((x) => x.type !== "endless_puzzle" || reported_endless_puzzle_code !== undefined)
-        .filter(
-            (x) =>
-                x.type === "endless_puzzle" ||
-                reported_endless_puzzle_code === undefined ||
-                !!reported_user_id,
+        .filter((x) =>
+            reported_endless_puzzle_code === undefined
+                ? x.type !== "endless_puzzle"
+                : x.type === "endless_puzzle" || !!reported_user_id,
         )
         .filter((x) => !isSandbaggingReportType(x.type) || x.type === sandbagging_type);
 
