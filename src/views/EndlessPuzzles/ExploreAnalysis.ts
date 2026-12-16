@@ -82,11 +82,11 @@ export class ExploreAnalysis {
      */
     constructor(
         private readonly goban: GobanRenderer,
-        puzzle_id: number,
+        channelKey: string,
         private bounds: GobanBounds | undefined,
         private readonly onState: (state: ExploreState) => void,
     ) {
-        this.channel_id = `ai-position-analysis-stream-endless-${puzzle_id}-${uuid()}`;
+        this.channel_id = `ai-position-analysis-stream-endless-${channelKey}-${uuid()}`;
         channels.on(this.channel_id, this.onData);
         ai_socket.on("connect", this.onConnect);
         ai_socket.on("disconnect", this.onDisconnect);

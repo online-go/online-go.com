@@ -78,6 +78,8 @@ interface Attempt {
     puzzle: EndlessPuzzle;
     /** Null for anonymous players and in review mode. */
     attemptId: number | null;
+    /** The code that opens the puzzle; null for the signed-out taster and in review mode. */
+    code: string | null;
     /**
      * A moderator opened the puzzle from the moderator panel. Nothing is posted and no
      * rating changes, the anonymous rating kept in the browser included.
@@ -113,7 +115,7 @@ const NO_STATS: EndlessStats = { points: 0, run: 0, best_run: 0, daily_solves: 0
 function newAttempt(
     puzzle: EndlessPuzzle,
     transform: TransformSettings,
-    fields: Pick<Attempt, "attemptId" | "review" | "casual" | "solvedAt">,
+    fields: Pick<Attempt, "attemptId" | "code" | "review" | "casual" | "solvedAt">,
 ): Attempt {
     return {
         puzzle,
@@ -124,6 +126,11 @@ function newAttempt(
         hintShown: false,
         ...fields,
     };
+}
+
+/** What the address of the shown attempt carries: the id for moderators, else the code. */
+function attemptKey(cur: Attempt): string | null {
+    return cur.puzzle.id !== undefined ? String(cur.puzzle.id) : cur.code;
 }
 
 function isNotFound(err: unknown): boolean {
@@ -344,12 +351,15 @@ export function EndlessPuzzles(): React.ReactElement {
         (cur: Attempt, replace = false) => {
             const shown = currentRef.current !== null;
             currentRef.current = cur;
-            const path = puzzlePath(cur.puzzle.id);
-            if (pathnameRef.current !== path) {
-                void navigateRef.current(path, { replace: replace || !shown });
+            const key = attemptKey(cur);
+            if (key !== null) {
+                const path = puzzlePath(key);
+                if (pathnameRef.current !== path) {
+                    void navigateRef.current(path, { replace: replace || !shown });
+                }
             }
             const history = historyRef.current;
-            if (history[history.length - 1] !== cur.puzzle.id) {
+            if (cur.puzzle.id !== undefined && history[history.length - 1] !== cur.puzzle.id) {
                 history.push(cur.puzzle.id);
             }
             buildBoard(cur);
@@ -390,6 +400,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     startPuzzle(
                         newAttempt(response.puzzle, transform, {
                             attemptId: response.attempt_id,
+                            code: response.code,
                             review: false,
                             casual: response.casual ?? null,
                             solvedAt: response.solved_at ?? null,
@@ -414,8 +425,9 @@ export function EndlessPuzzles(): React.ReactElement {
                     } else {
                         // The old board is still up, for example after a void result or a
                         // browser Back: put its id back in the address, and offer Next again.
-                        const path = puzzlePath(currentRef.current.puzzle.id);
-                        if (pathnameRef.current !== path) {
+                        const key = attemptKey(currentRef.current);
+                        const path = key === null ? null : puzzlePath(key);
+                        if (path !== null && pathnameRef.current !== path) {
                             void navigateRef.current(path, { replace: true });
                         }
                         setPhase((p) => (p === "submitting" ? "finished" : p));
@@ -433,10 +445,7 @@ export function EndlessPuzzles(): React.ReactElement {
     );
     loadNextRef.current = loadNext;
 
-    const loadPuzzle = React.useCallback(
-        (puzzleId: number) => load(() => fetchPuzzle(puzzleId)),
-        [load],
-    );
+    const loadPuzzle = React.useCallback((key: string) => load(() => fetchPuzzle(key)), [load]);
 
     /** Opens a puzzle in review mode. `back` drops the current puzzle from the history. */
     const openReview = React.useCallback(
@@ -465,6 +474,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     startPuzzle(
                         newAttempt(puzzle, new TransformSettings(), {
                             attemptId: null,
+                            code: null,
                             review: true,
                             casual: null,
                             solvedAt: null,
@@ -560,15 +570,15 @@ export function EndlessPuzzles(): React.ReactElement {
      * address, the page plays on from /next, or puts the id of the puzzle shown back.
      */
     React.useEffect(() => {
-        const shownId = currentRef.current?.puzzle.id;
+        const shownKey = currentRef.current ? attemptKey(currentRef.current) : null;
         if (puzzle_id === undefined) {
-            if (shownId === undefined) {
+            if (shownKey === null) {
                 loadNext();
             } else {
-                void navigate(puzzlePath(shownId), { replace: true });
+                void navigate(puzzlePath(shownKey), { replace: true });
             }
-        } else if (Number(puzzle_id) !== shownId) {
-            loadPuzzle(Number(puzzle_id));
+        } else if (puzzle_id !== shownKey) {
+            loadPuzzle(puzzle_id);
         }
     }, [puzzle_id, loadNext, loadPuzzle, navigate]);
 
@@ -704,7 +714,13 @@ export function EndlessPuzzles(): React.ReactElement {
         removeHints();
         const from = goban.engine.cur_move;
         goban.setMode("analyze", true);
-        startExploring(goban, cur.puzzle.id, zoom ? cur.board.bounds : undefined, from, feedback);
+        startExploring(
+            goban,
+            attemptKey(cur) ?? "",
+            zoom ? cur.board.bounds : undefined,
+            from,
+            feedback,
+        );
     };
 
     const rate = (value: number) => {
@@ -757,7 +773,7 @@ export function EndlessPuzzles(): React.ReactElement {
             playMoves(next, remap(moves));
             startExploring(
                 next,
-                cur.puzzle.id,
+                attemptKey(cur) ?? "",
                 zoom ? cur.board.bounds : undefined,
                 fromMove,
                 exploring.feedback,
@@ -1001,7 +1017,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     defaultVisible={modOpen}
                     onToggle={toggleModPanel}
                 >
-                    {modOpen && (
+                    {modOpen && current.puzzle.id !== undefined && (
                         <EndlessModPanel
                             puzzleId={current.puzzle.id}
                             detail={modDetail}

@@ -28,7 +28,6 @@ import * as data from "@/lib/data";
 import { dup } from "@/lib/misc";
 import { get, post } from "@/lib/requests";
 import { pgettext } from "@/lib/translate";
-import { Glicko2Entry, glicko2_update } from "@/lib/glicko2";
 
 export type EndlessDifficulty = "easier" | "normal" | "harder";
 export type EndlessGoal = "live" | "kill" | "race" | "gain";
@@ -87,7 +86,8 @@ export interface EndlessPuzzleContent extends PuzzleConfig {
 }
 
 export interface EndlessPuzzle {
-    id: number;
+    /** Only moderators receive the numeric id. */
+    id?: number;
     revision: number;
     content: EndlessPuzzleContent;
     rating: number;
@@ -117,11 +117,16 @@ export interface EndlessPoints {
     total: number;
 }
 
-/** `puzzle` is null when no puzzle is available for the player. */
+/**
+ * `puzzle` is null when no puzzle is available for the player. `sign_in_required` is set when
+ * a signed-out visitor has finished the taster.
+ */
 export type NextResponse =
-    | { puzzle: null }
+    | { puzzle: null; sign_in_required?: true }
     | {
           puzzle: EndlessPuzzle;
+          /** The code that opens this attempt's puzzle; null for the signed-out taster. */
+          code: string | null;
           /** Null for anonymous players. */
           attempt_id: number | null;
           /** Null when the attempt is rated. */
@@ -162,11 +167,6 @@ export interface PositionTransform {
     transform_v: boolean;
 }
 
-export interface AnonymousRating {
-    rating: number;
-    deviation: number;
-}
-
 /** A goban puzzle config without the endless-mode fields, and the marks and crop for it. */
 export interface EndlessBoard {
     puzzle: Omit<
@@ -191,11 +191,11 @@ export interface AttemptFinish {
     /** True when goban reported a correct answer. */
     solved: boolean;
     hintUsed: boolean;
-    /** The attempt is not rated, so an anonymous player's local rating does not change. */
+    /** The attempt is not rated, so it does not count toward an anonymous player's taster. */
     casual: boolean;
 }
 
-const ANONYMOUS_RATING_KEY = "endless-puzzles.anonymous-rating";
+const TASTER_DONE_KEY = "endless-puzzles.taster-done";
 
 const BASE = "endless_puzzles";
 
@@ -224,66 +224,37 @@ export function splitContent(content: EndlessPuzzleContent): EndlessBoard {
     return { puzzle, marks, groups, bounds };
 }
 
-export function getAnonymousRating(): AnonymousRating {
-    const stored = data.get(ANONYMOUS_RATING_KEY);
-    if (
-        stored &&
-        Number.isFinite(stored.rating) &&
-        Number.isFinite(stored.deviation) &&
-        stored.deviation > 0
-    ) {
-        return { rating: stored.rating, deviation: stored.deviation };
-    }
-    const { rating, deviation } = new Glicko2Entry();
-    return { rating, deviation };
-}
-
-/**
- * A one-match Glicko-2 update of the anonymous player's rating, stored locally.
- * glicko2_update clamps to the same bounds as the server's anonymous clamps. The volatility
- * is not stored, so each update starts from the default; its step 6 widens the deviation
- * before the match, which keeps the rating moving after many puzzles.
- */
-function updateAnonymousRating(
-    current: AnonymousRating,
-    puzzle: EndlessPuzzle,
-    solved: boolean,
-): AnonymousRating {
-    const { rating, deviation } = glicko2_update(
-        new Glicko2Entry(current.rating, current.deviation),
-        [[new Glicko2Entry(puzzle.rating, puzzle.deviation), solved ? 1 : 0]],
-    );
-    data.set(ANONYMOUS_RATING_KEY, { rating, deviation });
-    return { rating, deviation };
+/** How many taster puzzles this browser has finished, as a signed-out visitor. */
+export function getTasterDone(): number {
+    const stored = data.get(TASTER_DONE_KEY);
+    return typeof stored === "number" && Number.isInteger(stored) && stored > 0 ? stored : 0;
 }
 
 interface NextQuery {
     difficulty?: EndlessDifficulty;
+    code?: string;
     puzzle_id?: number;
-    rating?: number;
-    deviation?: number;
+    taster?: number;
 }
 
-/** Anonymous players send the rating kept in the browser. */
 async function getNext(query: NextQuery): Promise<NextResponse> {
-    if (data.get("user").anonymous) {
-        const anonymous = getAnonymousRating();
-        query.rating = anonymous.rating;
-        query.deviation = anonymous.deviation;
-    }
     return get(`${BASE}/next`, query);
 }
 
 export async function fetchNext(difficulty: EndlessDifficulty): Promise<NextResponse> {
+    if (data.get("user").anonymous) {
+        return getNext({ taster: getTasterDone() });
+    }
     return getNext({ difficulty });
 }
 
 /**
- * Opens one puzzle, as from a link. The attempt is not rated, unless it is the signed-in
+ * Opens one puzzle, as from a link. An all-digit key is a numeric id, which only moderators
+ * may open; anything else is a code. The attempt is not rated, unless it is the signed-in
  * player's own open attempt. Rejects with `error_code` "not_found" when there is no such puzzle.
  */
-export async function fetchPuzzle(puzzleId: number): Promise<NextResponse> {
-    return getNext({ puzzle_id: puzzleId });
+export async function fetchPuzzle(key: string): Promise<NextResponse> {
+    return getNext(/^\d+$/.test(key) ? { puzzle_id: Number(key) } : { code: key });
 }
 
 async function postResult(
@@ -383,8 +354,8 @@ export function untransformMoves(moves: string, settings: PositionTransform, siz
 /**
  * Records the end of an attempt. A signed-in player's moves are mapped back to the served
  * orientation and posted, and the server grades them. An anonymous player is graded here:
- * only the local rating changes, and nothing is posted. A hint counts as a loss. A casual
- * attempt of an anonymous player changes nothing.
+ * nothing is posted, and a finished non-casual attempt counts toward the taster. A hint
+ * counts as a loss.
  */
 export async function finishAttempt(finish: AttemptFinish): Promise<ResultResponse> {
     const { attemptId, puzzle } = finish;
@@ -393,14 +364,8 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
         if (finish.casual) {
             return { outcome: solved ? "solved" : "failed", casual: true };
         }
-        const before = getAnonymousRating();
-        const after = updateAnonymousRating(before, puzzle, solved);
-        return {
-            outcome: solved ? "solved" : "failed",
-            rating_before: before.rating,
-            rating_after: after.rating,
-            deviation_after: after.deviation,
-        };
+        data.set(TASTER_DONE_KEY, getTasterDone() + 1);
+        return { outcome: solved ? "solved" : "failed" };
     }
     return postResult(
         attemptId,
