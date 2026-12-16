@@ -405,6 +405,8 @@ function setReducedMotion(reduce: boolean | undefined) {
                 ? undefined
                 : (query: string) => ({
                       matches: reduce && query === "(prefers-reduced-motion: reduce)",
+                      addEventListener: jest.fn(),
+                      removeEventListener: jest.fn(),
                   }),
     });
 }
@@ -752,6 +754,34 @@ test("with Always show marked stones off, the goal shows them on hover, focus or
     expect(shownHighlights()).toEqual(marked);
     expect(preferences.get("endless-puzzles.highlight-always")).toBe(true);
     expect(goal).not.toHaveAttribute("tabindex");
+});
+
+/** jsdom has no matchMedia; this one matches the touch-only device query. */
+function emulateTouchOnlyDevice() {
+    Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: (query: string) => ({
+            matches: query === "(any-hover: none) and (any-pointer: coarse)",
+            addEventListener: jest.fn(),
+            removeEventListener: jest.fn(),
+        }),
+    });
+}
+
+test("on a touch device the goal shows the colour to play, after any colour swap", async () => {
+    emulateTouchOnlyDevice();
+    (Math.random as jest.Mock).mockReturnValue(0.9);
+    await showPuzzle();
+
+    expect(screen.getByText("White to play")).toBeInTheDocument();
+});
+
+test("with a mouse the goal leaves the colour to play to the board", async () => {
+    await showPuzzle();
+
+    expect(screen.queryByText("Black to play")).not.toBeInTheDocument();
+    expect(screen.queryByText("White to play")).not.toBeInTheDocument();
 });
 
 test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {

@@ -22,7 +22,7 @@ import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
 import { rank_to_rating } from "@/lib/rank_utils";
-import { useUser } from "@/lib/hooks";
+import { useIsTouchOnlyDevice, useUser } from "@/lib/hooks";
 import { canModerateEndlessPuzzles } from "@/lib/moderation";
 import { toast } from "@/lib/toast";
 import { GobanController } from "@/lib/GobanController";
@@ -163,6 +163,7 @@ function createGobanDiv(): HTMLDivElement {
 
 export function EndlessPuzzles(): React.ReactElement {
     const user = useUser();
+    const touchOnly = useIsTouchOnlyDevice();
     /** The code or id in the address, when the page was opened from a link to a puzzle. */
     const { puzzle_key } = useParams();
     const navigate = useNavigate();
@@ -938,6 +939,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         feedback ? undefined : (
                             <EndlessPuzzleGoal
                                 goal={current.puzzle.content.goal}
+                                color={touchOnly ? current.board.puzzle.initial_player : undefined}
                                 onReveal={highlightAlways ? undefined : setGoalRevealed}
                                 revealed={goalRevealed}
                             />
