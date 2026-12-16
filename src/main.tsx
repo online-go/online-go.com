@@ -305,17 +305,16 @@ for (const socket of [sockets.socket, sockets.ai_socket]) {
     });
 }
 
+/* The socket keeps the authentication and sends it again whenever it connects. */
 data.watch("config.user_jwt", (jwt?: string) => {
-    if (sockets.ai_socket.connected) {
-        sockets.ai_socket.authenticate({
-            jwt: jwt ?? "",
-            device_id: get_device_id(),
-            user_agent: navigator.userAgent,
-            language: ogs_current_language,
-            language_version: ogs_language_version,
-            client_version: ogs_version,
-        });
-    }
+    sockets.ai_socket.authenticate({
+        jwt: jwt ?? "",
+        device_id: get_device_id(),
+        user_agent: navigator.userAgent,
+        language: ogs_current_language,
+        language_version: ogs_language_version,
+        client_version: ogs_version,
+    });
 });
 
 sockets.socket.on("user/jwt", (jwt: string) => {
