@@ -155,6 +155,6 @@ export function gobanConfig(
 }
 
 /** The address of a puzzle, for links to it. */
-export function puzzlePath(puzzleId: number): string {
-    return `/puzzles/endless/${puzzleId}`;
+export function puzzlePath(key: string | number): string {
+    return `/puzzles/endless/${key}`;
 }

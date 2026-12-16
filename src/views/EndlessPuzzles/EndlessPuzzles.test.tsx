@@ -31,8 +31,8 @@ import {
     EndlessModerationDetail,
     fetchNext,
     fetchPuzzle,
+    getTasterDone,
     finishAttempt,
-    getAnonymousRating,
     NextResponse,
     postRating,
 } from "@/lib/endless_puzzles";
@@ -208,6 +208,7 @@ const mockAiSendPromise = ai_socket.sendPromise as unknown as jest.Mock;
 
 const SIGNED_IN_NEXT = {
     attempt_id: 5,
+    code: "aBcD2345",
     casual: null,
     rating: 1500,
     deviation: 100,
@@ -865,7 +866,6 @@ test("a moderator with the endless puzzles power sees the gavel, a plain player 
 test("a puzzle opened from the panel posts no result and changes no rating", async () => {
     serveModeration();
     await openModPanel();
-    const anonymousRating = data.get("endless-puzzles.anonymous-rating");
 
     await openByNumber(42);
     expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
@@ -876,7 +876,6 @@ test("a puzzle opened from the panel posts no result and changes no rating", asy
     await screen.findByText("Correct!");
     expect(mockFinishAttempt).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
-    expect(data.get("endless-puzzles.anonymous-rating")).toEqual(anonymousRating);
     expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
@@ -1275,7 +1274,7 @@ test("Next adds a history entry, and the browser's Back opens the puzzle before 
     const boardsBefore = mockConfigs.length;
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
-    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith(9));
+    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("9"));
     await waitFor(() => expect(mockConfigs.length).toBeGreaterThan(boardsBefore));
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
 });
@@ -1296,7 +1295,7 @@ test("the address of a puzzle opens that puzzle, and Next goes back to normal pl
     await screen.findByText("Capture the stones");
 
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).toHaveBeenCalledWith(9);
+    expect(mockFetchPuzzle).toHaveBeenCalledWith("9");
     expect(mockFetchNext).not.toHaveBeenCalled();
 
     mockFetchNext.mockResolvedValue({
@@ -1396,9 +1395,8 @@ test("a casual result says why it is not rated and shows no rating change", asyn
     expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
 });
 
-test("an anonymous visitor's link open does not change the local rating", async () => {
+test("an anonymous visitor's link open does not count toward the taster", async () => {
     data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
-    const before = getAnonymousRating();
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null, casual: "link" });
     mockFinishAttempt.mockImplementation(
         jest.requireActual<typeof import("@/lib/endless_puzzles")>("@/lib/endless_puzzles")
@@ -1412,7 +1410,7 @@ test("an anonymous visitor's link open does not change the local rating", async 
     });
 
     expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
-    expect(getAnonymousRating()).toEqual(before);
+    expect(getTasterDone()).toBe(0);
     expect(mockPost).not.toHaveBeenCalled();
     expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
 });
@@ -1655,16 +1653,10 @@ test("a casual result changes nothing in the stats row", async () => {
     expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
 });
 
-test("a signed-out visitor's rated result shows the local rating change and posts nothing", async () => {
+test("a signed-out visitor's rated result shows no rating change and posts nothing", async () => {
     setReducedMotion(true);
     data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
-    const before = getAnonymousRating();
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        attempt_id: null,
-        rating: before.rating,
-        deviation: before.deviation,
-    });
+    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null, code: null });
     mockFinishAttempt.mockImplementation(
         jest.requireActual<typeof import("@/lib/endless_puzzles")>("@/lib/endless_puzzles")
             .finishAttempt,
@@ -1676,12 +1668,8 @@ test("a signed-out visitor's rated result shows the local rating change and post
         lastGoban().emit("puzzle-correct-answer");
     });
 
-    await waitFor(() => expect(deltas()).toHaveLength(1));
-    const after = getAnonymousRating();
-    expect(deltas()).toEqual([`+${Math.round(after.rating - before.rating)}`]);
-    expect(statsRow().querySelector(".rating")).toHaveTextContent(
-        new RegExp(`${Math.round(after.rating)}$`),
-    );
+    await waitFor(() => expect(getTasterDone()).toBe(1));
+    expect(deltas()).toEqual([]);
     expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
 });

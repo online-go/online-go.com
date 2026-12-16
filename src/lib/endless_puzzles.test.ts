@@ -16,11 +16,14 @@
  */
 
 import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
-import { post } from "@/lib/requests";
+import * as data from "@/lib/data";
+import { get, post } from "@/lib/requests";
 import {
     EndlessPuzzle,
     finishAttempt,
-    getAnonymousRating,
+    fetchNext,
+    fetchPuzzle,
+    getTasterDone,
     RetryNode,
     retryPosition,
     untransformMoves,
@@ -33,6 +36,7 @@ jest.mock("@/lib/requests", () => ({
 }));
 
 const mockPost = post as unknown as jest.Mock;
+const mockGet = get as unknown as jest.Mock;
 
 describe("untransformMoves", () => {
     const size = 9;
@@ -87,6 +91,7 @@ describe("finishAttempt", () => {
 
     beforeEach(() => {
         mockPost.mockReset();
+        data.remove("endless-puzzles.taster-done");
     });
 
     test("a signed-in player posts the moves in the served orientation", async () => {
@@ -109,60 +114,78 @@ describe("finishAttempt", () => {
         expect(result).toEqual({ outcome: "void" });
     });
 
-    test("an anonymous player is graded locally and nothing is posted", async () => {
-        const before = getAnonymousRating();
-
-        const result = await finishAttempt({
+    const anonymousFinish = (casual: boolean, hintUsed = false) =>
+        finishAttempt({
             attemptId: null,
             puzzle,
             moves: "aa",
             transform: flipH,
             solved: true,
-            hintUsed: false,
-            casual: false,
+            hintUsed,
+            casual,
         });
 
+    test("an anonymous player's finished attempt counts toward the taster and posts nothing", async () => {
+        data.set("endless-puzzles.taster-done", 3);
+
+        const result = await anonymousFinish(false);
+
         expect(mockPost).not.toHaveBeenCalled();
-        expect(result.outcome).toBe("solved");
-        expect(result.rating_before).toBe(before.rating);
-        expect(result.rating_after).toBeGreaterThan(before.rating);
-        expect(getAnonymousRating().rating).toBe(result.rating_after);
+        expect(result).toEqual({ outcome: "solved" });
+        expect(getTasterDone()).toBe(4);
     });
 
     test("an anonymous player who used a hint fails, even with a correct answer", async () => {
-        const before = getAnonymousRating();
+        const result = await anonymousFinish(false, true);
 
-        const result = await finishAttempt({
-            attemptId: null,
-            puzzle,
-            moves: "aa",
-            transform: flipH,
-            solved: true,
-            hintUsed: true,
-            casual: false,
-        });
-
-        expect(mockPost).not.toHaveBeenCalled();
-        expect(result.outcome).toBe("failed");
-        expect(result.rating_after).toBeLessThan(before.rating);
+        expect(result).toEqual({ outcome: "failed" });
+        expect(getTasterDone()).toBe(1);
     });
 
-    test("an anonymous player's casual attempt leaves the local rating alone", async () => {
-        const before = getAnonymousRating();
+    test("an anonymous player's casual attempt does not count toward the taster", async () => {
+        data.set("endless-puzzles.taster-done", 2);
 
-        const result = await finishAttempt({
-            attemptId: null,
-            puzzle,
-            moves: "aa",
-            transform: flipH,
-            solved: true,
-            hintUsed: false,
-            casual: true,
-        });
+        const result = await anonymousFinish(true);
 
         expect(mockPost).not.toHaveBeenCalled();
         expect(result).toEqual({ outcome: "solved", casual: true });
-        expect(getAnonymousRating()).toEqual(before);
+        expect(getTasterDone()).toBe(2);
+    });
+});
+
+describe("fetchPuzzle and fetchNext", () => {
+    beforeEach(() => {
+        mockGet.mockReset();
+        mockGet.mockResolvedValue({ puzzle: null });
+        data.remove("endless-puzzles.taster-done");
+    });
+
+    afterEach(() => {
+        data.set("user", { ...data.get("user"), anonymous: false });
+    });
+
+    test("an all-digit key is sent as puzzle_id", async () => {
+        await fetchPuzzle("123");
+        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { puzzle_id: 123 });
+    });
+
+    test("any other key is sent as code", async () => {
+        await fetchPuzzle("aBcD2345");
+        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { code: "aBcD2345" });
+    });
+
+    test("a signed-out visitor sends the taster count", async () => {
+        data.set("user", { ...data.get("user"), anonymous: true });
+        data.set("endless-puzzles.taster-done", 4);
+
+        await fetchNext("normal");
+
+        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { taster: 4 });
+    });
+
+    test("a signed-in player sends the difficulty", async () => {
+        await fetchNext("harder");
+        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { difficulty: "harder" });
     });
 });
 

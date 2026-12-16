@@ -44,13 +44,13 @@ export function useExploreMode() {
     const start = React.useCallback(
         (
             goban: GobanRenderer,
-            puzzleId: number,
+            channelKey: string,
             bounds: GobanBounds | undefined,
             from: MoveTree,
             feedback: Feedback,
         ) => {
             ref.current = {
-                analysis: new ExploreAnalysis(goban, puzzleId, bounds, setState),
+                analysis: new ExploreAnalysis(goban, channelKey, bounds, setState),
                 from,
                 feedback,
             };
