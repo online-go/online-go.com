@@ -222,6 +222,8 @@ export function EndlessPuzzles(): React.ReactElement {
      * is dropped when its attempt is no longer the one shown.
      */
     const loadTokenRef = React.useRef(0);
+    /** The load token of the last load of the puzzle of the address. */
+    const addressLoadRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
     const loadNextRef = React.useRef<(replace?: boolean) => void>(() => undefined);
     /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
@@ -392,6 +394,9 @@ export function EndlessPuzzles(): React.ReactElement {
     const load = React.useCallback(
         (request: () => Promise<NextResponse>, replace = false, routeKey?: string) => {
             const token = ++loadTokenRef.current;
+            if (routeKey !== undefined) {
+                addressLoadRef.current = token;
+            }
             setLoadingNext(true);
             request()
                 .then((response) => {
@@ -596,9 +601,10 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [destroyBoard]);
 
     /**
-     * Loads the puzzle of the address when it is not the one shown. Without a key in the
-     * address, the page plays on from /next, or puts the key of the puzzle shown back. The
-     * sign-in page at the end of the taster stays.
+     * Loads the puzzle of the address when it is not the one shown. When the address names
+     * the puzzle shown again, as after the browser's Back then Forward, the load of the
+     * address before it is canceled. Without a key in the address, the page plays on from /next, or
+     * puts the key of the puzzle shown back. The sign-in page at the end of the taster stays.
      */
     React.useEffect(() => {
         const shown = currentRef.current;
@@ -612,6 +618,9 @@ export function EndlessPuzzles(): React.ReactElement {
             }
         } else if (puzzle_key !== shown?.pathKey) {
             loadPuzzle(puzzle_key);
+        } else if (addressLoadRef.current === loadTokenRef.current) {
+            loadTokenRef.current++;
+            setLoadingNext(false);
         }
     }, [puzzle_key, loadNext, loadPuzzle, navigate]);
 

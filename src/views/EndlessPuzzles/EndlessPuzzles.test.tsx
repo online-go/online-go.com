@@ -268,6 +268,7 @@ function LocationProbe() {
         <>
             <div data-testid="location">{`${navigationType} ${location.pathname}`}</div>
             <button onClick={() => void navigate(-1)}>Browser back</button>
+            <button onClick={() => void navigate(1)}>Browser forward</button>
         </>
     );
 }
@@ -1202,6 +1203,33 @@ test("Next adds a history entry, and the browser's Back opens the puzzle before 
     await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
     await waitFor(() => expect(mockConfigs.length).toBeGreaterThan(boardsBefore));
     await expectLocation("POP /puzzles/endless/aBcD2345");
+});
+
+test("Forward before the puzzle of Back loads keeps the puzzle shown", async () => {
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    await showPuzzle();
+    emit("puzzle-correct-answer");
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
+    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
+    fireEvent.click(enabledNextButtons()[0]);
+    await expectLocation("PUSH /puzzles/endless/eFgH6789");
+    emit("puzzle-correct-answer");
+    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
+    let resolveBack: (value: NextResponse) => void = () => undefined;
+    mockFetchPuzzle.mockReturnValue(new Promise((resolve) => (resolveBack = resolve)));
+    const boardsBefore = mockConfigs.length;
+
+    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
+    fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    await expectLocation("POP /puzzles/endless/eFgH6789");
+    await act(async () => {
+        resolveBack({ ...SIGNED_IN_NEXT, casual: "played" });
+    });
+
+    await expectLocation("POP /puzzles/endless/eFgH6789");
+    expect(mockConfigs.length).toBe(boardsBefore);
+    expect(enabledNextButtons()).not.toHaveLength(0);
 });
 
 test("a puzzle opened from the panel puts its id in the address", async () => {
