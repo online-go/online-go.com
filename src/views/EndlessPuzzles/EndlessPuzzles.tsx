@@ -222,6 +222,8 @@ export function EndlessPuzzles(): React.ReactElement {
     const loadNextRef = React.useRef<(replace?: boolean) => void>(() => undefined);
     /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
     const historyRef = React.useRef<number[]>([]);
+    /** The sign-in page at the end of the taster is shown, at the address of the page. */
+    const tasterEndRef = React.useRef(false);
     const moveTreeContainerRef = React.useRef<HTMLElement | undefined>(undefined);
 
     const destroyBoard = React.useCallback(() => {
@@ -394,6 +396,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         return;
                     }
                     resetPuzzleState();
+                    tasterEndRef.current = false;
                     if (response.puzzle) {
                         setFromPuzzle(response);
                     }
@@ -402,7 +405,16 @@ export function EndlessPuzzles(): React.ReactElement {
                     if (!response.puzzle) {
                         destroyBoard();
                         currentRef.current = null;
-                        setPhase(response.sign_in_required ? "sign-in" : "empty");
+                        if (response.sign_in_required) {
+                            tasterEndRef.current = true;
+                            const path = puzzlePath(null);
+                            if (pathnameRef.current !== path) {
+                                void navigateRef.current(path, { replace: true });
+                            }
+                            setPhase("sign-in");
+                        } else {
+                            setPhase("empty");
+                        }
                         return;
                     }
                     const transform = Object.assign(
@@ -583,13 +595,16 @@ export function EndlessPuzzles(): React.ReactElement {
 
     /**
      * Loads the puzzle of the address when it is not the one shown. Without a key in the
-     * address, the page plays on from /next, or puts the key of the puzzle shown back.
+     * address, the page plays on from /next, or puts the key of the puzzle shown back. The
+     * sign-in page at the end of the taster stays.
      */
     React.useEffect(() => {
         const shown = currentRef.current;
         if (puzzle_key === undefined) {
             if (!shown) {
-                loadNext();
+                if (!tasterEndRef.current) {
+                    loadNext();
+                }
             } else if (shown.pathKey !== null) {
                 void navigate(puzzlePath(shown.pathKey), { replace: true });
             }
@@ -953,13 +968,22 @@ export function EndlessPuzzles(): React.ReactElement {
                                         </button>
                                     </div>
                                 )}
-                                {rating && (
-                                    <EndlessPuzzleStats
-                                        stats={user.anonymous ? null : (stats ?? NO_STATS)}
-                                        rating={rating.rating}
-                                        deviation={rating.deviation}
-                                        change={statsChange}
-                                    />
+                                {user.anonymous ? (
+                                    <div className="sign-in-to-earn">
+                                        {pgettext(
+                                            "Endless puzzles: shown to signed-out players in place of points",
+                                            "Sign in to earn points",
+                                        )}
+                                    </div>
+                                ) : (
+                                    rating && (
+                                        <EndlessPuzzleStats
+                                            stats={stats ?? NO_STATS}
+                                            rating={rating.rating}
+                                            deviation={rating.deviation}
+                                            change={statsChange}
+                                        />
+                                    )
                                 )}
                             </div>
                         </>

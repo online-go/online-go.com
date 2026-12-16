@@ -53,7 +53,7 @@ function message(status: Exclude<EndlessPuzzlesStatusPageProps["status"], "loadi
         case "sign-in":
             return pgettext(
                 "Endless puzzles: the end of the puzzles for signed-out visitors",
-                "You have done today's free puzzles. Sign in or create an account to get more puzzles at your strength.",
+                "You have done the free puzzles. Sign in or create an account to get more puzzles at your strength.",
             );
     }
 }

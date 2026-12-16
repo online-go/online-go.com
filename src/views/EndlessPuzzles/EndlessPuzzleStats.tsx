@@ -33,8 +33,7 @@ export interface EndlessStatsChange {
 }
 
 interface EndlessPuzzleStatsProps {
-    /** Null when signed out. */
-    stats: EndlessStats | null;
+    stats: EndlessStats;
     rating: number;
     deviation: number;
     /** Set from a rated result until the next puzzle; null shows the numbers with no change. */
@@ -127,17 +126,10 @@ export function EndlessPuzzleStats({
     const animation = useChangeAnimation(change?.startedAt ?? null);
     const pointsDelta = Math.round(change?.points ?? 0);
     const ratingDelta = Math.round(change?.rating ?? 0);
-    const pointsValue = Math.round(animatedValue(stats?.points ?? 0, pointsDelta, animation));
+    const pointsValue = Math.round(animatedValue(stats.points, pointsDelta, animation));
     const shownPoints = pointsValue.toLocaleString();
     const shownRating = Math.round(animatedValue(rating, ratingDelta, animation));
-    const streak = stats && streakLabel(stats.run, change, animation);
-
-    const pointsText = stats
-        ? shownPoints
-        : pgettext(
-              "Endless puzzles: shown to signed-out players in place of points",
-              "Sign in to earn points",
-          );
+    const streak = streakLabel(stats.run, change, animation);
 
     return (
         <button
@@ -148,17 +140,15 @@ export function EndlessPuzzleStats({
         >
             {expanded ? (
                 <>
-                    {stats && (
-                        <span className="line">
-                            <span className="label">
-                                {pgettext("Endless puzzles: the points total", "Points")}
-                            </span>
-                            <span className="value">
-                                {deltaLabel(pointsDelta, animation)}
-                                {shownPoints}
-                            </span>
+                    <span className="line">
+                        <span className="label">
+                            {pgettext("Endless puzzles: the points total", "Points")}
                         </span>
-                    )}
+                        <span className="value">
+                            {deltaLabel(pointsDelta, animation)}
+                            {shownPoints}
+                        </span>
+                    </span>
                     <span className="line">
                         <span className="label">
                             {pgettext("Endless puzzles: the puzzle rating", "Rating")}
@@ -174,26 +164,20 @@ export function EndlessPuzzleStats({
                             )}
                         </span>
                     </span>
-                    {stats && (
-                        <span className="line">
-                            <span className="label">
-                                {pgettext("Endless puzzles: rated solves in a row", "Streak")}
-                            </span>
-                            <span className="value">{streak ?? 0}</span>
+                    <span className="line">
+                        <span className="label">
+                            {pgettext("Endless puzzles: rated solves in a row", "Streak")}
                         </span>
-                    )}
+                        <span className="value">{streak ?? 0}</span>
+                    </span>
                 </>
             ) : (
                 <span className="line">
                     <span
                         className="points"
-                        title={
-                            stats
-                                ? pgettext("Endless puzzles: the points total", "Points")
-                                : undefined
-                        }
+                        title={pgettext("Endless puzzles: the points total", "Points")}
                     >
-                        {pointsText}
+                        {shownPoints}
                         {deltaLabel(pointsDelta, animation)}
                         {streak}
                     </span>
