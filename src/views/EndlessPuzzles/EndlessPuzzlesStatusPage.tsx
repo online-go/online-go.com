@@ -25,7 +25,7 @@ interface EndlessPuzzlesStatusPageProps {
     /**
      * Why no puzzle is shown. `empty`: no puzzle can be served. `missing`: there is no puzzle
      * with the key of the link. `error`: the puzzle could not be loaded. `sign-in`: a signed-out
-     * visitor has done the free puzzles.
+     * visitor has done the signed-out puzzles.
      */
     status: "loading" | "empty" | "missing" | "error" | "sign-in";
     difficulty: EndlessDifficulty;
@@ -55,14 +55,14 @@ function message(status: Exclude<EndlessPuzzlesStatusPageProps["status"], "loadi
         case "sign-in":
             return pgettext(
                 "Endless puzzles: the end of the puzzles for signed-out visitors",
-                "You have done the free puzzles. Sign in or create an account to get more puzzles at your strength.",
+                "Sign in or create an account to get more puzzles at your strength.",
             );
     }
 }
 
 /**
  * The endless puzzle page while no puzzle is shown: blank while loading, else why not. At the
- * end of the free puzzles, it links to the sign-in and register pages, which come back here.
+ * end of the signed-out puzzles, it links to the sign-in and register pages, which come back here.
  */
 export function EndlessPuzzlesStatusPage({
     status,
