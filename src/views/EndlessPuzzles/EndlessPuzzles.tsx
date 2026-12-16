@@ -722,9 +722,9 @@ export function EndlessPuzzles(): React.ReactElement {
     const canLeave = (cur: Attempt | null): boolean =>
         canMoveOn(cur) || !!cur?.review || (!!cur && cur.casual !== null);
 
+    /** Loads the next puzzle. Explore mode stays on until it is shown. */
     const next = () => {
         if (canLeave(currentRef.current) && !loadingNext) {
-            stopExploring();
             loadNext();
         }
     };
