@@ -1149,11 +1149,29 @@ test("leaving explore mode, and Next, unsubscribe from the analysis", async () =
     const second = mockAiSend.mock.calls[mockAiSend.mock.calls.length - 1][1].channel_id;
     fireEvent.click(enabledNextButtons()[0]);
 
-    expect(unsubscribed()).toEqual([
-        ["ai-analyze-unsubscribe", { channel_id: first }],
-        ["ai-analyze-unsubscribe", { channel_id: second }],
-    ]);
-    await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+        expect(unsubscribed()).toEqual([
+            ["ai-analyze-unsubscribe", { channel_id: first }],
+            ["ai-analyze-unsubscribe", { channel_id: second }],
+        ]),
+    );
+    expect(mockFetchNext).toHaveBeenCalledTimes(2);
+});
+
+test("if Next fails while exploring, exploring goes on", async () => {
+    await answer("puzzle-wrong-answer");
+    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+    mockFetchNext.mockRejectedValue(new Error("down"));
+
+    fireEvent.click(enabledNextButtons()[0]);
+
+    await waitFor(() => expect(errorAlerter).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
+    expect(aiMessages()).not.toContain("ai-analyze-unsubscribe");
+    expect(enabledNextButtons()).not.toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle", true);
 });
 
 test("the address gets the code of a rated puzzle, with no new history entry", async () => {
