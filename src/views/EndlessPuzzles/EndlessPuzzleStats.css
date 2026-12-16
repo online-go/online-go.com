@@ -58,6 +58,12 @@
         white-space: nowrap;
     }
 
+    .rating .fa-line-chart {
+        margin-right: 0.35rem;
+        font-size: 0.85em;
+        opacity: 0.7;
+    }
+
     .delta {
         display: inline-block;
         font-weight: 700;
