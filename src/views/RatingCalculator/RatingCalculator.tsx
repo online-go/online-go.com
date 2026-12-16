@@ -17,7 +17,7 @@
 
 import { _ } from "@/lib/translate";
 import * as React from "react";
-import { Glicko2Entry, glicko2_update } from "@/lib/glicko2";
+import { Glicko2Entry, glicko2_update } from "./glicko2";
 import { get_handicap_adjustment, getUserRating, Rating } from "@/lib/rank_utils";
 import { PlayerAutocomplete } from "@/components/PlayerAutocomplete";
 import { PlayerCacheEntry, lookup } from "@/lib/player_cache";
