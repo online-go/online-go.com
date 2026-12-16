@@ -15,6 +15,12 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 .EndlessPuzzles {
+    .sign-in-to-earn {
+        padding: 0.25rem 0.5rem;
+        font-size: 1.15rem;
+        line-height: 1.4;
+    }
+
     .Goban.locked {
         pointer-events: none;
     }
