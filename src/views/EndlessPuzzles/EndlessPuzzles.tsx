@@ -31,6 +31,7 @@ import { KBShortcut } from "@/components/KBShortcut";
 import { Resizable } from "@/components/Resizable";
 import { openReport } from "@/components/Report";
 import {
+    AttemptFinish,
     DIFFICULTIES,
     difficultyLabel,
     EndlessBoard,
@@ -103,8 +104,11 @@ interface Attempt {
     transform: TransformSettings;
     /** The puzzle, marks and crop as shown, with the transform applied. */
     board: EndlessBoard;
-    /** Set once the result has been sent; play after that is not rated. */
-    resultSent: boolean;
+    /**
+     * The answer sent as the result, once it is sent; play after that is not rated. It is
+     * kept to send again when the server did not record it.
+     */
+    answer: AttemptFinish | null;
     /** The player reached a correct answer. This, or `hintShown`, lets them go to the next puzzle. */
     solved: boolean;
     /** The player saw a hint, the move tree or the AI analysis. */
@@ -115,7 +119,8 @@ type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform
 
 /**
  * `missing`: there is no puzzle with the key of the link. `sign-in`: a signed-out visitor has
- * done the signed-out puzzles.
+ * done the signed-out puzzles. `unsent`: the server did not record the answer; it can be
+ * sent again.
  */
 type Phase =
     | "loading"
@@ -125,6 +130,7 @@ type Phase =
     | "error"
     | "playing"
     | "submitting"
+    | "unsent"
     | "finished";
 
 /** A signed-in player's totals before the server first sends them. */
@@ -140,18 +146,18 @@ function newAttempt(
         puzzle,
         transform,
         board: transformedBoard(puzzle, transform),
-        resultSent: false,
+        answer: null,
         solved: false,
         hintShown: false,
         ...fields,
     };
 }
 
-function isNotFound(err: unknown): boolean {
+function hasErrorCode(err: unknown, code: string): boolean {
     return (
         typeof err === "object" &&
         err !== null &&
-        (err as { error_code?: unknown }).error_code === "not_found"
+        (err as { error_code?: unknown }).error_code === code
     );
 }
 
@@ -238,29 +244,18 @@ export function EndlessPuzzles(): React.ReactElement {
         controllerRef.current = null;
     }, [stopExploring]);
 
-    const finish = React.useCallback(
-        (solved: boolean, hintUsed: boolean) => {
-            const cur = currentRef.current;
-            const goban = controllerRef.current?.goban;
-            if (!cur || cur.resultSent || !goban) {
-                return;
-            }
-            cur.resultSent = true;
-            if (cur.review) {
-                setResult(null);
-                setPhase("finished");
+    /**
+     * Sends the answer of `cur` as its result. Explore mode and the next puzzle wait for the
+     * server to record it. When it was recorded before, as when the reply to an earlier send
+     * was lost, the result is not shown.
+     */
+    const sendAnswer = React.useCallback(
+        (cur: Attempt) => {
+            if (!cur.answer) {
                 return;
             }
             setPhase("submitting");
-            finishAttempt({
-                attemptId: cur.attemptId,
-                puzzle: cur.puzzle,
-                moves: goban.engine.cur_move.getMoveStringToThisPoint(),
-                transform: cur.transform,
-                solved,
-                hintUsed,
-                casual: cur.casual !== null,
-            })
+            finishAttempt(cur.answer)
                 .then((response) => {
                     if (currentRef.current !== cur) {
                         return;
@@ -275,6 +270,8 @@ export function EndlessPuzzles(): React.ReactElement {
                             </div>,
                             5000,
                         );
+                        setResult(null);
+                        setPhase("finished");
                         loadNextRef.current(true);
                         return;
                     }
@@ -288,12 +285,42 @@ export function EndlessPuzzles(): React.ReactElement {
                     if (currentRef.current !== cur) {
                         return;
                     }
+                    if (hasErrorCode(err, "already_finished")) {
+                        setResult(null);
+                        setPhase("finished");
+                        return;
+                    }
                     errorAlerter(err);
-                    setResult(null);
-                    setPhase("finished");
+                    setPhase("unsent");
                 });
         },
         [setFromResult],
+    );
+
+    const finish = React.useCallback(
+        (solved: boolean, hintUsed: boolean) => {
+            const cur = currentRef.current;
+            const goban = controllerRef.current?.goban;
+            if (!cur || cur.answer || !goban) {
+                return;
+            }
+            cur.answer = {
+                attemptId: cur.attemptId,
+                puzzle: cur.puzzle,
+                moves: goban.engine.cur_move.getMoveStringToThisPoint(),
+                transform: cur.transform,
+                solved,
+                hintUsed,
+                casual: cur.casual !== null,
+            };
+            if (cur.review) {
+                setResult(null);
+                setPhase("finished");
+                return;
+            }
+            sendAnswer(cur);
+        },
+        [sendAnswer],
     );
 
     const removeHints = React.useCallback(() => {
@@ -444,7 +471,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         return;
                     }
                     setLoadingNext(false);
-                    if (isNotFound(err)) {
+                    if (hasErrorCode(err, "not_found")) {
                         destroyBoard();
                         currentRef.current = null;
                         setPhase("missing");
@@ -460,7 +487,6 @@ export function EndlessPuzzles(): React.ReactElement {
                         if (pathnameRef.current !== path) {
                             void navigateRef.current(path, { replace: true });
                         }
-                        setPhase((p) => (p === "submitting" ? "finished" : p));
                     }
                 });
         },
@@ -883,7 +909,10 @@ export function EndlessPuzzles(): React.ReactElement {
         return (
             <EndlessPuzzlesStatusPage
                 status={
-                    phase === "playing" || phase === "submitting" || phase === "finished"
+                    phase === "playing" ||
+                    phase === "submitting" ||
+                    phase === "unsent" ||
+                    phase === "finished"
                         ? "error"
                         : phase
                 }
@@ -999,7 +1028,11 @@ export function EndlessPuzzles(): React.ReactElement {
                         </>
                     }
                 >
-                    {(feedback || phase === "submitting" || offerNext || solvedBefore) && (
+                    {(feedback ||
+                        phase === "submitting" ||
+                        phase === "unsent" ||
+                        offerNext ||
+                        solvedBefore) && (
                         <PuzzleFeedback
                             goban={goban}
                             show_correct={feedback === "correct"}
@@ -1026,11 +1059,14 @@ export function EndlessPuzzles(): React.ReactElement {
                                     )}
                                 </div>
                             )}
-                            {finished && !current.review && (
+                            {(finished || phase === "unsent") && !current.review && (
                                 <EndlessPuzzleResult
                                     result={result}
                                     feedback={feedback}
                                     casual={current.casual}
+                                    onSendAgain={
+                                        phase === "unsent" ? () => sendAnswer(current) : undefined
+                                    }
                                 />
                             )}
                             {canRate && (

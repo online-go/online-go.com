@@ -622,6 +622,45 @@ test("when the result is not recorded, Report is offered but not rating", async 
     expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
 });
 
+test("a result the server did not record unlocks nothing, and Send again sends the same answer", async () => {
+    mockFinishAttempt
+        .mockRejectedValueOnce(new Error("down"))
+        .mockResolvedValueOnce({ ...RATED_MISS, outcome: "failed" });
+    await showPuzzle();
+
+    emit("puzzle-wrong-answer");
+
+    expect(await screen.findByText("Your result could not be recorded.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
+    expect(enabledNextButtons()).toHaveLength(0);
+    lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "aabb";
+
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+
+    expect(await screen.findByText("\u221250")).toBeInTheDocument();
+    expect(mockFinishAttempt).toHaveBeenCalledTimes(2);
+    expect(mockFinishAttempt.mock.calls[1][0]).toEqual(mockFinishAttempt.mock.calls[0][0]);
+    expect(mockFinishAttempt.mock.calls[1][0]).toMatchObject({ moves: "aa", solved: false });
+    expect(screen.queryByText("Your result could not be recorded.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
+});
+
+test("when Send again finds the result already recorded, the player goes on", async () => {
+    mockFinishAttempt
+        .mockRejectedValueOnce(new Error("down"))
+        .mockRejectedValueOnce({ error_code: "already_finished" });
+    await showPuzzle();
+    emit("puzzle-correct-answer");
+    await screen.findByText("Your result could not be recorded.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+
+    expect(await screen.findByRole("button", { name: "Explore answer" })).toBeInTheDocument();
+    expect(enabledNextButtons()).not.toHaveLength(0);
+    expect(screen.queryByText("Your result could not be recorded.")).not.toBeInTheDocument();
+    expect(errorAlerter).toHaveBeenCalledTimes(1);
+});
+
 test("a signed-in player rates the puzzle of the attempt with stars", async () => {
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
     const { container } = await showPuzzle();

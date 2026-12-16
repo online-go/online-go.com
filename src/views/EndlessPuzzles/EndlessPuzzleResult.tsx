@@ -24,8 +24,13 @@ import "./EndlessPuzzleResult.css";
 export type Feedback = "correct" | "wrong" | null;
 
 interface EndlessPuzzleResultProps {
-    /** Null when the result could not be recorded. */
+    /**
+     * Null when the result is not known: the server did not record it, or recorded it on an
+     * earlier send whose reply was lost.
+     */
     result: ResultResponse | null;
+    /** Given when the server did not record the result, to send it again. */
+    onSendAgain?: () => void;
     /** The Correct! or Incorrect banner shown above, if any. */
     feedback: Feedback;
     /** Why the attempt is not rated; null when it is. */
@@ -49,31 +54,41 @@ function notRatedText(casual: EndlessCasualReason): string {
 
 /**
  * The result of the first try: solved or not. The outcome line shows only when no Correct!
- * or Incorrect banner is shown above. An attempt that is not rated says why.
+ * or Incorrect banner is shown above. An attempt that is not rated says why. When the server
+ * did not record the result, it says so and offers to send it again.
  */
 export function EndlessPuzzleResult({
     result,
     feedback,
     casual,
+    onSendAgain,
 }: EndlessPuzzleResultProps): React.ReactElement {
     const solved = result?.outcome === "solved";
 
-    return (
-        <div className="EndlessPuzzleResult">
-            {result ? (
-                feedback === null && (
-                    <div className={"outcome " + (solved ? "solved" : "failed")}>
-                        <i
-                            className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")}
-                        />{" "}
-                        {solved
-                            ? pgettext("Endless puzzle outcome", "Solved")
-                            : pgettext("Endless puzzle outcome", "Not solved")}
-                    </div>
-                )
-            ) : (
+    if (onSendAgain) {
+        return (
+            <div className="EndlessPuzzleResult">
                 <div className="outcome">
                     {pgettext("Endless puzzle outcome", "Your result could not be recorded.")}
+                </div>
+                <button onClick={onSendAgain}>
+                    {pgettext(
+                        "Endless puzzles: send the result again after it could not be recorded",
+                        "Send again",
+                    )}
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <div className="EndlessPuzzleResult">
+            {result && feedback === null && (
+                <div className={"outcome " + (solved ? "solved" : "failed")}>
+                    <i className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")} />{" "}
+                    {solved
+                        ? pgettext("Endless puzzle outcome", "Solved")
+                        : pgettext("Endless puzzle outcome", "Not solved")}
                 </div>
             )}
 
