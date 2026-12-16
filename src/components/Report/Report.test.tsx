@@ -113,9 +113,9 @@ test("a preset type the dialog does offer survives the wait for the game data", 
     expect(typePicker().value).toBe("sandbagging_assessment");
 });
 
-test("an endless puzzle report needs no reported user and sends the puzzle id", async () => {
+test("an endless puzzle report needs no reported user and sends the attempt code", async () => {
     (post as unknown as jest.Mock).mockResolvedValue({});
-    render(<Report reported_endless_puzzle_id={42} report_type="endless_puzzle" />);
+    render(<Report reported_endless_puzzle_code="aBcD2345" report_type="endless_puzzle" />);
 
     const button = await screen.findByRole("button", { name: "Report Puzzle" });
     expect(button).toBeDisabled();
@@ -130,18 +130,18 @@ test("an endless puzzle report needs no reported user and sends the puzzle id", 
     expect(url).toBe("moderation/incident");
     expect(payload).toMatchObject({
         report_type: "endless_puzzle",
-        reported_endless_puzzle_id: 42,
+        reported_endless_puzzle_code: "aBcD2345",
     });
 });
 
-test("endless_puzzle is not offered without a puzzle id", async () => {
+test("endless_puzzle is not offered without a puzzle code", async () => {
     render(<Report reported_user_id={ACCUSED} />);
     await waitFor(() => expect(offeredTypes().length).toBeGreaterThan(0));
     expect(offeredTypes()).not.toContain("endless_puzzle");
 });
 
 test("a puzzle report with no player offers only the puzzle category", async () => {
-    render(<Report reported_endless_puzzle_id={42} report_type="endless_puzzle" />);
+    render(<Report reported_endless_puzzle_code="aBcD2345" report_type="endless_puzzle" />);
 
     await screen.findByRole("button", { name: "Report Puzzle" });
     expect(offeredTypes()).toEqual(["endless_puzzle"]);

@@ -24,9 +24,10 @@ import "./EndlessPuzzlesStatusPage.css";
 interface EndlessPuzzlesStatusPageProps {
     /**
      * Why no puzzle is shown. `empty`: no puzzle can be served. `missing`: there is no puzzle
-     * with the id of the link. `error`: the puzzle could not be loaded.
+     * with the key of the link. `error`: the puzzle could not be loaded. `sign-in`: a signed-out
+     * visitor has done the free puzzles.
      */
-    status: "loading" | "empty" | "missing" | "error";
+    status: "loading" | "empty" | "missing" | "error" | "sign-in";
     difficulty: EndlessDifficulty;
     onDifficultyChange: (difficulty: EndlessDifficulty) => void;
     /** True while a puzzle is loading. */
@@ -49,10 +50,18 @@ function message(status: Exclude<EndlessPuzzlesStatusPageProps["status"], "loadi
             );
         case "error":
             return pgettext("Endless puzzles: loading failed", "The puzzle could not be loaded.");
+        case "sign-in":
+            return pgettext(
+                "Endless puzzles: the end of the puzzles for signed-out visitors",
+                "You have done today's free puzzles. Sign in or create an account to get more puzzles at your strength.",
+            );
     }
 }
 
-/** The endless puzzle page while no puzzle is shown: blank while loading, else why not. */
+/**
+ * The endless puzzle page while no puzzle is shown: blank while loading, else why not. At the
+ * end of the free puzzles, it links to the sign-in and register pages, which come back here.
+ */
 export function EndlessPuzzlesStatusPage({
     status,
     difficulty,
@@ -62,6 +71,26 @@ export function EndlessPuzzlesStatusPage({
 }: EndlessPuzzlesStatusPageProps): React.ReactElement {
     if (status === "loading") {
         return <div className="EndlessPuzzlesStatusPage" />;
+    }
+    const backToPuzzles = (
+        <Link to="/puzzles">{pgettext("Link to the puzzle list", "Back to puzzles")}</Link>
+    );
+    if (status === "sign-in") {
+        return (
+            <div className="EndlessPuzzlesStatusPage">
+                <h2>{pgettext("Page title", "Endless puzzles")}</h2>
+                <p>{message(status)}</p>
+                <div className="actions">
+                    <Link className="btn primary" to="/sign-in#/puzzles/endless">
+                        {pgettext("This is the text on a `login` button", "Sign In")}
+                    </Link>
+                    <Link className="btn" to="/register#/puzzles/endless">
+                        {pgettext("Sign up for an account", "Register")}
+                    </Link>
+                    {backToPuzzles}
+                </div>
+            </div>
+        );
     }
     return (
         <div className="EndlessPuzzlesStatusPage">
@@ -86,7 +115,7 @@ export function EndlessPuzzlesStatusPage({
                         ? _("Next")
                         : pgettext("Endless puzzles: load a puzzle again", "Try again")}
                 </button>
-                <Link to="/puzzles">{pgettext("Link to the puzzle list", "Back to puzzles")}</Link>
+                {backToPuzzles}
             </div>
         </div>
     );

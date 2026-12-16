@@ -47,6 +47,7 @@ import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { moment } from "@/lib/translate";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
+import { openReport } from "@/components/Report";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
 jest.mock("@/lib/endless_puzzles", () => ({
@@ -230,6 +231,14 @@ const SIGNED_IN_NEXT = {
     },
 } satisfies NextResponse;
 
+/** A rated attempt at another puzzle. */
+const OTHER_NEXT = {
+    ...SIGNED_IN_NEXT,
+    attempt_id: 6,
+    code: "eFgH6789",
+    puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
+} satisfies NextResponse;
+
 /** Shows the address and how the last navigation changed the history, with the browser's Back. */
 function LocationProbe() {
     const location = useLocation();
@@ -248,7 +257,7 @@ function renderPage(path = "/puzzles/endless") {
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/puzzles/endless" element={<EndlessPuzzles />} />
-                <Route path="/puzzles/endless/:puzzle_id" element={<EndlessPuzzles />} />
+                <Route path="/puzzles/endless/:puzzle_key" element={<EndlessPuzzles />} />
             </Routes>
             <LocationProbe />
         </MemoryRouter>,
@@ -324,6 +333,7 @@ beforeEach(() => {
     mockGet.mockReset().mockReturnValue(new Promise(() => undefined));
     mockPost.mockReset();
     data.set("user", TEST_USER);
+    data.remove("endless-puzzles.taster-done");
     mockFetchNext.mockReset();
     mockFetchPuzzle.mockReset();
     mockFinishAttempt.mockReset();
@@ -606,10 +616,7 @@ test("a void result says so and loads the next puzzle in place of it in the hist
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
     renderPage();
     await screen.findByText("Capture the stones");
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
-    });
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
@@ -617,7 +624,9 @@ test("a void result says so and loads the next puzzle in place of it in the hist
 
     await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/10"),
+        expect(screen.getByTestId("location")).toHaveTextContent(
+            "REPLACE /puzzles/endless/eFgH6789",
+        ),
     );
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Solved")).not.toBeInTheDocument();
@@ -1032,7 +1041,7 @@ test("Explore answer subscribes, then sends the board on screen for analysis", a
     expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
     expect(aiMessages()).toEqual(["ai-analyze-subscribe", "ai-analyze-position"]);
     const channel_id = mockAiSend.mock.calls[0][1].channel_id;
-    expect(channel_id).toMatch(/^ai-position-analysis-stream-endless-9-/);
+    expect(channel_id).toMatch(/^ai-position-analysis-stream-endless-aBcD2345-/);
     expect(mockAiSendPromise).toHaveBeenCalledWith(
         "ai-analyze-position",
         expect.objectContaining({
@@ -1241,12 +1250,13 @@ test("leaving explore mode, and Next, unsubscribe from the analysis", async () =
     await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
 });
 
-test("the address gets the id of the puzzle shown, with no new history entry", async () => {
+test("the address gets the code of a rated puzzle, with no new history entry", async () => {
+    data.set("user", { ...TEST_USER, is_moderator: true });
     mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage();
     await screen.findByText("Capture the stones");
 
-    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/9");
+    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/aBcD2345");
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
@@ -1259,24 +1269,21 @@ test("Next adds a history entry, and the browser's Back opens the puzzle before 
     act(() => {
         lastGoban().emit("puzzle-correct-answer");
     });
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
-    });
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
 
     fireEvent.click(enabledNextButtons()[0]);
     await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/10"),
+        expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/eFgH6789"),
     );
 
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
     const boardsBefore = mockConfigs.length;
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
-    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("9"));
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
+    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
     await waitFor(() => expect(mockConfigs.length).toBeGreaterThan(boardsBefore));
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
 });
 
 test("a puzzle opened from the panel puts its id in the address", async () => {
@@ -1289,24 +1296,22 @@ test("a puzzle opened from the panel puts its id in the address", async () => {
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
 
-test("the address of a puzzle opens that puzzle, and Next goes back to normal play", async () => {
+test("the code in the address opens that puzzle and stays, and Next goes back to normal play", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
 
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).toHaveBeenCalledWith("9");
+    expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345");
     expect(mockFetchNext).not.toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
 
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
-    });
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
     // A casual attempt can be left before it is answered.
     fireEvent.click(enabledNextButtons()[0]);
 
     await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/10"),
+        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/eFgH6789"),
     );
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
@@ -1319,7 +1324,7 @@ test("a puzzle solved before says when, offers Explore answer at once, and can b
         solved_at: "2026-03-04T05:06:00+00:00",
     });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
     const goban = lastGoban();
 
@@ -1348,7 +1353,7 @@ test("Explore answer on a puzzle solved before explores from the start", async (
         casual: "played",
         solved_at: "2026-03-04T05:06:00+00:00",
     });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
 
     fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
@@ -1357,19 +1362,16 @@ test("Explore answer on a puzzle solved before explores from the start", async (
     expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
     expect(mockFinishAttempt).not.toHaveBeenCalled();
 
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
-    });
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
     fireEvent.click(document.querySelector(".actions .btn.primary") as HTMLElement);
     await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/10"),
+        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/eFgH6789"),
     );
 });
 
 test("a puzzle played but not solved before offers no Explore answer until it is answered", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
 
     expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
@@ -1380,7 +1382,7 @@ test("a puzzle played but not solved before offers no Explore answer until it is
 test("a casual result says why it is not rated and shows no rating change", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
     mockFinishAttempt.mockResolvedValue({ outcome: "failed", wrong_line: "aa", casual: true });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
 
     act(() => {
@@ -1402,7 +1404,7 @@ test("an anonymous visitor's link open does not count toward the taster", async 
         jest.requireActual<typeof import("@/lib/endless_puzzles")>("@/lib/endless_puzzles")
             .finishAttempt,
     );
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
 
     act(() => {
@@ -1421,12 +1423,13 @@ test("the address of a puzzle that does not exist says so and offers Next", asyn
     renderPage("/puzzles/endless/12345");
 
     expect(await screen.findByText("This puzzle does not exist.")).toBeInTheDocument();
+    expect(mockFetchPuzzle).toHaveBeenCalledWith("12345");
     expect(errorAlerter).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await screen.findByText("Capture the stones");
-    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/9");
+    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/aBcD2345");
 });
 
 test("a retired puzzle opened from a link says so", async () => {
@@ -1435,11 +1438,125 @@ test("a retired puzzle opened from a link says so", async () => {
         casual: "link",
         puzzle: { ...SIGNED_IN_NEXT.puzzle, retired: true },
     });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
 
     expect(
         await screen.findByText("This puzzle is retired and is no longer served."),
     ).toBeInTheDocument();
+});
+
+test("a moderator's numeric address stays, and the panel's Back goes through the ids", async () => {
+    data.set("user", { ...TEST_USER, is_moderator: true });
+    serveModeration();
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
+    renderPage("/puzzles/endless/9");
+    await screen.findByText("Capture the stones");
+
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
+    fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
+    await screen.findByText("Puzzle #9");
+    await openByNumber(30);
+    expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/30");
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
+
+    await screen.findByText("Puzzle #9");
+    expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/9");
+    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
+    expect(mockFetchPuzzle).toHaveBeenCalledWith("9");
+});
+
+test("a moderator's code address stays, and the puzzle loads once", async () => {
+    data.set("user", { ...TEST_USER, is_moderator: true });
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
+    renderPage("/puzzles/endless/aBcD2345");
+    await screen.findByText("Capture the stones");
+    await act(async () => undefined);
+
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
+    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
+    expect(mockGobans).toHaveLength(1);
+});
+
+test("Report sends the code of the attempt, also for a puzzle opened by its id", async () => {
+    data.set("user", { ...TEST_USER, is_moderator: true });
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
+    renderPage("/puzzles/endless/9");
+    await screen.findByText("Capture the stones");
+
+    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+
+    expect(openReport).toHaveBeenCalledWith({
+        reported_endless_puzzle_code: "aBcD2345",
+        report_type: "endless_puzzle",
+    });
+});
+
+/** A taster puzzle as a signed-out visitor gets it: no attempt, no code and no id. */
+const TASTER_NEXT = {
+    ...SIGNED_IN_NEXT,
+    attempt_id: null,
+    code: null,
+    puzzle: { ...SIGNED_IN_NEXT.puzzle, id: undefined },
+} satisfies NextResponse;
+
+test("a taster puzzle stays at the address of the page", async () => {
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    mockFetchNext.mockResolvedValue(TASTER_NEXT);
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    renderPage();
+    await screen.findByText("Capture the stones");
+    act(() => {
+        lastGoban().emit("puzzle-correct-answer");
+    });
+    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
+
+    fireEvent.click(enabledNextButtons()[0]);
+
+    await waitFor(() => expect(mockGobans).toHaveLength(2));
+    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless");
+    expect(screen.getByTestId("location")).not.toHaveTextContent("/puzzles/endless/");
+    expect(mockFetchNext).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
+});
+
+test("Next from a code link to a taster puzzle goes to the address of the page, and loads once", async () => {
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    mockFetchPuzzle.mockResolvedValue({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
+    mockFetchNext.mockResolvedValue(TASTER_NEXT);
+    renderPage("/puzzles/endless/aBcD2345");
+    await screen.findByText("Capture the stones");
+
+    fireEvent.click(enabledNextButtons()[0]);
+
+    await waitFor(() =>
+        expect(screen.getByTestId("location")).toHaveTextContent(/^PUSH \/puzzles\/endless$/),
+    );
+    await act(async () => undefined);
+    expect(mockFetchNext).toHaveBeenCalledTimes(1);
+    expect(mockGobans).toHaveLength(2);
+});
+
+test("at the end of the taster, a signed-out visitor is asked to sign in or register", async () => {
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
+    renderPage();
+
+    expect(
+        await screen.findByText(
+            "You have done today's free puzzles. Sign in or create an account to get more puzzles at your strength.",
+        ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign In" })).toHaveAttribute(
+        "href",
+        "/sign-in#/puzzles/endless",
+    );
+    expect(screen.getByRole("link", { name: "Register" })).toHaveAttribute(
+        "href",
+        "/register#/puzzles/endless",
+    );
+    expect(screen.queryByText("No puzzles available right now")).not.toBeInTheDocument();
+    expect(errorAlerter).not.toHaveBeenCalled();
 });
 
 const STATS = { points: 1284, run: 4, best_run: 12, daily_solves: 2 };
@@ -1573,13 +1690,14 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     mockFetchNext.mockResolvedValue({
         ...SIGNED_IN_NEXT,
         rating: 1512,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
+        code: OTHER_NEXT.code,
+        puzzle: OTHER_NEXT.puzzle,
         stats: RATED_SOLVE.stats,
     });
     fireEvent.click(enabledNextButtons()[0]);
 
     await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/10"),
+        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/eFgH6789"),
     );
     expect(deltas()).toEqual([]);
     expect(within(statsRow()).getByText("1,305")).toBeInTheDocument();
@@ -1641,7 +1759,7 @@ test("a rated miss shows only the rating change, and the run goes away", async (
 test("a casual result changes nothing in the stats row", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...STATS_NEXT, casual: "link" });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
-    renderPage("/puzzles/endless/9");
+    renderPage("/puzzles/endless/aBcD2345");
     await screen.findByText("Capture the stones");
 
     act(() => {

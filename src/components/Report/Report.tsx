@@ -79,7 +79,8 @@ interface ReportProperties {
     reported_user_id?: number;
     reported_game_id?: number;
     reported_review_id?: number;
-    reported_endless_puzzle_id?: number;
+    /** The code of an attempt at the reported endless puzzle. */
+    reported_endless_puzzle_code?: string;
     report_type?: ReportType;
     reported_conversation?: ReportedConversation;
     onClose?: () => void;
@@ -212,7 +213,7 @@ export function Report(props: ReportProperties): React.ReactElement {
         reported_conversation,
         reported_game_id,
         reported_review_id,
-        reported_endless_puzzle_id,
+        reported_endless_puzzle_code,
     } = props;
 
     const [username, set_username] = React.useState<string>(
@@ -254,11 +255,11 @@ export function Report(props: ReportProperties): React.ReactElement {
         .filter((x) => x.type !== "malicious_report" || source_report_type === "score_cheating")
         // endless_puzzle is offered only when a puzzle is being reported, and a puzzle
         // with no player is reported only as a puzzle
-        .filter((x) => x.type !== "endless_puzzle" || reported_endless_puzzle_id !== undefined)
+        .filter((x) => x.type !== "endless_puzzle" || reported_endless_puzzle_code !== undefined)
         .filter(
             (x) =>
                 x.type === "endless_puzzle" ||
-                reported_endless_puzzle_id === undefined ||
+                reported_endless_puzzle_code === undefined ||
                 !!reported_user_id,
         )
         .filter((x) => !isSandbaggingReportType(x.type) || x.type === sandbagging_type);
@@ -390,7 +391,7 @@ export function Report(props: ReportProperties): React.ReactElement {
             reported_user_id: reported_user_id,
             reported_game_id: game_id,
             reported_review_id: review_id,
-            reported_endless_puzzle_id,
+            reported_endless_puzzle_code,
         };
         if (report_type === "malicious_report" && source_report_url_ref.current) {
             payload.url = source_report_url_ref.current;
@@ -468,10 +469,10 @@ export function Report(props: ReportProperties): React.ReactElement {
                             {_("Player")}: {username}
                         </>
                     )}
-                    {(reported_endless_puzzle_id || null) && (
+                    {(reported_endless_puzzle_code || null) && (
                         <div>
                             {pgettext("Label of the reported endless puzzle", "Puzzle")}:{" "}
-                            {reported_endless_puzzle_id}
+                            {reported_endless_puzzle_code}
                         </div>
                     )}
                     {(game_id || null) && (
