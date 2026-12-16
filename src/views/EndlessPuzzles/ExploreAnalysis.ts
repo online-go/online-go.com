@@ -65,8 +65,8 @@ function outside(bounds: GobanBounds, { x, y }: JGOFMove): boolean {
 export class ExploreAnalysis {
     private readonly channel_id: string;
     private readonly cache = new Map<string, PositionAnalysisData>();
-    /** Positions asked for on this connection. */
-    private readonly requested = new Set<string>();
+    /** Positions with a search in progress on this connection. */
+    private readonly searching = new Set<string>();
     private readonly failed = new Set<string>();
     private request_timer: ReturnType<typeof setTimeout> | null = null;
     private frame: number | null = null;
@@ -140,7 +140,7 @@ export class ExploreAnalysis {
     }
 
     private onConnect = (): void => {
-        this.requested.clear();
+        this.searching.clear();
         this.failed.clear();
         // The socket authenticates on connect; subscribe after that.
         requestAnimationFrame(() => {
@@ -182,7 +182,10 @@ export class ExploreAnalysis {
         }
     };
 
-    /** Asks for the analysis of the position on the board, if it is not known or asked for. */
+    /**
+     * Asks for the analysis of the position on the board, unless its final analysis is known
+     * or a search of it is in progress.
+     */
     private request(): void {
         if (this.stopped || !ai_socket.connected) {
             return;
@@ -190,10 +193,14 @@ export class ExploreAnalysis {
         const engine = this.goban.engine;
         let move = engine.cur_move;
         const board_string = stringifyBoardState(move);
-        if (this.cache.has(board_string) || this.requested.has(board_string)) {
+        const known = this.cache.get(board_string);
+        if ((known && !known.intermediate) || this.searching.has(board_string)) {
             return;
         }
-        this.requested.add(board_string);
+        this.searching.add(board_string);
+        if (this.failed.delete(board_string)) {
+            this.show();
+        }
 
         /* Like the AI demo review: the position up to 2 moves back, and the moves from
          * there, so the AI does not suggest a move that repeats the board. */
@@ -219,17 +226,28 @@ export class ExploreAnalysis {
                 moves,
             })
             .then((response: PositionAnalysisData | null | undefined) => {
+                this.searching.delete(board_string);
                 if (!response) {
-                    // The server refused the position without an error.
-                    this.fail(board_string);
+                    this.onCanceled(board_string);
                 } else if (response.analysis) {
                     this.onData({ ...response, board_string });
                 }
             })
             .catch((error: unknown) => {
+                this.searching.delete(board_string);
                 console.error("ai-analyze-position error", error);
                 this.fail(board_string);
             });
+    }
+
+    /**
+     * The server cancels a search when this connection asks for another position. The
+     * position is searched again when the board shows it, now or later.
+     */
+    private onCanceled(board_string: string): void {
+        if (!this.stopped && board_string === stringifyBoardState(this.goban.engine.cur_move)) {
+            this.request();
+        }
     }
 
     private fail(board_string: string): void {
