@@ -1234,6 +1234,32 @@ test("the code in the address opens that puzzle and stays, and Next goes back to
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
 });
 
+test("the result of a puzzle left for Next does not finish the next attempt", async () => {
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
+    await showPuzzle("/puzzles/endless/aBcD2345");
+    let resolveNext: (value: NextResponse) => void = () => undefined;
+    mockFetchNext.mockReturnValue(new Promise((resolve) => (resolveNext = resolve)));
+    const resolveFinish = deferFinish();
+
+    fireEvent.click(enabledNextButtons()[0]);
+    emit("puzzle-wrong-answer");
+    await act(async () => {
+        resolveNext(OTHER_NEXT);
+    });
+    await expectLocation(/eFgH6789/);
+    await act(async () => {
+        resolveFinish({ outcome: "failed" });
+    });
+
+    expect(screen.getByRole("button", { name: "Hint (counts as not solved)" })).toBeInTheDocument();
+    expect(enabledNextButtons()).toHaveLength(0);
+
+    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
+    emit("puzzle-correct-answer");
+    await waitFor(() => expect(mockFinishAttempt).toHaveBeenCalledTimes(2));
+    expect(mockFinishAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ attemptId: 6 }));
+});
+
 test("a puzzle solved before says when, offers Explore answer at once, and can be solved again", async () => {
     mockFetchPuzzle.mockResolvedValue({
         ...SIGNED_IN_NEXT,

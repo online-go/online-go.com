@@ -217,7 +217,10 @@ export function EndlessPuzzles(): React.ReactElement {
     }
     const controllerRef = React.useRef<GobanController | null>(null);
     const currentRef = React.useRef<Attempt | null>(null);
-    /** Bumped by every load and on unmount, so that late responses are dropped. */
+    /**
+     * Bumped by every load and on unmount, so that late responses are dropped. A late result
+     * is dropped when its attempt is no longer the one shown.
+     */
     const loadTokenRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
     const loadNextRef = React.useRef<(replace?: boolean) => void>(() => undefined);
@@ -247,7 +250,6 @@ export function EndlessPuzzles(): React.ReactElement {
                 return;
             }
             setPhase("submitting");
-            const token = loadTokenRef.current;
             finishAttempt({
                 attemptId: cur.attemptId,
                 puzzle: cur.puzzle,
@@ -258,7 +260,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 casual: cur.casual !== null,
             })
                 .then((response) => {
-                    if (token !== loadTokenRef.current) {
+                    if (currentRef.current !== cur) {
                         return;
                     }
                     if (response.outcome === "void") {
@@ -281,7 +283,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     setPhase("finished");
                 })
                 .catch((err: unknown) => {
-                    if (token !== loadTokenRef.current) {
+                    if (currentRef.current !== cur) {
                         return;
                     }
                     errorAlerter(err);
@@ -588,6 +590,7 @@ export function EndlessPuzzles(): React.ReactElement {
         window.document.title = pgettext("Page title", "Endless puzzles");
         return () => {
             loadTokenRef.current++;
+            currentRef.current = null;
             destroyBoard();
         };
     }, [destroyBoard]);
