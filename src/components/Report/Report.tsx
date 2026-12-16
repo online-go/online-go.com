@@ -306,6 +306,9 @@ export function Report(props: ReportProperties): React.ReactElement {
 
     React.useEffect(() => {
         const fetching_user_id = reported_user_id;
+        if (!fetching_user_id) {
+            return;
+        }
 
         player_cache
             .fetch(fetching_user_id, ["username"])

@@ -20,6 +20,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import * as data from "@/lib/data";
 import { get, post } from "@/lib/requests";
+import * as player_cache from "@/lib/player_cache";
 import { Report } from "./Report";
 
 // jest.mock is hoisted above the imports, so `get` is already the mock by the time
@@ -34,7 +35,7 @@ jest.mock("@/lib/requests", () => ({
 // needs a name for the accused, and the icon beside it is not under test.
 jest.mock("@/lib/player_cache", () => ({
     lookup: () => undefined,
-    fetch: () => Promise.resolve({ username: "accused" }),
+    fetch: jest.fn(() => Promise.resolve({ username: "accused" })),
 }));
 jest.mock("@/components/PlayerIcon", () => ({
     PlayerIcon: () => null,
@@ -48,6 +49,7 @@ jest.mock("@/components/BlockPlayer", () => ({
 }));
 
 const mockGet = get as unknown as jest.Mock;
+const mockPlayerFetch = player_cache.fetch as unknown as jest.Mock;
 
 const ME = { anonymous: false, id: 123, username: "me", is_moderator: false, moderator_powers: 0 };
 const ACCUSED = 7;
@@ -66,6 +68,7 @@ const ACCUSED_WON = {
 
 beforeEach(() => {
     data.set("user", ME as unknown as rest_api.UserConfig);
+    mockPlayerFetch.mockClear();
     mockGet.mockReset();
     mockGet.mockImplementation((url: string) =>
         url === `/termination-api/game/${GAME}`
@@ -145,4 +148,18 @@ test("a puzzle report with no player offers only the puzzle category", async () 
 
     await screen.findByRole("button", { name: "Report Puzzle" });
     expect(offeredTypes()).toEqual(["endless_puzzle"]);
+});
+
+test("a puzzle report with no player looks up no username", async () => {
+    render(<Report reported_endless_puzzle_code="aBcD2345" report_type="endless_puzzle" />);
+
+    await screen.findByRole("button", { name: "Report Puzzle" });
+    expect(mockPlayerFetch).not.toHaveBeenCalled();
+});
+
+test("a report of a player looks up the username", async () => {
+    render(<Report reported_user_id={ACCUSED} />);
+
+    expect(await screen.findByText(/accused/)).toBeInTheDocument();
+    expect(mockPlayerFetch).toHaveBeenCalledWith(ACCUSED, ["username"]);
 });
