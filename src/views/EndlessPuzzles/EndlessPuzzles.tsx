@@ -881,6 +881,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 }
                 difficulty={difficulty}
                 onDifficultyChange={changeDifficulty}
+                showDifficulty={!user.anonymous}
                 busy={loadingNext}
                 onLoad={() => loadNext()}
             />
@@ -926,7 +927,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     onToggleTransformColor={() => toggleTransform("transform_color")}
                     onToggleZoom={toggleZoom}
                     onCoordinatesChange={setLabelPosition}
-                    choices={[difficultyChoice]}
+                    choices={user.anonymous ? [] : [difficultyChoice]}
                     marked_stones={{
                         style: highlightStyle,
                         always: highlightAlways,

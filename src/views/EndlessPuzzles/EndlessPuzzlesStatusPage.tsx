@@ -30,6 +30,8 @@ interface EndlessPuzzlesStatusPageProps {
     status: "loading" | "empty" | "missing" | "error" | "sign-in";
     difficulty: EndlessDifficulty;
     onDifficultyChange: (difficulty: EndlessDifficulty) => void;
+    /** False for signed-out visitors, whose puzzles do not depend on the difficulty. */
+    showDifficulty: boolean;
     /** True while a puzzle is loading. */
     busy: boolean;
     /** Loads the next puzzle. */
@@ -66,6 +68,7 @@ export function EndlessPuzzlesStatusPage({
     status,
     difficulty,
     onDifficultyChange,
+    showDifficulty,
     busy,
     onLoad,
 }: EndlessPuzzlesStatusPageProps): React.ReactElement {
@@ -96,19 +99,21 @@ export function EndlessPuzzlesStatusPage({
         <div className="EndlessPuzzlesStatusPage">
             <h2>{pgettext("Page title", "Endless puzzles")}</h2>
             <p>{message(status)}</p>
-            <label className="difficulty">
-                {pgettext("Endless puzzle difficulty setting", "Difficulty")}{" "}
-                <select
-                    value={difficulty}
-                    onChange={(ev) => onDifficultyChange(ev.target.value as EndlessDifficulty)}
-                >
-                    {DIFFICULTIES.map((d) => (
-                        <option key={d} value={d}>
-                            {difficultyLabel(d)}
-                        </option>
-                    ))}
-                </select>
-            </label>
+            {showDifficulty && (
+                <label className="difficulty">
+                    {pgettext("Endless puzzle difficulty setting", "Difficulty")}{" "}
+                    <select
+                        value={difficulty}
+                        onChange={(ev) => onDifficultyChange(ev.target.value as EndlessDifficulty)}
+                    >
+                        {DIFFICULTIES.map((d) => (
+                            <option key={d} value={d}>
+                                {difficultyLabel(d)}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
             <div className="actions">
                 <button onClick={onLoad} disabled={busy}>
                     {status === "missing"

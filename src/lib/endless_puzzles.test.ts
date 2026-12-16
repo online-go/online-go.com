@@ -158,9 +158,6 @@ describe("fetchPuzzle and fetchNext", () => {
         mockGet.mockReset();
         mockGet.mockResolvedValue({ puzzle: null });
         data.remove("endless-puzzles.taster-done");
-    });
-
-    afterEach(() => {
         data.set("user", { ...data.get("user"), anonymous: false });
     });
 
