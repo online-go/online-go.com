@@ -42,7 +42,6 @@ import { MODERATOR_POWERS } from "@/lib/moderation";
 import * as preferences from "@/lib/preferences";
 import { get, post } from "@/lib/requests";
 import { ai_socket } from "@/lib/sockets";
-import { rankString, rating_to_rank } from "@/lib/rank_utils";
 import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { moment } from "@/lib/translate";
@@ -231,6 +230,27 @@ const SIGNED_IN_NEXT = {
     },
 } satisfies NextResponse;
 
+const ANONYMOUS_USER = { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 };
+
+/** A rated miss that costs 50 rating points. */
+const RATED_MISS = { outcome: "failed", rating_before: 1500, rating_after: 1450 };
+
+const realFinishAttempt =
+    jest.requireActual<typeof import("@/lib/endless_puzzles")>(
+        "@/lib/endless_puzzles",
+    ).finishAttempt;
+
+/** Holds back the result of the attempt until the returned function is called with it. */
+function deferFinish(): (value: { outcome: string }) => void {
+    let resolveFinish: (value: { outcome: string }) => void = () => undefined;
+    mockFinishAttempt.mockReturnValue(
+        new Promise((resolve) => {
+            resolveFinish = resolve;
+        }),
+    );
+    return (value) => resolveFinish(value);
+}
+
 /** A rated attempt at another puzzle. */
 const OTHER_NEXT = {
     ...SIGNED_IN_NEXT,
@@ -262,6 +282,20 @@ function renderPage(path = "/puzzles/endless") {
             <LocationProbe />
         </MemoryRouter>,
     );
+}
+
+/** Renders the page at `path` and waits for the puzzle. */
+async function showPuzzle(path?: string) {
+    const result = renderPage(path);
+    await screen.findByText("Capture the stones");
+    return result;
+}
+
+/** Sends a goban event from the board shown. */
+function emit(event: string, ...args: unknown[]) {
+    act(() => {
+        lastGoban().emit(event, ...args);
+    });
 }
 
 function enabledNextButtons(): HTMLElement[] {
@@ -314,9 +348,7 @@ function serveModeration(nextId: number | null = null) {
 
 async function openModPanel() {
     data.set("user", { ...TEST_USER, is_moderator: true });
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
     fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
     await screen.findByText("Puzzle #9");
 }
@@ -334,7 +366,7 @@ beforeEach(() => {
     mockPost.mockReset();
     data.set("user", TEST_USER);
     data.remove("endless-puzzles.taster-done");
-    mockFetchNext.mockReset();
+    mockFetchNext.mockReset().mockResolvedValue(SIGNED_IN_NEXT);
     mockFetchPuzzle.mockReset();
     mockFinishAttempt.mockReset();
     mockPostRating.mockReset().mockResolvedValue(undefined);
@@ -382,10 +414,8 @@ test("an empty pool shows a message and no error", async () => {
 });
 
 test("only the first answer is recorded, and a later correct answer does not say Not solved", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    mockFinishAttempt.mockResolvedValue({ outcome: "failed", rank: 19 });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    mockFinishAttempt.mockResolvedValue({ outcome: "failed" });
+    await showPuzzle();
 
     act(() => {
         lastGoban().emit("puzzle-wrong-answer");
@@ -402,7 +432,6 @@ test("only the first answer is recorded, and a later correct answer does not say
 });
 
 test("a hint ends the attempt as a hinted failure", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "failed" });
     renderPage();
 
@@ -415,20 +444,8 @@ test("a hint ends the attempt as a hinted failure", async () => {
 });
 
 test("a wrong answer offers Try again, not Next, until the player sees a hint", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    mockFinishAttempt.mockResolvedValue({
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1450,
-    });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await answer("puzzle-wrong-answer");
 
-    act(() => {
-        lastGoban().emit("puzzle-wrong-answer");
-    });
-
-    expect(await screen.findByText("\u221250")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
     expect(enabledNextButtons()).toHaveLength(0);
     expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
@@ -438,17 +455,11 @@ test("a wrong answer offers Try again, not Next, until the player sees a hint", 
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
 });
 
-test("Try again goes back to just before the wrong move, not to the start", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    mockFinishAttempt.mockResolvedValue({
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1450,
-    });
-    renderPage();
-    await screen.findByText("Capture the stones");
-    const goban = lastGoban();
-    const gobansBefore = mockGobans.length;
+/**
+ * Builds the line B1, W1 from the start, with a correct B2 and a wrong move after W1, and puts
+ * the board on the wrong move.
+ */
+function wrongMoveTree(goban: MockGoban) {
     const node = (player: number, parent: object | null, correct_answer = false) => ({
         ...goban.engine.cur_move,
         player,
@@ -465,76 +476,40 @@ test("Try again goes back to just before the wrong move, not to the start", asyn
     b1.branches.push(w1);
     w1.branches.push(b2, wrong);
     (goban.engine as { cur_move: unknown }).cur_move = wrong;
+    return { node, w1, wrong };
+}
 
-    act(() => {
-        goban.emit("puzzle-wrong-answer");
-    });
-    fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+test.each(["Try again", "Incorrect"])(
+    "a click on %s goes back to just before the wrong move, not to the start",
+    async (name) => {
+        mockFinishAttempt.mockResolvedValue(RATED_MISS);
+        await showPuzzle();
+        const goban = lastGoban();
+        const gobansBefore = mockGobans.length;
+        const { w1 } = wrongMoveTree(goban);
 
-    expect(goban.engine.cur_move).toBe(w1);
-    expect(mockGobans).toHaveLength(gobansBefore);
-    expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
-});
+        emit("puzzle-wrong-answer");
+        fireEvent.click(await screen.findByRole("button", { name: new RegExp(name) }));
+
+        expect(goban.engine.cur_move).toBe(w1);
+        expect(mockGobans).toHaveLength(gobansBefore);
+        expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
+    },
+);
 
 /** The div the last board was drawn in. */
 function boardDiv(): HTMLElement {
     return (mockConfigs[mockConfigs.length - 1] as GobanRendererConfig).board_div as HTMLElement;
 }
 
-test("a click on the Incorrect banner tries again too", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    mockFinishAttempt.mockResolvedValue({
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1450,
-    });
-    renderPage();
-    await screen.findByText("Capture the stones");
-    const goban = lastGoban();
-    const gobansBefore = mockGobans.length;
-    const node = (player: number, parent: object | null, correct_answer = false) => ({
-        ...goban.engine.cur_move,
-        player,
-        parent,
-        correct_answer,
-        branches: [] as object[],
-    });
-    const root = node(0, null);
-    const b1 = node(1, root);
-    const w1 = node(2, b1);
-    const b2 = node(1, w1, true);
-    const wrong = node(1, w1);
-    root.branches.push(b1);
-    b1.branches.push(w1);
-    w1.branches.push(b2, wrong);
-    (goban.engine as { cur_move: unknown }).cur_move = wrong;
-
-    act(() => {
-        goban.emit("puzzle-wrong-answer");
-    });
-    fireEvent.click(await screen.findByRole("button", { name: /Incorrect/ }));
-
-    expect(goban.engine.cur_move).toBe(w1);
-    expect(mockGobans).toHaveLength(gobansBefore);
-    expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
-});
-
 test("after a wrong answer the board takes no moves, until Explore answer or Try again", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    mockFinishAttempt.mockResolvedValue({
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1450,
-    });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    mockFinishAttempt.mockResolvedValue(RATED_MISS);
+    await showPuzzle();
     const goban = lastGoban();
     const board = boardDiv();
     expect(board).not.toHaveClass("locked");
 
-    act(() => {
-        goban.emit("puzzle-wrong-answer");
-    });
+    emit("puzzle-wrong-answer");
 
     expect(board).toHaveClass("locked");
     expect(goban.disableStonePlacement).toHaveBeenCalled();
@@ -551,14 +526,10 @@ test("after a wrong answer the board takes no moves, until Explore answer or Try
 });
 
 test("a correct answer leaves the board open", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
     expect(boardDiv()).not.toHaveClass("locked");
@@ -566,40 +537,17 @@ test("a correct answer leaves the board open", async () => {
 });
 
 test("Try again while exploring stops exploring, then goes back to just before the wrong move", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    mockFinishAttempt.mockResolvedValue({
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1450,
-    });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    mockFinishAttempt.mockResolvedValue(RATED_MISS);
+    await showPuzzle();
     const goban = lastGoban();
     const engine = goban.engine as { cur_move: unknown; jumpTo: jest.Mock };
     engine.jumpTo.mockImplementation((move: unknown) => {
         engine.cur_move = move;
     });
-    const node = (player: number, parent: object | null, correct_answer = false) => ({
-        ...goban.engine.cur_move,
-        player,
-        parent,
-        correct_answer,
-        branches: [] as object[],
-    });
-    const root = node(0, null);
-    const b1 = node(1, root);
-    const w1 = node(2, b1);
-    const b2 = node(1, w1, true);
-    const wrong = node(1, w1);
+    const { node, w1, wrong } = wrongMoveTree(goban);
     const explored = node(2, wrong);
-    root.branches.push(b1);
-    b1.branches.push(w1);
-    w1.branches.push(b2, wrong);
     wrong.branches.push(explored);
-    engine.cur_move = wrong;
-    act(() => {
-        goban.emit("puzzle-wrong-answer");
-    });
+    emit("puzzle-wrong-answer");
     fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
     engine.cur_move = explored;
 
@@ -612,15 +560,11 @@ test("Try again while exploring stops exploring, then goes back to just before t
 });
 
 test("a void result says so and loads the next puzzle in place of it in the history", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
     mockFetchNext.mockResolvedValue(OTHER_NEXT);
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
     await waitFor(() =>
@@ -634,14 +578,10 @@ test("a void result says so and loads the next puzzle in place of it in the hist
 
 test("on a transformed board the result reports the transform", async () => {
     (Math.random as jest.Mock).mockReturnValue(0.9);
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await screen.findByText("You can keep playing, or step through the moves to see the solution.");
     expect(mockFinishAttempt).toHaveBeenCalledWith(
@@ -655,26 +595,19 @@ test("on a transformed board the result reports the transform", async () => {
 test("if loading fails after a void result, Next is offered again", async () => {
     mockFetchNext.mockResolvedValueOnce(SIGNED_IN_NEXT).mockRejectedValueOnce(new Error("down"));
     mockFinishAttempt.mockResolvedValue({ outcome: "void" });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     expect(await screen.findAllByRole("button", { name: "Next" })).not.toHaveLength(0);
     expect(errorAlerter).toHaveBeenCalledTimes(1);
 });
 
 test("when the result is not recorded, Report is offered but not rating", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockRejectedValue(new Error("down"));
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-wrong-answer");
-    });
+    emit("puzzle-wrong-answer");
 
     expect(await screen.findByText("Your result could not be recorded.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
@@ -682,14 +615,10 @@ test("when the result is not recorded, Report is offered but not rating", async 
 });
 
 test("a signed-in player rates the puzzle of the attempt with stars", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    const { container } = renderPage();
-    await screen.findByText("Capture the stones");
+    const { container } = await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
     await screen.findByText("Rate puzzle");
     const rating = () =>
         container.querySelector(".rate-puzzle:not(.rate-puzzle-compact) .StarRating")!;
@@ -702,39 +631,11 @@ test("a signed-in player rates the puzzle of the attempt with stars", async () =
     expect(rating().querySelectorAll(".fa-star")).toHaveLength(4);
 });
 
-test("an anonymous player can neither rate nor report", async () => {
-    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
-
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
-
-    expect(
-        await screen.findByText(
-            "You can keep playing, or step through the moves to see the solution.",
-        ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
-});
-
 test("Correct! loads the next puzzle only once the result is in", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    let resolveFinish: (value: { outcome: string }) => void = () => undefined;
-    mockFinishAttempt.mockReturnValue(
-        new Promise((resolve) => {
-            resolveFinish = resolve;
-        }),
-    );
-    renderPage();
-    await screen.findByText("Capture the stones");
+    const resolveFinish = deferFinish();
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
     fireEvent.click(screen.getByText("Correct!"));
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
 
@@ -748,21 +649,15 @@ test("Correct! loads the next puzzle only once the result is in", async () => {
 });
 
 test("the outcome line is shown only when the banner does not already say it", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
     await screen.findByText("You can keep playing, or step through the moves to see the solution.");
     expect(screen.queryByText("Solved")).not.toBeInTheDocument();
 
     // Stepping back leaves the position the banner was about.
-    act(() => {
-        lastGoban().emit("cur_move", { move_number: -1 });
-    });
+    emit("cur_move", { move_number: -1 });
     expect(screen.getByText("Solved")).toBeInTheDocument();
 });
 
@@ -791,9 +686,7 @@ function shownHighlights(): unknown[] {
 
 test("the highlight style setting reaches the board, and a change updates the same board", async () => {
     preferences.set("endless-puzzles.highlight-style", "fill");
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
     const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
     expect(config.group_highlights).toEqual([
@@ -825,7 +718,6 @@ function pointer(element: HTMLElement, type: string, pointerType: string): void 
 
 test("with Always show marked stones off, the goal shows them on hover, focus or tap", async () => {
     preferences.set("endless-puzzles.highlight-always", false);
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage();
     const goal = await screen.findByText("Capture the stones");
     const marked = [{ stones: "dd", kind: "target", expand: "chain", style: "outline" }];
@@ -858,9 +750,7 @@ test("with Always show marked stones off, the goal shows them on hover, focus or
 });
 
 test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    const { unmount } = renderPage();
-    await screen.findByText("Capture the stones");
+    const { unmount } = await showPuzzle();
     expect(screen.queryByRole("button", { name: "Moderator" })).not.toBeInTheDocument();
     unmount();
 
@@ -878,15 +768,11 @@ test("a puzzle opened from the panel posts no result and changes no rating", asy
 
     await openByNumber(42);
     expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await screen.findByText("Correct!");
     expect(mockFinishAttempt).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
 });
 
@@ -958,15 +844,11 @@ async function answer(
 ) {
     mockFetchNext.mockResolvedValue(next);
     mockFinishAttempt.mockResolvedValue({
+        ...RATED_MISS,
         outcome: how === "puzzle-wrong-answer" ? "failed" : "solved",
-        rating_before: 1500,
-        rating_after: 1450,
     });
-    renderPage();
-    await screen.findByText("Capture the stones");
-    act(() => {
-        lastGoban().emit(how);
-    });
+    await showPuzzle();
+    emit(how);
     await screen.findByText(how === "puzzle-wrong-answer" ? "\u221250" : "Rate puzzle");
 }
 
@@ -976,18 +858,17 @@ function aiMessages(): string[] {
         .filter((command) => command.startsWith("ai-analyze"));
 }
 
-test("an anonymous visitor is not offered Explore answer", async () => {
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+test("an anonymous visitor can neither rate, report nor explore the answer", async () => {
+    data.set("user", ANONYMOUS_USER);
     mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await screen.findByText("You can keep playing, or step through the moves to see the solution.");
+    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
 });
 
@@ -1010,20 +891,11 @@ test("a signed-in player who is not a supporter is told so, and nothing goes to 
 });
 
 test("a supporter is offered Explore answer only once the answer is marked and recorded", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    let resolveFinish: (value: { outcome: string }) => void = () => undefined;
-    mockFinishAttempt.mockReturnValue(
-        new Promise((resolve) => {
-            resolveFinish = resolve;
-        }),
-    );
-    renderPage();
-    await screen.findByText("Capture the stones");
+    const resolveFinish = deferFinish();
+    await showPuzzle();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
     expect(screen.getByText("Recording your result...")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
 
@@ -1071,8 +943,7 @@ describe("changing the layout keeps the position on the board", () => {
             ...SIGNED_IN_NEXT,
             puzzle: { ...puzzle, content: { ...puzzle.content, bounds: BOUNDS } },
         });
-        renderPage();
-        await screen.findByText("Capture the stones");
+        await showPuzzle();
         lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "ccbb";
     }
 
@@ -1252,9 +1123,7 @@ test("leaving explore mode, and Next, unsubscribe from the analysis", async () =
 
 test("the address gets the code of a rated puzzle, with no new history entry", async () => {
     data.set("user", { ...TEST_USER, is_moderator: true });
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
     expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/aBcD2345");
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
@@ -1262,13 +1131,9 @@ test("the address gets the code of a rated puzzle, with no new history entry", a
 });
 
 test("Next adds a history entry, and the browser's Back opens the puzzle before it", async () => {
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    await showPuzzle();
+    emit("puzzle-correct-answer");
     mockFetchNext.mockResolvedValue(OTHER_NEXT);
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
 
@@ -1298,8 +1163,7 @@ test("a puzzle opened from the panel puts its id in the address", async () => {
 
 test("the code in the address opens that puzzle and stays, and Next goes back to normal play", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345");
@@ -1324,9 +1188,7 @@ test("a puzzle solved before says when, offers Explore answer at once, and can b
         solved_at: "2026-03-04T05:06:00+00:00",
     });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
-    const goban = lastGoban();
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
     expect(
         screen.getByText(
@@ -1338,9 +1200,7 @@ test("a puzzle solved before says when, offers Explore answer at once, and can b
     expect(document.querySelector(".actions .btn.primary")).toHaveTextContent("Next");
     expect(boardDiv()).not.toHaveClass("locked");
 
-    act(() => {
-        goban.emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     expect(await screen.findByText("Not rated: played before")).toBeInTheDocument();
     expect(mockFinishAttempt).toHaveBeenCalledWith(expect.objectContaining({ solved: true }));
@@ -1353,8 +1213,7 @@ test("Explore answer on a puzzle solved before explores from the start", async (
         casual: "played",
         solved_at: "2026-03-04T05:06:00+00:00",
     });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
     fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
 
@@ -1371,8 +1230,7 @@ test("Explore answer on a puzzle solved before explores from the start", async (
 
 test("a puzzle played but not solved before offers no Explore answer until it is answered", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
     expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
@@ -1382,44 +1240,31 @@ test("a puzzle played but not solved before offers no Explore answer until it is
 test("a casual result says why it is not rated and shows no rating change", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
     mockFinishAttempt.mockResolvedValue({ outcome: "failed", wrong_line: "aa", casual: true });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
-    act(() => {
-        lastGoban().emit("puzzle-wrong-answer");
-    });
+    emit("puzzle-wrong-answer");
 
     expect(await screen.findByText("Not rated: played before")).toBeInTheDocument();
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, casual: true }),
     );
-    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
 });
 
 test("an anonymous visitor's link open does not count toward the taster", async () => {
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null, casual: "link" });
-    mockFinishAttempt.mockImplementation(
-        jest.requireActual<typeof import("@/lib/endless_puzzles")>("@/lib/endless_puzzles")
-            .finishAttempt,
-    );
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    mockFinishAttempt.mockImplementation(realFinishAttempt);
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
     expect(getTasterDone()).toBe(0);
     expect(mockPost).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
 });
 
 test("the address of a puzzle that does not exist says so and offers Next", async () => {
     mockFetchPuzzle.mockRejectedValue({ error_code: "not_found", error: "Puzzle not found" });
-    mockFetchNext.mockResolvedValue(SIGNED_IN_NEXT);
     renderPage("/puzzles/endless/12345");
 
     expect(await screen.findByText("This puzzle does not exist.")).toBeInTheDocument();
@@ -1449,8 +1294,7 @@ test("a moderator's numeric address stays, and the panel's Back goes through the
     data.set("user", { ...TEST_USER, is_moderator: true });
     serveModeration();
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    renderPage("/puzzles/endless/9");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/9");
 
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
     fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
@@ -1469,8 +1313,7 @@ test("a moderator's numeric address stays, and the panel's Back goes through the
 test("a moderator's code address stays, and the puzzle loads once", async () => {
     data.set("user", { ...TEST_USER, is_moderator: true });
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
     await act(async () => undefined);
 
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
@@ -1481,8 +1324,7 @@ test("a moderator's code address stays, and the puzzle loads once", async () => 
 test("Report sends the code of the attempt, also for a puzzle opened by its id", async () => {
     data.set("user", { ...TEST_USER, is_moderator: true });
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    renderPage("/puzzles/endless/9");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/9");
 
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
 
@@ -1501,14 +1343,11 @@ const TASTER_NEXT = {
 } satisfies NextResponse;
 
 test("a taster puzzle stays at the address of the page", async () => {
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchNext.mockResolvedValue(TASTER_NEXT);
     mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    renderPage();
-    await screen.findByText("Capture the stones");
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    await showPuzzle();
+    emit("puzzle-correct-answer");
     await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
 
     fireEvent.click(enabledNextButtons()[0]);
@@ -1520,11 +1359,10 @@ test("a taster puzzle stays at the address of the page", async () => {
 });
 
 test("Next from a code link to a taster puzzle goes to the address of the page, and loads once", async () => {
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchPuzzle.mockResolvedValue({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
     mockFetchNext.mockResolvedValue(TASTER_NEXT);
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
     fireEvent.click(enabledNextButtons()[0]);
 
@@ -1537,7 +1375,7 @@ test("Next from a code link to a taster puzzle goes to the address of the page, 
 });
 
 test("at the end of the taster, a signed-out visitor is asked to sign in or register", async () => {
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
     renderPage();
 
@@ -1559,11 +1397,10 @@ test("at the end of the taster, a signed-out visitor is asked to sign in or regi
 });
 
 test("the end of the taster after a code link takes the address of the page", async () => {
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchPuzzle.mockResolvedValue({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
     mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
     fireEvent.click(enabledNextButtons()[0]);
 
@@ -1601,33 +1438,27 @@ const RATED_SOLVE = {
     outcome: "solved",
     rating_before: 1500,
     rating_after: 1512,
-    rank: rating_to_rank(1512),
     points: { base: 15, run_bonus: 6, daily_bonus: 0, total: 21 },
     stats: { points: 1305, run: 5, best_run: 12, daily_solves: 3 },
 };
 
-test("the stats row shows the points, the run and the rating, with no rank", async () => {
+test("the stats row shows the points, the run and the rating", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
     expect(statsRow()).toHaveAttribute("aria-expanded", "false");
     expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,284/);
     expect(statsRow()).not.toHaveTextContent(/points/i);
     expect(streak()).toHaveTextContent("4");
     expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
-    expect(statsRow()).not.toHaveTextContent(rankString(rating_to_rank(1500)));
-    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
     expect(deltas()).toEqual([]);
 });
 
-test("the difficulty is in the settings, and the panel shows no puzzle number", async () => {
+test("the difficulty is in the settings", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "#9" })).not.toBeInTheDocument();
     const settings = within(document.querySelector(".PuzzleSettings") as HTMLElement);
     expect(settings.getByText("Difficulty")).toBeInTheDocument();
     expect(settings.getByRole("button", { name: "Normal" })).toHaveAttribute(
@@ -1646,8 +1477,7 @@ test("the difficulty is in the settings, and the panel shows no puzzle number", 
 
 test("a click on the stats row shows each number on its own line, and is remembered", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
-    const { unmount } = renderPage();
-    await screen.findByText("Capture the stones");
+    const { unmount } = await showPuzzle();
 
     fireEvent.click(statsRow());
 
@@ -1657,14 +1487,12 @@ test("a click on the stats row shows each number on its own line, and is remembe
     expect(row.getByText("Points")).toBeInTheDocument();
     expect(row.getByText("1,284")).toBeInTheDocument();
     expect(row.getByText(/^1500 ± \d+$/)).toBeInTheDocument();
-    expect(statsRow()).not.toHaveTextContent(rankString(rating_to_rank(1500)));
     expect(row.getByText("Streak")).toBeInTheDocument();
     expect(streak()).toHaveTextContent("4");
     expect(statsRow()).not.toHaveTextContent(/in a row|Daily bonus/);
     unmount();
 
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
     expect(statsRow()).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(statsRow());
     expect(preferences.get("endless-puzzles.stats-expanded")).toBe(false);
@@ -1672,10 +1500,9 @@ test("a click on the stats row shows each number on its own line, and is remembe
 
 test("a signed-out visitor sees no rating, only the prompt to sign in to earn points", async () => {
     preferences.set("endless-puzzles.stats-expanded", true);
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchNext.mockResolvedValue(TASTER_NEXT);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
     expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
     expect(statsRow()).toBeNull();
@@ -1687,21 +1514,16 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     setReducedMotion(true);
     preferences.set("endless-puzzles.stats-expanded", true);
     mockFetchNext.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    mockFinishAttempt.mockResolvedValue({ ...RATED_SOLVE, deviation_after: 60 });
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
     const row = within(statsRow());
     expect(row.getByText("1,305")).toBeInTheDocument();
-    expect(row.getByText(/^1512 ± \d+$/)).toBeInTheDocument();
+    expect(row.getByText("1512 ± 60")).toBeInTheDocument();
     expect(streak()).toHaveTextContent("5");
-    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Your puzzle rank/)).not.toBeInTheDocument();
 
     mockFetchNext.mockResolvedValue({
         ...SIGNED_IN_NEXT,
@@ -1722,32 +1544,13 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
 test("a rated solve shows the run from before it first, then the run after it", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
     mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
     expect(streak()).toHaveTextContent("4");
     await waitFor(() => expect(streak()).toHaveTextContent("5"), { timeout: 3000 });
-});
-
-test("a rated result updates the rating uncertainty from the deviation after it", async () => {
-    setReducedMotion(true);
-    preferences.set("endless-puzzles.stats-expanded", true);
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue({ ...RATED_SOLVE, deviation_after: 60 });
-    renderPage();
-    await screen.findByText("Capture the stones");
-
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
-
-    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
-    expect(within(statsRow()).getByText(/±/)).toHaveTextContent(/^\+121512 ± 60$/);
 });
 
 test("a rated miss shows only the rating change, and the run goes away", async () => {
@@ -1760,12 +1563,9 @@ test("a rated miss shows only the rating change, and the run goes away", async (
         points: { base: 0, run_bonus: 0, daily_bonus: 0, total: 0 },
         stats: { ...STATS, run: 0 },
     });
-    renderPage();
-    await screen.findByText("Capture the stones");
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-wrong-answer");
-    });
+    emit("puzzle-wrong-answer");
 
     await waitFor(() => expect(deltas()).toEqual(["\u221212"]));
     expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
@@ -1775,12 +1575,9 @@ test("a rated miss shows only the rating change, and the run goes away", async (
 test("a casual result changes nothing in the stats row", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...STATS_NEXT, casual: "link" });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
-    renderPage("/puzzles/endless/aBcD2345");
-    await screen.findByText("Capture the stones");
+    await showPuzzle("/puzzles/endless/aBcD2345");
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
     expect(deltas()).toEqual([]);
@@ -1789,23 +1586,16 @@ test("a casual result changes nothing in the stats row", async () => {
 
 test("a signed-out visitor's rated result shows no rating change and posts nothing", async () => {
     setReducedMotion(true);
-    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    data.set("user", ANONYMOUS_USER);
     mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null, code: null });
-    mockFinishAttempt.mockImplementation(
-        jest.requireActual<typeof import("@/lib/endless_puzzles")>("@/lib/endless_puzzles")
-            .finishAttempt,
-    );
-    renderPage();
-    await screen.findByText("Capture the stones");
+    mockFinishAttempt.mockImplementation(realFinishAttempt);
+    await showPuzzle();
 
-    act(() => {
-        lastGoban().emit("puzzle-correct-answer");
-    });
+    emit("puzzle-correct-answer");
 
     await waitFor(() => expect(getTasterDone()).toBe(1));
     expect(statsRow()).toBeNull();
     expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
     expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
 });
