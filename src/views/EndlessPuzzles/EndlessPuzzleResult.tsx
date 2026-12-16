@@ -49,8 +49,7 @@ function notRatedText(casual: EndlessCasualReason): string {
 
 /**
  * The result of the first try: solved or not. The outcome line shows only when no Correct!
- * or Incorrect banner is shown above. An attempt that is not rated says why. The stats row
- * of the panel shows the rating change.
+ * or Incorrect banner is shown above. An attempt that is not rated says why.
  */
 export function EndlessPuzzleResult({
     result,
