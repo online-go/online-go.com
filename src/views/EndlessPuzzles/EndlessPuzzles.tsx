@@ -676,24 +676,28 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [buildBoard]);
 
     /**
-     * Leaves explore mode, back to the position and banner it started from, and back to the
-     * zoomed area if exploring zoomed out.
+     * Leaves explore mode, back to the position and banner it started from. The board is
+     * built again from the puzzle, so the moves played while exploring leave its move tree,
+     * where the puzzle could play them as replies. The new board shows the zoomed area when
+     * zoom is on.
      */
     const leaveExploring = React.useCallback(() => {
         const exploringFrom = exploreRef.current;
-        const goban = controllerRef.current?.goban;
-        const bounds = currentRef.current?.board.bounds;
-        stopExploring();
-        if (!exploringFrom || !goban) {
+        const cur = currentRef.current;
+        if (!exploringFrom || !cur || !controllerRef.current) {
+            stopExploring();
             return;
         }
-        if (zoom && bounds) {
-            goban.setBounds(bounds);
+        const from = exploringFrom.from.getMoveStringToThisPoint();
+        buildBoard(cur);
+        const goban = controllerRef.current?.goban;
+        if (goban) {
+            playMoves(goban, from);
         }
-        goban.setMode("puzzle", true);
-        goban.engine.jumpTo(exploringFrom.from);
+        setHintsOn(false);
         setFeedback(exploringFrom.feedback);
-    }, [exploreRef, stopExploring, zoom]);
+        forceRender();
+    }, [exploreRef, stopExploring, buildBoard]);
 
     /**
      * After a wrong answer, goes back to the position just before the wrong move, so the player
