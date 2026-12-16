@@ -291,6 +291,11 @@ async function showPuzzle(path?: string) {
     return result;
 }
 
+/** Waits for the address the router shows. The router commits a navigation in its own render. */
+async function expectLocation(text: string | RegExp) {
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(text));
+}
+
 /** Sends a goban event from the board shown. */
 function emit(event: string, ...args: unknown[]) {
     act(() => {
@@ -1125,7 +1130,7 @@ test("the address gets the code of a rated puzzle, with no new history entry", a
     data.set("user", { ...TEST_USER, is_moderator: true });
     await showPuzzle();
 
-    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/aBcD2345");
+    await expectLocation("REPLACE /puzzles/endless/aBcD2345");
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
@@ -1145,10 +1150,10 @@ test("Next adds a history entry, and the browser's Back opens the puzzle before 
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
     const boardsBefore = mockConfigs.length;
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
+    await expectLocation("POP /puzzles/endless/aBcD2345");
     await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
     await waitFor(() => expect(mockConfigs.length).toBeGreaterThan(boardsBefore));
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
+    await expectLocation("POP /puzzles/endless/aBcD2345");
 });
 
 test("a puzzle opened from the panel puts its id in the address", async () => {
@@ -1157,7 +1162,7 @@ test("a puzzle opened from the panel puts its id in the address", async () => {
 
     await openByNumber(42);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/42");
+    await expectLocation("PUSH /puzzles/endless/42");
     expect(mockFetchPuzzle).not.toHaveBeenCalled();
 });
 
@@ -1168,7 +1173,7 @@ test("the code in the address opens that puzzle and stays, and Next goes back to
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345");
     expect(mockFetchNext).not.toHaveBeenCalled();
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
+    await expectLocation("POP /puzzles/endless/aBcD2345");
 
     mockFetchNext.mockResolvedValue(OTHER_NEXT);
     // A casual attempt can be left before it is answered.
@@ -1274,7 +1279,7 @@ test("the address of a puzzle that does not exist says so and offers Next", asyn
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await screen.findByText("Capture the stones");
-    expect(screen.getByTestId("location")).toHaveTextContent("REPLACE /puzzles/endless/aBcD2345");
+    await expectLocation("REPLACE /puzzles/endless/aBcD2345");
 });
 
 test("a retired puzzle opened from a link says so", async () => {
@@ -1296,16 +1301,16 @@ test("a moderator's numeric address stays, and the panel's Back goes through the
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
     await showPuzzle("/puzzles/endless/9");
 
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/9");
+    await expectLocation("POP /puzzles/endless/9");
     fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
     await screen.findByText("Puzzle #9");
     await openByNumber(30);
-    expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/30");
+    await expectLocation("PUSH /puzzles/endless/30");
 
     fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
 
     await screen.findByText("Puzzle #9");
-    expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/9");
+    await expectLocation("PUSH /puzzles/endless/9");
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).toHaveBeenCalledWith("9");
 });
@@ -1316,7 +1321,7 @@ test("a moderator's code address stays, and the puzzle loads once", async () => 
     await showPuzzle("/puzzles/endless/aBcD2345");
     await act(async () => undefined);
 
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless/aBcD2345");
+    await expectLocation("POP /puzzles/endless/aBcD2345");
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
     expect(mockGobans).toHaveLength(1);
 });
@@ -1353,7 +1358,7 @@ test("a taster puzzle stays at the address of the page", async () => {
     fireEvent.click(enabledNextButtons()[0]);
 
     await waitFor(() => expect(mockGobans).toHaveLength(2));
-    expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless");
+    await expectLocation("POP /puzzles/endless");
     expect(screen.getByTestId("location")).not.toHaveTextContent("/puzzles/endless/");
     expect(mockFetchNext).toHaveBeenCalledTimes(2);
 });
@@ -1409,7 +1414,7 @@ test("the end of the taster after a code link takes the address of the page", as
             "Sign in or create an account to get more puzzles at your strength.",
         ),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent(/^REPLACE \/puzzles\/endless$/);
+    await expectLocation(/^REPLACE \/puzzles\/endless$/);
     await act(async () => undefined);
     expect(mockFetchNext).toHaveBeenCalledTimes(1);
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
