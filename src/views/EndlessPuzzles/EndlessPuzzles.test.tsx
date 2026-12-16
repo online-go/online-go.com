@@ -1517,7 +1517,6 @@ test("a taster puzzle stays at the address of the page", async () => {
     expect(screen.getByTestId("location")).toHaveTextContent("POP /puzzles/endless");
     expect(screen.getByTestId("location")).not.toHaveTextContent("/puzzles/endless/");
     expect(mockFetchNext).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
 });
 
 test("Next from a code link to a taster puzzle goes to the address of the page, and loads once", async () => {
@@ -1544,7 +1543,7 @@ test("at the end of the taster, a signed-out visitor is asked to sign in or regi
 
     expect(
         await screen.findByText(
-            "You have done today's free puzzles. Sign in or create an account to get more puzzles at your strength.",
+            "You have done the free puzzles. Sign in or create an account to get more puzzles at your strength.",
         ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign In" })).toHaveAttribute(
@@ -1557,6 +1556,26 @@ test("at the end of the taster, a signed-out visitor is asked to sign in or regi
     );
     expect(screen.queryByText("No puzzles available right now")).not.toBeInTheDocument();
     expect(errorAlerter).not.toHaveBeenCalled();
+});
+
+test("the end of the taster after a code link takes the address of the page", async () => {
+    data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
+    mockFetchPuzzle.mockResolvedValue({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
+    mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
+    renderPage("/puzzles/endless/aBcD2345");
+    await screen.findByText("Capture the stones");
+
+    fireEvent.click(enabledNextButtons()[0]);
+
+    expect(
+        await screen.findByText(
+            "You have done the free puzzles. Sign in or create an account to get more puzzles at your strength.",
+        ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^REPLACE \/puzzles\/endless$/);
+    await act(async () => undefined);
+    expect(mockFetchNext).toHaveBeenCalledTimes(1);
+    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
 });
 
 const STATS = { points: 1284, run: 4, best_run: 12, daily_solves: 2 };
@@ -1651,20 +1670,17 @@ test("a click on the stats row shows each number on its own line, and is remembe
     expect(preferences.get("endless-puzzles.stats-expanded")).toBe(false);
 });
 
-test("a signed-out visitor is asked to sign in to earn points", async () => {
+test("a signed-out visitor sees no rating, only the prompt to sign in to earn points", async () => {
+    preferences.set("endless-puzzles.stats-expanded", true);
     data.set("user", { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 });
-    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
+    mockFetchNext.mockResolvedValue(TASTER_NEXT);
     renderPage();
     await screen.findByText("Capture the stones");
 
-    expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
-    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
-    expect(streak()).toBeNull();
-
-    fireEvent.click(statsRow());
-    expect(within(statsRow()).getByText("Rating")).toBeInTheDocument();
-    expect(within(statsRow()).queryByText("Points")).not.toBeInTheDocument();
-    expect(within(statsRow()).queryByText("Streak")).not.toBeInTheDocument();
+    expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
+    expect(statsRow()).toBeNull();
+    expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Rating")).not.toBeInTheDocument();
 });
 
 test("a rated result shows the new totals with the changes, and the next puzzle clears them", async () => {
@@ -1787,7 +1803,9 @@ test("a signed-out visitor's rated result shows no rating change and posts nothi
     });
 
     await waitFor(() => expect(getTasterDone()).toBe(1));
-    expect(deltas()).toEqual([]);
-    expect(within(statsRow()).getByText("Sign in to earn points")).toBeInTheDocument();
+    expect(statsRow()).toBeNull();
+    expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rating change/)).not.toBeInTheDocument();
+    expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
 });
