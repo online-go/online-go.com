@@ -78,11 +78,19 @@ interface Attempt {
     puzzle: EndlessPuzzle;
     /** Null for anonymous players and in review mode. */
     attemptId: number | null;
-    /** The code that opens the puzzle; null for the signed-out taster and in review mode. */
+    /**
+     * The code that opens the puzzle, which a report names; null for a taster puzzle and in
+     * review mode.
+     */
     code: string | null;
     /**
-     * A moderator opened the puzzle from the moderator panel. Nothing is posted and no
-     * rating changes, the anonymous rating kept in the browser included.
+     * The key in the address of the puzzle: the code, or the id for a puzzle a moderator opened
+     * by its id. Null for a taster puzzle, which stays at the address of the page.
+     */
+    pathKey: string | null;
+    /**
+     * A moderator opened the puzzle from the moderator panel. Nothing is posted and no rating
+     * changes.
      */
     review: boolean;
     /**
@@ -105,8 +113,19 @@ interface Attempt {
 
 type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform_color";
 
-/** `missing`: there is no puzzle with the id of the link. */
-type Phase = "loading" | "empty" | "missing" | "error" | "playing" | "submitting" | "finished";
+/**
+ * `missing`: there is no puzzle with the key of the link. `sign-in`: a signed-out visitor has
+ * done the free puzzles.
+ */
+type Phase =
+    | "loading"
+    | "empty"
+    | "missing"
+    | "sign-in"
+    | "error"
+    | "playing"
+    | "submitting"
+    | "finished";
 
 /** A signed-in player's totals before the server first sends them. */
 const NO_STATS: EndlessStats = { points: 0, run: 0, best_run: 0, daily_solves: 0 };
@@ -115,7 +134,7 @@ const NO_STATS: EndlessStats = { points: 0, run: 0, best_run: 0, daily_solves: 0
 function newAttempt(
     puzzle: EndlessPuzzle,
     transform: TransformSettings,
-    fields: Pick<Attempt, "attemptId" | "code" | "review" | "casual" | "solvedAt">,
+    fields: Pick<Attempt, "attemptId" | "code" | "pathKey" | "review" | "casual" | "solvedAt">,
 ): Attempt {
     return {
         puzzle,
@@ -126,11 +145,6 @@ function newAttempt(
         hintShown: false,
         ...fields,
     };
-}
-
-/** What the address of the shown attempt carries: the id for moderators, else the code. */
-function attemptKey(cur: Attempt): string | null {
-    return cur.puzzle.id !== undefined ? String(cur.puzzle.id) : cur.code;
 }
 
 function isNotFound(err: unknown): boolean {
@@ -149,8 +163,8 @@ function createGobanDiv(): HTMLDivElement {
 
 export function EndlessPuzzles(): React.ReactElement {
     const user = useUser();
-    /** The puzzle id in the address, when the page was opened from a link to a puzzle. */
-    const { puzzle_id } = useParams();
+    /** The code or id in the address, when the page was opened from a link to a puzzle. */
+    const { puzzle_key } = useParams();
     const navigate = useNavigate();
     const navigateRef = React.useRef(navigate);
     navigateRef.current = navigate;
@@ -343,7 +357,7 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [clearChange]);
 
     /**
-     * Shows a puzzle, and puts its id in the address. Going on from a puzzle shown to another
+     * Shows a puzzle, and puts its key in the address. Going on from a puzzle shown to another
      * adds a history entry, so the browser's Back goes back to it. The first puzzle shown, and
      * a puzzle shown with `replace`, take the place of the entry instead.
      */
@@ -351,12 +365,9 @@ export function EndlessPuzzles(): React.ReactElement {
         (cur: Attempt, replace = false) => {
             const shown = currentRef.current !== null;
             currentRef.current = cur;
-            const key = attemptKey(cur);
-            if (key !== null) {
-                const path = puzzlePath(key);
-                if (pathnameRef.current !== path) {
-                    void navigateRef.current(path, { replace: replace || !shown });
-                }
+            const path = puzzlePath(cur.pathKey);
+            if (pathnameRef.current !== path) {
+                void navigateRef.current(path, { replace: replace || !shown });
             }
             const history = historyRef.current;
             if (cur.puzzle.id !== undefined && history[history.length - 1] !== cur.puzzle.id) {
@@ -370,10 +381,11 @@ export function EndlessPuzzles(): React.ReactElement {
 
     /**
      * Shows the puzzle of a `next` response, or says why there is none. With `replace`, the
-     * puzzle takes the place of the history entry of the puzzle shown.
+     * puzzle takes the place of the history entry of the puzzle shown. A puzzle opened from
+     * the address keeps its `routeKey` there; else the address gets the response's code.
      */
     const load = React.useCallback(
-        (request: () => Promise<NextResponse>, replace = false) => {
+        (request: () => Promise<NextResponse>, replace = false, routeKey?: string) => {
             const token = ++loadTokenRef.current;
             setLoadingNext(true);
             request()
@@ -390,7 +402,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     if (!response.puzzle) {
                         destroyBoard();
                         currentRef.current = null;
-                        setPhase("empty");
+                        setPhase(response.sign_in_required ? "sign-in" : "empty");
                         return;
                     }
                     const transform = Object.assign(
@@ -401,6 +413,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         newAttempt(response.puzzle, transform, {
                             attemptId: response.attempt_id,
                             code: response.code,
+                            pathKey: routeKey ?? response.code,
                             review: false,
                             casual: response.casual ?? null,
                             solvedAt: response.solved_at ?? null,
@@ -424,10 +437,9 @@ export function EndlessPuzzles(): React.ReactElement {
                         setPhase("error");
                     } else {
                         // The old board is still up, for example after a void result or a
-                        // browser Back: put its id back in the address, and offer Next again.
-                        const key = attemptKey(currentRef.current);
-                        const path = key === null ? null : puzzlePath(key);
-                        if (path !== null && pathnameRef.current !== path) {
+                        // browser Back: put its key back in the address, and offer Next again.
+                        const path = puzzlePath(currentRef.current.pathKey);
+                        if (pathnameRef.current !== path) {
                             void navigateRef.current(path, { replace: true });
                         }
                         setPhase((p) => (p === "submitting" ? "finished" : p));
@@ -445,7 +457,10 @@ export function EndlessPuzzles(): React.ReactElement {
     );
     loadNextRef.current = loadNext;
 
-    const loadPuzzle = React.useCallback((key: string) => load(() => fetchPuzzle(key)), [load]);
+    const loadPuzzle = React.useCallback(
+        (key: string) => load(() => fetchPuzzle(key), false, key),
+        [load],
+    );
 
     /** Opens a puzzle in review mode. `back` drops the current puzzle from the history. */
     const openReview = React.useCallback(
@@ -475,6 +490,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         newAttempt(puzzle, new TransformSettings(), {
                             attemptId: null,
                             code: null,
+                            pathKey: String(detail.id),
                             review: true,
                             casual: null,
                             solvedAt: null,
@@ -566,21 +582,21 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [destroyBoard]);
 
     /**
-     * Loads the puzzle of the address when it is not the one shown. Without an id in the
-     * address, the page plays on from /next, or puts the id of the puzzle shown back.
+     * Loads the puzzle of the address when it is not the one shown. Without a key in the
+     * address, the page plays on from /next, or puts the key of the puzzle shown back.
      */
     React.useEffect(() => {
-        const shownKey = currentRef.current ? attemptKey(currentRef.current) : null;
-        if (puzzle_id === undefined) {
-            if (shownKey === null) {
+        const shown = currentRef.current;
+        if (puzzle_key === undefined) {
+            if (!shown) {
                 loadNext();
-            } else {
-                void navigate(puzzlePath(shownKey), { replace: true });
+            } else if (shown.pathKey !== null) {
+                void navigate(puzzlePath(shown.pathKey), { replace: true });
             }
-        } else if (puzzle_id !== shownKey) {
-            loadPuzzle(puzzle_id);
+        } else if (puzzle_key !== shown?.pathKey) {
+            loadPuzzle(puzzle_key);
         }
-    }, [puzzle_id, loadNext, loadPuzzle, navigate]);
+    }, [puzzle_key, loadNext, loadPuzzle, navigate]);
 
     const showHint = React.useCallback(() => {
         const goban = controllerRef.current?.goban;
@@ -716,7 +732,7 @@ export function EndlessPuzzles(): React.ReactElement {
         goban.setMode("analyze", true);
         startExploring(
             goban,
-            attemptKey(cur) ?? "",
+            cur.pathKey ?? "",
             zoom ? cur.board.bounds : undefined,
             from,
             feedback,
@@ -733,11 +749,9 @@ export function EndlessPuzzles(): React.ReactElement {
     };
 
     const report = () => {
-        if (currentRef.current) {
-            openReport({
-                reported_endless_puzzle_id: currentRef.current.puzzle.id,
-                report_type: "endless_puzzle",
-            });
+        const code = currentRef.current?.code;
+        if (code) {
+            openReport({ reported_endless_puzzle_code: code, report_type: "endless_puzzle" });
         }
     };
 
@@ -773,7 +787,7 @@ export function EndlessPuzzles(): React.ReactElement {
             playMoves(next, remap(moves));
             startExploring(
                 next,
-                attemptKey(cur) ?? "",
+                cur.pathKey ?? "",
                 zoom ? cur.board.bounds : undefined,
                 fromMove,
                 exploring.feedback,
@@ -832,11 +846,21 @@ export function EndlessPuzzles(): React.ReactElement {
     const controller = controllerRef.current;
     const current = currentRef.current;
 
-    if (phase === "empty" || phase === "missing" || phase === "error" || !controller || !current) {
+    if (
+        phase === "empty" ||
+        phase === "missing" ||
+        phase === "sign-in" ||
+        phase === "error" ||
+        !controller ||
+        !current
+    ) {
         return (
             <EndlessPuzzlesStatusPage
                 status={
-                    phase === "loading" || phase === "empty" || phase === "missing"
+                    phase === "loading" ||
+                    phase === "empty" ||
+                    phase === "missing" ||
+                    phase === "sign-in"
                         ? phase
                         : "error"
                 }
@@ -1072,7 +1096,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 onClick={next}
             />
 
-            {hasAttempt && (
+            {hasAttempt && current.code !== null && (
                 <GobanView.Tab
                     id="puzzle-report"
                     icon="flag"

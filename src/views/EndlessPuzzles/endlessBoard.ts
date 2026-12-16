@@ -154,7 +154,7 @@ export function gobanConfig(
     };
 }
 
-/** The address of a puzzle, for links to it. */
-export function puzzlePath(key: string | number): string {
-    return `/puzzles/endless/${key}`;
+/** The address of a puzzle, for links to it; with no key, the address of the page. */
+export function puzzlePath(key?: string | null): string {
+    return key ? `/puzzles/endless/${key}` : "/puzzles/endless";
 }
