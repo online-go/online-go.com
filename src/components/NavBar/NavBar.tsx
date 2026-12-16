@@ -216,37 +216,29 @@ export function NavBar(): React.ReactElement {
                                 to="/supporter"
                                 icon={<i className="fa fa-star" />}
                             />
-                            {showEndlessPuzzles ? (
-                                <>
-                                    <MenuLink
-                                        title={pgettext(
-                                            "Navigation menu link to endless puzzles",
-                                            "Puzzles",
-                                        )}
-                                        to="/puzzles/endless"
-                                        icon={<i className="fa fa-puzzle-piece" />}
-                                    />
-                                    <MenuLink
-                                        title={pgettext(
-                                            "Navigation menu link to the list of puzzle collections",
-                                            "Puzzle Collections",
-                                        )}
-                                        to="/puzzles"
-                                        icon={
-                                            <span className="puzzle-collections-icon">
-                                                <i className="fa fa-puzzle-piece" />
-                                                <i className="fa fa-puzzle-piece" />
-                                            </span>
-                                        }
-                                    />
-                                </>
-                            ) : (
+                            {showEndlessPuzzles && (
                                 <MenuLink
-                                    title={_("Puzzles")}
-                                    to="/puzzles"
+                                    title={pgettext(
+                                        "Navigation menu link to endless puzzles",
+                                        "Puzzles",
+                                    )}
+                                    to="/puzzles/endless"
                                     icon={<i className="fa fa-puzzle-piece" />}
                                 />
                             )}
+                            <MenuLink
+                                title={pgettext(
+                                    "Navigation menu link to the list of puzzle collections",
+                                    "Puzzle Collections",
+                                )}
+                                to="/puzzles"
+                                icon={
+                                    <span className="puzzle-collections-icon">
+                                        <i className="fa fa-puzzle-piece" />
+                                        <i className="fa fa-puzzle-piece" />
+                                    </span>
+                                }
+                            />
                             {peerReviewAvailable && (
                                 <MenuLink
                                     title={_("Request a peer review")}
