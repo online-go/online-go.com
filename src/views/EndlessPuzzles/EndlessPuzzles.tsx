@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { LabelPosition, MoveTree } from "goban";
+import { GobanBounds, LabelPosition, MoveTree } from "goban";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
@@ -113,6 +113,11 @@ interface Attempt {
     solved: boolean;
     /** The player saw a hint, the move tree or the AI analysis. */
     hintShown: boolean;
+    /**
+     * The AI analysis zoomed the board out to all of the board. It stays zoomed out until the
+     * player tries the puzzle again.
+     */
+    zoomedOut: boolean;
 }
 
 type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform_color";
@@ -149,6 +154,7 @@ function newAttempt(
         answer: null,
         solved: false,
         hintShown: false,
+        zoomedOut: false,
         ...fields,
     };
 }
@@ -366,7 +372,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 div.removeChild(div.firstChild);
             }
             const controller = new GobanController(
-                gobanConfig(cur.board, div, moveTreeContainerRef.current),
+                gobanConfig(cur.board, div, moveTreeContainerRef.current, cur.zoomedOut),
             );
             controllerRef.current = controller;
             const goban = controller.goban;
@@ -668,6 +674,7 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const resetBoard = React.useCallback(() => {
         if (currentRef.current) {
+            currentRef.current.zoomedOut = false;
             buildBoard(currentRef.current);
             setHintsOn(false);
             setFeedback(null);
@@ -679,7 +686,7 @@ export function EndlessPuzzles(): React.ReactElement {
      * Leaves explore mode, back to the position and banner it started from. The board is
      * built again from the puzzle, so the moves played while exploring leave its move tree,
      * where the puzzle could play them as replies. The new board shows the zoomed area when
-     * zoom is on.
+     * zoom is on, unless the AI analysis zoomed out.
      */
     const leaveExploring = React.useCallback(() => {
         const exploringFrom = exploreRef.current;
@@ -702,11 +709,19 @@ export function EndlessPuzzles(): React.ReactElement {
     /**
      * After a wrong answer, goes back to the position just before the wrong move, so the player
      * tries that move again. When there is no such position, the puzzle starts over. In explore
-     * mode, it leaves explore mode first, so the AI analysis stops.
+     * mode, it leaves explore mode first, so the AI analysis stops. A board the AI analysis
+     * zoomed out zooms back in.
      */
     const tryAgain = React.useCallback(() => {
+        const cur = currentRef.current;
+        const zoomedOut = !!cur?.zoomedOut;
+        if (cur) {
+            cur.zoomedOut = false;
+        }
         if (exploreRef.current) {
             leaveExploring();
+        } else if (zoomedOut && zoom && cur?.board.bounds) {
+            controllerRef.current?.goban.setBounds(cur.board.bounds);
         }
         const goban = controllerRef.current?.goban;
         const target = goban ? retryPosition(goban.engine.cur_move) : null;
@@ -720,7 +735,7 @@ export function EndlessPuzzles(): React.ReactElement {
             goban.showPrevious();
         }
         forceRender();
-    }, [exploreRef, resetBoard, removeHints, leaveExploring]);
+    }, [exploreRef, resetBoard, removeHints, leaveExploring, zoom]);
 
     /** Goes back to the start; explore mode stays on. */
     const resetPosition = React.useCallback(() => {
@@ -771,6 +786,10 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     };
 
+    /** The zoomed area the AI analysis can zoom out of, or undefined when the board shows all of it. */
+    const exploreBounds = (cur: Attempt): GobanBounds | undefined =>
+        zoom && !cur.zoomedOut ? cur.board.bounds : undefined;
+
     /**
      * Starts explore mode from the position on the board. It is offered after the result
      * was sent, or from the start on a puzzle the player solved before, which is not rated.
@@ -786,13 +805,9 @@ export function EndlessPuzzles(): React.ReactElement {
         removeHints();
         const from = goban.engine.cur_move;
         goban.setMode("analyze", true);
-        startExploring(
-            goban,
-            cur.pathKey ?? "",
-            zoom ? cur.board.bounds : undefined,
-            from,
-            feedback,
-        );
+        startExploring(goban, cur.pathKey ?? "", exploreBounds(cur), from, feedback, () => {
+            cur.zoomedOut = true;
+        });
     };
 
     const rate = (value: number) => {
@@ -844,9 +859,12 @@ export function EndlessPuzzles(): React.ReactElement {
             startExploring(
                 next,
                 cur.pathKey ?? "",
-                zoom ? cur.board.bounds : undefined,
+                exploreBounds(cur),
                 fromMove,
                 exploring.feedback,
+                () => {
+                    cur.zoomedOut = true;
+                },
             );
         } else {
             playMoves(next, remap(moves));
@@ -872,6 +890,9 @@ export function EndlessPuzzles(): React.ReactElement {
     const toggleZoom = () => {
         const goban = controllerRef.current?.goban;
         const bounds = zoom ? undefined : currentRef.current?.board.bounds;
+        if (currentRef.current) {
+            currentRef.current.zoomedOut = false;
+        }
         setZoom(!zoom);
         if (goban) {
             goban.setBounds(bounds ?? wholeBoard(goban.engine));

@@ -1105,7 +1105,7 @@ describe("exploring a zoomed board", () => {
         expect(lastGoban().setBounds).not.toHaveBeenCalled();
     });
 
-    test("the board zooms out while the blue move is outside the area shown", async () => {
+    test("the board zooms out for a blue move outside the area shown, and stays zoomed out", async () => {
         await exploreZoomed();
         analysis(5, 3);
         expect(lastGoban().setBounds).toHaveBeenCalledWith({
@@ -1116,8 +1116,7 @@ describe("exploring a zoomed board", () => {
         });
 
         analysis(2, 2);
-        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
-        expect(lastGoban().setBounds).toHaveBeenCalledTimes(2);
+        expect(lastGoban().setBounds).toHaveBeenCalledTimes(1);
     });
 
     test("the zoom does not change until the AI's search is final", async () => {
@@ -1129,11 +1128,38 @@ describe("exploring a zoomed board", () => {
         expect(lastGoban().setBounds).toHaveBeenCalledTimes(1);
     });
 
-    test("leaving explore zooms back in", async () => {
+    test("leaving explore keeps the board zoomed in when the AI did not zoom out", async () => {
+        await exploreZoomed();
+        analysis(4, 3);
+        const boards = mockConfigs.length;
+        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+        expect(mockConfigs).toHaveLength(boards + 1);
+        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
+    });
+
+    test("leaving explore after the AI zoomed out keeps all of the board shown", async () => {
         await exploreZoomed();
         analysis(8, 8);
         const boards = mockConfigs.length;
         fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+        expect(mockConfigs).toHaveLength(boards + 1);
+        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toBeUndefined();
+    });
+
+    test("trying again while exploring zooms back in", async () => {
+        await exploreZoomed();
+        analysis(8, 8);
+        const boards = mockConfigs.length;
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
+    });
+
+    test("trying again after leaving explore zooms back in", async () => {
+        await exploreZoomed();
+        analysis(8, 8);
+        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+        const boards = mockConfigs.length;
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
         expect(mockConfigs).toHaveLength(boards + 1);
         expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
     });
