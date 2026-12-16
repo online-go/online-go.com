@@ -129,9 +129,6 @@ test("the first solve of a run shows the flame when the count starts", () => {
 test("collapsed, the rating has the chart icon; expanded, it is labeled Puzzle Rating", () => {
     const { container } = render(show(BEFORE, 1500, null));
     const button = container.querySelector(".EndlessPuzzleStats") as HTMLElement;
-    if (button.getAttribute("aria-expanded") === "true") {
-        act(() => button.click());
-    }
     const collapsed = container.querySelector(".rating") as HTMLElement;
     expect(collapsed.querySelector(".fa-line-chart")).not.toBeNull();
     expect(collapsed.title).toBe("Puzzle Rating");
