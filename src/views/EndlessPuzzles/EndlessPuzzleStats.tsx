@@ -130,6 +130,7 @@ export function EndlessPuzzleStats({
     const shownPoints = pointsValue.toLocaleString();
     const shownRating = Math.round(animatedValue(rating, ratingDelta, animation));
     const streak = streakLabel(stats.run, change, animation);
+    const ratingLabel = pgettext("Endless puzzles: the puzzle rating", "Puzzle Rating");
 
     return (
         <button
@@ -150,9 +151,7 @@ export function EndlessPuzzleStats({
                         </span>
                     </span>
                     <span className="line">
-                        <span className="label">
-                            {pgettext("Endless puzzles: the puzzle rating", "Rating")}
-                        </span>
+                        <span className="label">{ratingLabel}</span>
                         <span className="value">
                             {deltaLabel(ratingDelta, animation)}
                             {interpolate(
@@ -181,8 +180,9 @@ export function EndlessPuzzleStats({
                         {deltaLabel(pointsDelta, animation)}
                         {streak}
                     </span>
-                    <span className="rating">
+                    <span className="rating" title={ratingLabel}>
                         {deltaLabel(ratingDelta, animation)}
+                        <i className="fa fa-line-chart" aria-hidden="true" />
                         {shownRating}
                     </span>
                 </span>

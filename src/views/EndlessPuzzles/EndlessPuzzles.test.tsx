@@ -1680,7 +1680,7 @@ test("a signed-out visitor sees no rating, only the prompt to sign in to earn po
     expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
     expect(statsRow()).toBeNull();
     expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Rating")).not.toBeInTheDocument();
+    expect(screen.queryByText("Puzzle Rating")).not.toBeInTheDocument();
 });
 
 test("a rated result shows the new totals with the changes, and the next puzzle clears them", async () => {
