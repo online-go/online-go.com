@@ -194,7 +194,9 @@ export function EndlessPuzzles(): React.ReactElement {
     /** With highlightAlways off: the player asked to see the marked stones, from the goal. */
     const [goalRevealed, setGoalRevealed] = React.useState(false);
     const [phase, setPhase] = React.useState<Phase>("loading");
-    const [result, setResult] = React.useState<ResultResponse | null>(null);
+    const [resultResponse, setResult] = React.useState<ResultResponse | null>(null);
+    // A void reply explains why the board does not count, but gives no result for the controls.
+    const result = resultResponse?.outcome === "void" ? null : resultResponse;
     const [loadingNext, setLoadingNext] = React.useState(false);
     const [hintsOn, setHintsOn] = React.useState(false);
     const [feedback, setFeedback] = React.useState<Feedback>(null);
@@ -275,7 +277,7 @@ export function EndlessPuzzles(): React.ReactElement {
                             </div>,
                             5000,
                         );
-                        setResult(null);
+                        setResult(response);
                         setPhase("finished");
                         loadNextRef.current(true);
                         return;
@@ -951,6 +953,7 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const goban = controller.goban;
     const finished = phase === "finished";
+    const firstAnswer = current.review ? null : current.answer;
     const hasAttempt = current.attemptId !== null;
     const movingOn = canMoveOn(current);
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
@@ -1052,11 +1055,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         </>
                     }
                 >
-                    {(feedback ||
-                        phase === "submitting" ||
-                        phase === "unsent" ||
-                        offerNext ||
-                        solvedBefore) && (
+                    {(feedback || firstAnswer || offerNext || solvedBefore) && (
                         <PuzzleFeedback
                             goban={goban}
                             show_correct={feedback === "correct"}
@@ -1075,17 +1074,11 @@ export function EndlessPuzzles(): React.ReactElement {
                                     )}
                                 </div>
                             )}
-                            {phase === "submitting" && (
-                                <div className="submitting">
-                                    {pgettext(
-                                        "Endless puzzles: the result is being sent",
-                                        "Recording your result...",
-                                    )}
-                                </div>
-                            )}
-                            {(finished || phase === "unsent") && !current.review && (
+                            {firstAnswer && (
                                 <EndlessPuzzleResult
-                                    result={result}
+                                    answer={firstAnswer}
+                                    result={resultResponse}
+                                    finished={finished}
                                     feedback={feedback}
                                     casual={current.casual}
                                     onSendAgain={

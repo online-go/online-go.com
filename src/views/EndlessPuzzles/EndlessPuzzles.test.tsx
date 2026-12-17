@@ -452,31 +452,51 @@ test("an empty pool shows a message and no error", async () => {
     expect(errorAlerter).not.toHaveBeenCalled();
 });
 
-test("only the first answer is recorded, and a later correct answer does not say Not solved", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "failed" });
-    await showPuzzle();
+function expectPracticeSolve(firstTry: string) {
+    expect(screen.getByRole("link", { name: "Correct!" })).toBeInTheDocument();
+    expect(screen.getByText(firstTry)).toBeInTheDocument();
+    expect(
+        screen.getByText("This solve is practice and does not affect your rating."),
+    ).toBeInTheDocument();
+}
 
+test("a late result applies to the first answer even after a practice solve", async () => {
+    const resolveFinish = deferFinish();
+    await showPuzzle();
     act(() => {
         lastGoban().emit("puzzle-wrong-answer");
         lastGoban().emit("puzzle-correct-answer");
     });
 
-    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
-    expect(screen.getByText("Correct!")).toBeInTheDocument();
-    expect(screen.queryByText("Not solved")).not.toBeInTheDocument();
+    expect(screen.getByText("Sending your first answer...")).toBeInTheDocument();
+    expect(screen.getByText("Your first answer was incorrect.")).toBeInTheDocument();
+    expect(screen.getByText("You solved it in practice.")).toBeInTheDocument();
+    expect(screen.queryByText(/affect your rating/)).not.toBeInTheDocument();
+    expect(deltas()).toEqual([]);
+
+    await act(async () => resolveFinish(RATED_MISS));
+
+    expectPracticeSolve("Not solved on the first try");
+    expect(screen.queryByText("Sending your first answer...")).not.toBeInTheDocument();
+    expect(deltas()).toEqual(["\u221250"]);
     expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, moves: "aa", solved: false, hintUsed: false }),
     );
 });
 
-test("a hint ends the attempt as a hinted failure", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "failed" });
-    renderPage();
+test("a hint counts as a miss even when the player solves the puzzle afterward", async () => {
+    mockFinishAttempt.mockResolvedValue(RATED_MISS);
+    await showPuzzle();
 
-    fireEvent.click(await screen.findByText("Hint (counts as not solved)"));
+    fireEvent.click(screen.getByText("Hint (counts as not solved)"));
 
-    await screen.findByText("Not solved");
+    await screen.findByText("Not solved on the first try (hint used)");
+    expect(screen.getByText(/Further play is practice/)).toBeInTheDocument();
+    emit("puzzle-correct-answer");
+    expectPracticeSolve("Not solved on the first try (hint used)");
+    expect(deltas()).toEqual(["\u221250"]);
+    expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
     );
@@ -589,7 +609,7 @@ test("a void result says so and loads the next puzzle in place of it in the hist
         ),
     );
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Solved")).not.toBeInTheDocument();
+    expect(document.querySelector(".EndlessPuzzleResult")).not.toBeInTheDocument();
     expect(deltas()).toEqual([]);
 });
 
@@ -616,41 +636,42 @@ test("if loading fails after a void result, Next is offered again", async () => 
 
     emit("puzzle-correct-answer");
 
-    expect(await screen.findAllByRole("button", { name: "Next" })).not.toHaveLength(0);
+    expect(await screen.findByText("This puzzle does not count.")).toBeInTheDocument();
+    expect(enabledNextButtons()).not.toHaveLength(0);
+    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+    expect(deltas()).toEqual([]);
     expect(errorAlerter).toHaveBeenCalledTimes(1);
 });
 
-test("when the result is not recorded, Report is offered but not rating", async () => {
-    mockFinishAttempt.mockRejectedValue(new Error("down"));
+test("Send again resends the original miss after a practice solve", async () => {
+    mockFinishAttempt.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(RATED_MISS);
     await showPuzzle();
 
     emit("puzzle-wrong-answer");
 
-    expect(await screen.findByText("Your result could not be recorded.")).toBeInTheDocument();
+    await screen.findByText(/Could not confirm your result/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByText("Further play is practice.")).toBeInTheDocument();
+    emit("puzzle-correct-answer");
+    const resend = screen.getByRole("button", { name: "Send again" });
+    expect(resend).toHaveAccessibleDescription(
+        /Your first answer was incorrect.*Send your first answer again.*practice/,
+    );
+    expect(deltas()).toEqual([]);
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
     expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
-});
-
-test("a result the server did not record unlocks nothing, and Send again sends the same answer", async () => {
-    mockFinishAttempt
-        .mockRejectedValueOnce(new Error("down"))
-        .mockResolvedValueOnce({ ...RATED_MISS, outcome: "failed" });
-    await showPuzzle();
-
-    emit("puzzle-wrong-answer");
-
-    expect(await screen.findByText("Your result could not be recorded.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
     expect(enabledNextButtons()).toHaveLength(0);
     lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "aabb";
 
-    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+    fireEvent.click(resend);
 
     expect(await screen.findByText("\u221250")).toBeInTheDocument();
+    expectPracticeSolve("Not solved on the first try");
     expect(mockFinishAttempt).toHaveBeenCalledTimes(2);
     expect(mockFinishAttempt.mock.calls[1][0]).toEqual(mockFinishAttempt.mock.calls[0][0]);
     expect(mockFinishAttempt.mock.calls[1][0]).toMatchObject({ moves: "aa", solved: false });
-    expect(screen.queryByText("Your result could not be recorded.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
 });
 
@@ -659,14 +680,22 @@ test("when Send again finds the result already recorded, the player goes on", as
         .mockRejectedValueOnce(new Error("down"))
         .mockRejectedValueOnce({ error_code: "already_finished" });
     await showPuzzle();
+    emit("puzzle-wrong-answer");
+    await screen.findByText(/Could not confirm your result/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     emit("puzzle-correct-answer");
-    await screen.findByText("Your result could not be recorded.");
 
     fireEvent.click(screen.getByRole("button", { name: "Send again" }));
 
-    expect(await screen.findByRole("button", { name: "Explore answer" })).toBeInTheDocument();
+    const status = await screen.findByText(/Result details are unavailable/);
+    expect(status).toHaveTextContent(/practice/);
+    expect(
+        screen.queryByText(/first try|first answer|affect your rating/i),
+    ).not.toBeInTheDocument();
+    expect(deltas()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
     expect(enabledNextButtons()).not.toHaveLength(0);
-    expect(screen.queryByText("Your result could not be recorded.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
     expect(errorAlerter).toHaveBeenCalledTimes(1);
 });
 
@@ -710,11 +739,11 @@ test("the outcome line is shown only when the banner does not already say it", a
 
     emit("puzzle-correct-answer");
     await screen.findByText("You can keep playing, or step through the moves to see the solution.");
-    expect(screen.queryByText("Solved")).not.toBeInTheDocument();
+    expect(screen.queryByText(/first try|practice/i)).not.toBeInTheDocument();
 
     // Stepping back leaves the position the banner was about.
     emit("cur_move", { move_number: -1 });
-    expect(screen.getByText("Solved")).toBeInTheDocument();
+    expect(screen.getByText("Solved on the first try")).toBeInTheDocument();
 });
 
 test("the target and rival stones are outlined as whole chains", async () => {
@@ -861,6 +890,7 @@ test("a puzzle opened from the panel posts no result and changes no rating", asy
     emit("puzzle-correct-answer");
 
     await screen.findByText("Correct!");
+    expect(document.querySelector(".EndlessPuzzleResult")).not.toBeInTheDocument();
     expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
     expect(mockFinishAttempt).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
@@ -922,7 +952,7 @@ test("showing the move tree during a rated attempt counts as a hint", async () =
 
     fireEvent.click(within(panel()).getByRole("switch"));
 
-    await screen.findByText("Not solved");
+    await screen.findByText("Not solved on the first try (hint used)");
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
     );
@@ -987,7 +1017,7 @@ test("a supporter is offered Explore answer only once the answer is marked and r
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
 
     emit("puzzle-correct-answer");
-    expect(screen.getByText("Recording your result...")).toBeInTheDocument();
+    expect(screen.getByText("Sending your first answer...")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
 
     await act(async () => {
@@ -1434,7 +1464,11 @@ test("a casual result says why it is not rated and shows no rating change", asyn
 
     emit("puzzle-wrong-answer");
 
-    expect(await screen.findByText("Not rated: played before")).toBeInTheDocument();
+    await screen.findByText("Not rated: played before");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    emit("puzzle-correct-answer");
+    expect(screen.getByText("Not rated: played before")).toBeInTheDocument();
+    expect(screen.queryByText(/affect your rating/)).not.toBeInTheDocument();
     expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
     expect(deltas()).toEqual([]);
     expect(mockFinishAttempt).toHaveBeenCalledWith(
@@ -1804,6 +1838,9 @@ test("a signed-out visitor's rated result shows no rating change and posts nothi
 
     await waitFor(() => expect(getTasterDone()).toBe(1));
     expect(statsRow()).toBeNull();
+    expect(
+        screen.queryByText(/affect your rating|Sending your first answer/),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
     expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
     expect(mockPost).not.toHaveBeenCalled();
@@ -1869,10 +1906,23 @@ describe("with the goban engine", () => {
         await play(0, 0);
         expect(moves()).toBe("eefeaaba");
         expect(await screen.findByText("Incorrect")).toBeInTheDocument();
+        expect(screen.queryByText("Not solved on the first try")).not.toBeInTheDocument();
 
-        fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
         expect(moves()).toBe("eefe");
+        expect(screen.getByText("Not solved on the first try")).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                /Only your first try can affect your rating. Further play is practice/,
+            ),
+        ).toBeInTheDocument();
+        expect(enabledNextButtons()).toHaveLength(0);
+
+        await play(4, 5);
+        expectPracticeSolve("Not solved on the first try");
+        expect(deltas()).toEqual(["\u221250"]);
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
     });
 
     test("Try again after a wrong move with no reply goes back to just before it", async () => {
