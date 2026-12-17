@@ -47,7 +47,8 @@ import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { moment } from "@/lib/translate";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
-import { openReport } from "@/components/Report";
+import * as puzzleTransform from "@/views/Puzzle/PuzzleTransform";
+import type { EndlessPuzzleReportContext, EndlessPuzzleReportMove } from "@/components/Report";
 import * as endlessBoard from "./endlessBoard";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
@@ -59,7 +60,11 @@ jest.mock("@/lib/endless_puzzles", () => ({
     postRating: jest.fn(),
 }));
 
-jest.mock("@/lib/requests", () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock("@/lib/requests", () => ({
+    get: jest.fn(),
+    post: jest.fn(),
+    api1: (url: string) => url,
+}));
 
 jest.mock("@/lib/misc", () => ({
     ...jest.requireActual("@/lib/misc"),
@@ -85,7 +90,7 @@ jest.mock("@/components/AIReview/positionAnalysis", () => ({
 
 jest.mock("@/lib/toast", () => ({ toast: jest.fn() }));
 jest.mock("@/lib/sfx", () => ({ sfx: { play: jest.fn() } }));
-jest.mock("@/components/Report", () => ({ openReport: jest.fn() }));
+jest.mock("@/lib/swal_config", () => ({ alert: { fire: jest.fn(async () => ({})) } }));
 
 type Listener = (...args: unknown[]) => void;
 
@@ -414,6 +419,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    const dialog = document.querySelector(".Report-container");
+    if (dialog) {
+        fireEvent.click(dialog);
+    }
     jest.restoreAllMocks();
     setReducedMotion(undefined);
 });
@@ -1547,17 +1556,89 @@ test("a moderator's code address stays, and the puzzle loads once", async () => 
     expect(mockGobans).toHaveLength(1);
 });
 
-test("Report sends the code of the attempt, also for a puzzle opened by its id", async () => {
+const reportContext = {
+    attempt_id: 5,
+    revision: 1,
+    transform: { transpose: false, flip_x: false, flip_y: false, swap_colors: false },
+};
+
+function openPuzzleReport() {
+    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+}
+
+async function submitPuzzleReport(context?: EndlessPuzzleReportContext) {
+    const note = "Please check this position.";
+    mockPost.mockResolvedValueOnce({});
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: note } });
+    const button = screen.getByRole("button", { name: "Report Puzzle" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    const [url, payload] = mockPost.mock.calls[mockPost.mock.calls.length - 1];
+    expect(url).toBe("moderation/incident");
+    expect(JSON.parse(JSON.stringify(payload))).toStrictEqual({
+        reported_endless_puzzle_code: SIGNED_IN_NEXT.code,
+        report_type: "endless_puzzle",
+        note,
+        ...(context && { endless_puzzle_context: context }),
+    });
+}
+
+test("Report sends the puzzle code for a puzzle opened by id even with a detached path", async () => {
     data.set("user", { ...TEST_USER, is_moderator: true });
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
     await showPuzzle("/puzzles/endless/9");
 
-    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+    openPuzzleReport();
+    await submitPuzzleReport(reportContext);
+});
 
-    expect(openReport).toHaveBeenCalledWith({
-        reported_endless_puzzle_code: "aBcD2345",
-        report_type: "endless_puzzle",
+test("Report does not treat missing root and current nodes as the starting position", async () => {
+    await showPuzzle();
+    const { engine } = lastGoban();
+    Reflect.deleteProperty(engine, "move_tree");
+    Reflect.deleteProperty(engine, "cur_move");
+    openPuzzleReport();
+    await submitPuzzleReport(reportContext);
+});
+
+test("Report at the root of a shared link uses the viewer's attempt, revision and code", async () => {
+    mockRealGoban = true;
+    mockFetchPuzzle.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        casual: "link",
+        attempt_id: 27,
+        puzzle: { ...SIGNED_IN_NEXT.puzzle, revision: 4 },
     });
+    await showPuzzle("/puzzles/endless/sHaReD23");
+    openPuzzleReport();
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
+    fireEvent.click(enabledNextButtons()[0]);
+    await expectLocation("PUSH /puzzles/endless/eFgH6789");
+    await submitPuzzleReport({ ...reportContext, attempt_id: 27, revision: 4, viewed_moves: [] });
+});
+
+test("Report omits context when a transform flag is unavailable", async () => {
+    const settings = new TransformSettings();
+    Reflect.set(settings, "transform_color", undefined);
+    jest.spyOn(puzzleTransform, "randomTransformFlags").mockReturnValue(settings);
+    await showPuzzle();
+    openPuzzleReport();
+    await submitPuzzleReport();
+});
+
+test.each([
+    [0, 1],
+    [5, 1.5],
+])("Report omits invalid attempt %i or revision %f", async (attempt_id, revision) => {
+    mockFetchNext.mockResolvedValue({
+        ...SIGNED_IN_NEXT,
+        attempt_id,
+        puzzle: { ...SIGNED_IN_NEXT.puzzle, revision },
+    });
+    await showPuzzle();
+    openPuzzleReport();
+    await submitPuzzleReport();
 });
 
 /** A taster puzzle as a signed-out visitor gets it: no attempt, no code and no id. */
@@ -1898,6 +1979,150 @@ describe("with the goban engine", () => {
         mockFinishAttempt.mockResolvedValue(RATED_MISS);
         await showPuzzle();
     }
+
+    test("Report before an automatic reply keeps only the move already displayed", async () => {
+        await showRealPuzzle();
+        act(() => realGoban().click(4, 4));
+        expect(realGoban().waiting_for_puzzle_reply).toBe(true);
+        openPuzzleReport();
+        await waitFor(() => expect(moves()).toBe("eefe"));
+        await submitPuzzleReport({
+            ...reportContext,
+            viewed_moves: [{ x: 4, y: 4, color: "black" }],
+        });
+    });
+
+    test("Report keeps the original play and a later retry separate across a board flip", async () => {
+        data.set("user", { ...TEST_USER, is_moderator: true });
+        await showRealPuzzle();
+        act(() => realGoban().click(8, 8));
+        const retry = await screen.findByRole("button", { name: "Try again" });
+        openPuzzleReport();
+        fireEvent.click(retry);
+        await play(4, 4);
+        await submitPuzzleReport({
+            ...reportContext,
+            viewed_moves: [{ x: 8, y: 8, color: "black" }],
+        });
+
+        openPuzzleReport();
+        fireEvent.click(screen.getByRole("switch", { name: "Debug" }));
+        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
+        expect(moves()).toBe("eede");
+        await submitPuzzleReport({
+            ...reportContext,
+            viewed_moves: [
+                { x: 4, y: 4, color: "black" },
+                { x: 5, y: 4, color: "white" },
+            ],
+        });
+    });
+
+    test("Report keeps off-tree Explore moves and their actual colors after edits and retry", async () => {
+        await showRealPuzzle();
+        act(() => realGoban().click(6, 6));
+        fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
+        act(() => {
+            realGoban().click(7, 7);
+            realGoban().engine.editPlace(7, 6, 2);
+        });
+        openPuzzleReport();
+        realGoban().engine.cur_move.player = 1;
+        fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+        expect(moves()).toBe("");
+        await submitPuzzleReport({
+            ...reportContext,
+            viewed_moves: [
+                { x: 6, y: 6, color: "black" },
+                { x: 7, y: 7, color: "white" },
+                { x: 7, y: 6, color: "white" },
+            ],
+        });
+    });
+
+    test.each(Array.from({ length: 16 }, (_, i) => i))(
+        "Report inverts host transform %i including pass",
+        async (mask) => {
+            const transpose = !!(mask & 1);
+            const flip_x = !!(mask & 2);
+            const flip_y = !!(mask & 4);
+            const swap_colors = !!(mask & 8);
+            const settings = new TransformSettings(swap_colors, flip_x, transpose, flip_y);
+            jest.spyOn(puzzleTransform, "randomTransformFlags").mockReturnValue(settings);
+            mockRealGoban = true;
+            await showPuzzle();
+            const { engine } = realGoban();
+            const viewed_moves: EndlessPuzzleReportMove[] = [
+                { x: 1, y: 0, color: "black" },
+                { x: 0, y: 1, color: "white" },
+                { x: 2, y: 3, color: "black" },
+                { x: -1, y: -1, color: "white" },
+            ];
+            const host = new puzzleTransform.PuzzleTransform(settings);
+            act(() => {
+                for (const move of viewed_moves) {
+                    const point = { x: move.x, y: move.y };
+                    host.transformCoordinate(SIGNED_IN_NEXT.puzzle.content, point, 9, 9);
+                    engine.place(point.x, point.y);
+                }
+            });
+            if (transpose && flip_x && !flip_y && swap_colors) {
+                expect(moves()).toBe("ibhafc..");
+                expect(engine.cur_move.parent?.player).toBe(2);
+            }
+            openPuzzleReport();
+            await submitPuzzleReport({
+                ...reportContext,
+                transform: { transpose, flip_x, flip_y, swap_colors },
+                viewed_moves,
+            });
+        },
+    );
+
+    test("Report omits the line when the alleged root has a parent", async () => {
+        await showRealPuzzle();
+        const { engine } = realGoban();
+        act(() => {
+            engine.place(1, 0);
+        });
+        engine.move_tree = engine.cur_move;
+        openPuzzleReport();
+        await submitPuzzleReport(reportContext);
+    });
+
+    test("Report omits the entire line if a move has only one pass coordinate", async () => {
+        await showRealPuzzle();
+        const { engine } = realGoban();
+        act(() => {
+            engine.place(1, 0);
+            engine.place(0, 1);
+        });
+        engine.cur_move.x = -1;
+        openPuzzleReport();
+        await submitPuzzleReport(reportContext);
+    });
+
+    test("Report includes 361 moves and omits the whole line at 362", async () => {
+        await showRealPuzzle();
+        const passes: EndlessPuzzleReportMove[] = Array.from({ length: 361 }, (_, i) => ({
+            x: -1,
+            y: -1,
+            color: i % 2 ? "white" : "black",
+        }));
+        const { engine } = realGoban();
+        act(() => {
+            for (const pass of passes) {
+                engine.place(pass.x, pass.y);
+            }
+        });
+        openPuzzleReport();
+        act(() => {
+            engine.place(-1, -1);
+        });
+        await submitPuzzleReport({ ...reportContext, viewed_moves: passes });
+        openPuzzleReport();
+        await submitPuzzleReport(reportContext);
+    });
 
     test("Try again goes back to just before the wrong move, after the refutation", async () => {
         await showRealPuzzle();
