@@ -17,23 +17,18 @@
 
 import * as React from "react";
 import { pgettext } from "@/lib/translate";
-import { EndlessCasualReason, ResultResponse } from "@/lib/endless_puzzles";
+import { AttemptFinish, EndlessCasualReason, ResultResponse } from "@/lib/endless_puzzles";
 import "./EndlessPuzzleResult.css";
 
 /** The Correct! or Incorrect banner shown for the position on the board. */
 export type Feedback = "correct" | "wrong" | null;
 
 interface EndlessPuzzleResultProps {
-    /**
-     * Null when the result is not known: the server did not record it, or recorded it on an
-     * earlier send whose reply was lost.
-     */
+    answer: AttemptFinish;
     result: ResultResponse | null;
-    /** Given when the server did not record the result, to send it again. */
+    finished: boolean;
     onSendAgain?: () => void;
-    /** The Correct! or Incorrect banner shown above, if any. */
     feedback: Feedback;
-    /** Why the attempt is not rated; null when it is. */
     casual: EndlessCasualReason | null;
 }
 
@@ -52,54 +47,126 @@ function notRatedText(casual: EndlessCasualReason): string {
     }
 }
 
-/**
- * The result of the first try: solved or not. The outcome line shows only when no Correct!
- * or Incorrect banner is shown above. An attempt that is not rated says why. When the server
- * did not record the result, it says so and offers to send it again.
- */
+/** Use the board's first answer until the result arrives. Skip a matching banner. */
+function firstTryText(
+    answer: AttemptFinish,
+    feedback: Feedback,
+    result: ResultResponse | null,
+): string | null {
+    const solved = result ? result.outcome === "solved" : answer.solved;
+    if (!solved && answer.hintUsed) {
+        return result
+            ? pgettext("Endless puzzle outcome", "Not solved on the first try (hint used)")
+            : pgettext("Endless puzzle first answer", "You used a hint on your first try.");
+    }
+    if (feedback === (solved ? "correct" : "wrong")) {
+        return null;
+    }
+    if (!result) {
+        return solved
+            ? pgettext("Endless puzzle first answer", "Your first answer was correct.")
+            : pgettext("Endless puzzle first answer", "Your first answer was incorrect.");
+    }
+    return solved
+        ? pgettext("Endless puzzle outcome", "Solved on the first try")
+        : pgettext("Endless puzzle outcome", "Not solved on the first try");
+}
+
+/** Keep the first answer separate from feedback for the current board position. */
 export function EndlessPuzzleResult({
+    answer,
     result,
+    finished,
     feedback,
     casual,
     onSendAgain,
 }: EndlessPuzzleResultProps): React.ReactElement {
-    const solved = result?.outcome === "solved";
+    const statusId = React.useId();
 
-    if (onSendAgain) {
+    if (finished && (!result || result.outcome === "void")) {
         return (
-            <div className="EndlessPuzzleResult">
-                <div className="outcome">
-                    {pgettext("Endless puzzle outcome", "Your result could not be recorded.")}
+            <div className="EndlessPuzzleResult" role="status">
+                <div className="explore">
+                    {result
+                        ? pgettext("Endless puzzles: void result", "This puzzle does not count.")
+                        : pgettext(
+                              "Endless puzzles: already finished",
+                              "Attempt already finished. Result details are unavailable. Further play is practice.",
+                          )}
                 </div>
-                <button onClick={onSendAgain}>
-                    {pgettext(
-                        "Endless puzzles: send the result again after it could not be recorded",
-                        "Send again",
-                    )}
-                </button>
             </div>
+        );
+    }
+
+    const solved = result?.outcome === "solved";
+    const rated = answer.attemptId !== null && !casual && result !== null && !result.casual;
+    const firstTry = firstTryText(answer, feedback, result);
+    let guidance: string | null = null;
+    if (feedback === "correct" && !answer.solved) {
+        guidance = rated
+            ? pgettext(
+                  "Endless puzzles: correct after a rated miss or hint",
+                  "This solve is practice and does not affect your rating.",
+              )
+            : pgettext(
+                  "Endless puzzles: correct after a miss or hint",
+                  "You solved it in practice.",
+              );
+    } else if (feedback !== "correct" || result?.outcome === "failed") {
+        guidance = rated
+            ? pgettext(
+                  "Endless puzzles: rated attempt",
+                  "Only your first try can affect your rating. Further play is practice.",
+              )
+            : pgettext("Endless puzzles: after the first answer", "Further play is practice.");
+    } else if (result) {
+        guidance = pgettext(
+            "Endless puzzles: shown after the result is recorded",
+            "You can keep playing, or step through the moves to see the solution.",
         );
     }
 
     return (
         <div className="EndlessPuzzleResult">
-            {result && feedback === null && (
-                <div className={"outcome " + (solved ? "solved" : "failed")}>
-                    <i className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")} />{" "}
-                    {solved
-                        ? pgettext("Endless puzzle outcome", "Solved")
-                        : pgettext("Endless puzzle outcome", "Not solved")}
-                </div>
-            )}
-
-            {casual && result && <div className="not-rated">{notRatedText(casual)}</div>}
-
-            <div className="explore">
-                {pgettext(
-                    "Endless puzzles: shown after the result is recorded",
-                    "You can keep playing, or step through the moves to see the solution.",
+            <div className="explore" role="status" id={statusId}>
+                {firstTry && result && !feedback ? (
+                    <div className={"outcome " + (solved ? "solved" : "failed")}>
+                        <i
+                            aria-hidden="true"
+                            className={"fa " + (solved ? "fa-check-circle-o" : "fa-times-circle-o")}
+                        />{" "}
+                        {firstTry}
+                    </div>
+                ) : (
+                    firstTry && <div>{firstTry}</div>
                 )}
+                {casual && <div className="not-rated">{notRatedText(casual)}</div>}
+                {!finished && !onSendAgain && answer.attemptId !== null && (
+                    <div className="submitting">
+                        {pgettext(
+                            "Endless puzzles: sending the first answer",
+                            "Sending your first answer...",
+                        )}
+                    </div>
+                )}
+                {onSendAgain && (
+                    <div>
+                        {pgettext(
+                            "Endless puzzles: no confirmation from the server",
+                            "Could not confirm your result. Send your first answer again.",
+                        )}
+                    </div>
+                )}
+                {guidance}
             </div>
+            {onSendAgain && (
+                <button onClick={onSendAgain} aria-describedby={statusId}>
+                    {pgettext(
+                        "Endless puzzles: send the result again after it could not be recorded",
+                        "Send again",
+                    )}
+                </button>
+            )}
         </div>
     );
 }
