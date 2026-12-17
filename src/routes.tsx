@@ -84,6 +84,7 @@ import { PrizeRedemption, SponsorshipRequest } from "@/views/Prizes";
 import { PrizeBatchList, PrizeBatch, SponsorshipRequestDetail } from "@moderator-ui/Prizes";
 import { GoTV } from "@/views/GoTV";
 import { Loading } from "@/components/Loading";
+import { EndlessPuzzlesLoading } from "@/views/EndlessPuzzles/EndlessPuzzlesLoading";
 
 import * as docs from "@/views/docs";
 import { useData } from "./lib/hooks";
@@ -135,7 +136,7 @@ const EndlessPuzzles = React.lazy(() =>
 
 function EndlessPuzzlesWithLoading() {
     return (
-        <React.Suspense fallback={<Loading />}>
+        <React.Suspense fallback={<EndlessPuzzlesLoading />}>
             <EndlessPuzzles />
         </React.Suspense>
     );

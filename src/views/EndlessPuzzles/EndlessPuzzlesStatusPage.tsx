@@ -19,6 +19,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { _, pgettext } from "@/lib/translate";
 import { DIFFICULTIES, difficultyLabel, EndlessDifficulty } from "@/lib/endless_puzzles";
+import { EndlessPuzzlesLoading } from "./EndlessPuzzlesLoading";
 import "./EndlessPuzzlesStatusPage.css";
 
 interface EndlessPuzzlesStatusPageProps {
@@ -60,8 +61,8 @@ function message(status: Exclude<EndlessPuzzlesStatusPageProps["status"], "loadi
 }
 
 /**
- * The endless puzzle page while no puzzle is shown: blank while loading, else why not. At the
- * end of the signed-out puzzles, it links to the sign-in and register pages, which come back here.
+ * Shows the loading indicator or explains why no puzzle is available.
+ * The sign-in and registration links bring the player back here.
  */
 export function EndlessPuzzlesStatusPage({
     status,
@@ -72,7 +73,7 @@ export function EndlessPuzzlesStatusPage({
     onLoad,
 }: EndlessPuzzlesStatusPageProps): React.ReactElement {
     if (status === "loading") {
-        return <div className="EndlessPuzzlesStatusPage" />;
+        return <EndlessPuzzlesLoading />;
     }
     return (
         <div className="EndlessPuzzlesStatusPage">

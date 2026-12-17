@@ -434,6 +434,15 @@ function setReducedMotion(reduce: boolean | undefined) {
     });
 }
 
+test("the loading indicator clears when the first puzzle arrives", async () => {
+    renderPage();
+
+    const loading = screen.getByRole("status", { name: "Loading puzzle" });
+    expect(loading.querySelector(".loading-spinner")).toBeInTheDocument();
+    await screen.findByText("Capture the stones");
+    expect(loading).not.toBeInTheDocument();
+});
+
 test("an empty pool shows a message and no error", async () => {
     mockFetchNext.mockResolvedValue({ puzzle: null });
 
