@@ -35,6 +35,7 @@ import {
     finishAttempt,
     NextResponse,
     postRating,
+    ResultResponse,
 } from "@/lib/endless_puzzles";
 import * as data from "@/lib/data";
 import { errorAlerter } from "@/lib/misc";
@@ -47,6 +48,7 @@ import { toast } from "@/lib/toast";
 import { moment } from "@/lib/translate";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { openReport } from "@/components/Report";
+import * as endlessBoard from "./endlessBoard";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
 jest.mock("@/lib/endless_puzzles", () => ({
@@ -222,13 +224,13 @@ const SIGNED_IN_NEXT = {
     attempt_id: 5,
     code: "aBcD2345",
     casual: null,
-    rating: 1500,
-    deviation: 100,
+    rating: 1500.4,
+    deviation: 99.75,
     puzzle: {
         id: 9,
         revision: 1,
-        rating: 1600,
-        deviation: 90,
+        rating: 1600.625,
+        deviation: 90.25,
         stars_average: 3.5,
         content: {
             width: 9,
@@ -245,7 +247,13 @@ const SIGNED_IN_NEXT = {
 const ANONYMOUS_USER = { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 };
 
 /** A rated miss that costs 50 rating points. */
-const RATED_MISS = { outcome: "failed", rating_before: 1500, rating_after: 1450 };
+const RATED_MISS = {
+    outcome: "failed",
+    rating_before: SIGNED_IN_NEXT.rating,
+    rating_after: 1450.4,
+    deviation_after: 89.25,
+    puzzle_rating: SIGNED_IN_NEXT.puzzle.rating,
+} satisfies ResultResponse;
 
 const realFinishAttempt =
     jest.requireActual<typeof import("@/lib/endless_puzzles")>(
@@ -334,8 +342,9 @@ function moderationDetail(id: number, state = "active"): EndlessModerationDetail
     return {
         id,
         state: state as EndlessModerationDetail["state"],
-        rank: 20,
-        deviation: 80,
+        rating: 1876.75,
+        deviation: 80.375,
+        seed_rating: 1750.5,
         attempts: 10,
         rated_attempts: 8,
         solves: 4,
@@ -572,6 +581,7 @@ test("a void result says so and loads the next puzzle in place of it in the hist
     );
     expect(toast).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Solved")).not.toBeInTheDocument();
+    expect(deltas()).toEqual([]);
 });
 
 test("on a transformed board the result reports the transform", async () => {
@@ -831,11 +841,18 @@ test("a puzzle opened from the panel posts no result and changes no rating", asy
     serveModeration();
     await openModPanel();
 
+    const transform = jest.spyOn(endlessBoard, "transformedBoard");
     await openByNumber(42);
     expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
+    expect(within(panel()).getByText("Rating").nextElementSibling).toHaveTextContent(/^1877 ± 80$/);
+    expect(transform).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 42, rating: 1876.75, deviation: 80.375 }),
+        expect.any(TransformSettings),
+    );
     emit("puzzle-correct-answer");
 
     await screen.findByText("Correct!");
+    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
     expect(mockFinishAttempt).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
@@ -1409,6 +1426,8 @@ test("a casual result says why it is not rated and shows no rating change", asyn
     emit("puzzle-wrong-answer");
 
     expect(await screen.findByText("Not rated: played before")).toBeInTheDocument();
+    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
+    expect(deltas()).toEqual([]);
     expect(mockFinishAttempt).toHaveBeenCalledWith(
         expect.objectContaining({ attemptId: 5, casual: true }),
     );
@@ -1600,11 +1619,13 @@ function deltas(): string[] {
 /** A rated solve that earns 21 points and 12 rating points. */
 const RATED_SOLVE = {
     outcome: "solved",
-    rating_before: 1500,
-    rating_after: 1512,
+    rating_before: SIGNED_IN_NEXT.rating,
+    rating_after: 1511.6,
+    deviation_after: 59.625,
+    puzzle_rating: SIGNED_IN_NEXT.puzzle.rating,
     points: { base: 15, run_bonus: 6, daily_bonus: 0, total: 21 },
     stats: { points: 1305, run: 5, best_run: 12, daily_solves: 3 },
-};
+} satisfies ResultResponse;
 
 test("the stats row shows the points, the run and the rating", async () => {
     mockFetchNext.mockResolvedValue(STATS_NEXT);
@@ -1650,7 +1671,7 @@ test("a click on the stats row shows each number on its own line, and is remembe
     const row = within(statsRow());
     expect(row.getByText("Points")).toBeInTheDocument();
     expect(row.getByText("1,284")).toBeInTheDocument();
-    expect(row.getByText(/^1500 ± \d+$/)).toBeInTheDocument();
+    expect(row.getByText("1500 ± 100")).toBeInTheDocument();
     expect(row.getByText("Streak")).toBeInTheDocument();
     expect(streak()).toHaveTextContent("4");
     expect(statsRow()).not.toHaveTextContent(/in a row|Daily bonus/);
@@ -1678,7 +1699,7 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
     setReducedMotion(true);
     preferences.set("endless-puzzles.stats-expanded", true);
     mockFetchNext.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue({ ...RATED_SOLVE, deviation_after: 60 });
+    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
     await showPuzzle();
 
     emit("puzzle-correct-answer");
@@ -1691,7 +1712,8 @@ test("a rated result shows the new totals with the changes, and the next puzzle 
 
     mockFetchNext.mockResolvedValue({
         ...SIGNED_IN_NEXT,
-        rating: 1512,
+        rating: RATED_SOLVE.rating_after,
+        deviation: RATED_SOLVE.deviation_after,
         code: OTHER_NEXT.code,
         puzzle: OTHER_NEXT.puzzle,
         stats: RATED_SOLVE.stats,
@@ -1721,9 +1743,8 @@ test("a rated miss shows only the rating change, and the run goes away", async (
     setReducedMotion(true);
     mockFetchNext.mockResolvedValue(STATS_NEXT);
     mockFinishAttempt.mockResolvedValue({
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1488,
+        ...RATED_MISS,
+        rating_after: 1488.4,
         points: { base: 0, run_bonus: 0, daily_bonus: 0, total: 0 },
         stats: { ...STATS, run: 0 },
     });
@@ -1736,6 +1757,20 @@ test("a rated miss shows only the rating change, and the run goes away", async (
     expect(streak()).toBeNull();
 });
 
+test("a link to the player's open attempt keeps it rated", async () => {
+    setReducedMotion(true);
+    mockFetchPuzzle.mockResolvedValue(STATS_NEXT);
+    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
+    await showPuzzle("/puzzles/endless/aBcD2345");
+
+    emit("puzzle-correct-answer");
+
+    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
+    expect(mockFinishAttempt).toHaveBeenCalledWith(
+        expect.objectContaining({ attemptId: 5, casual: false, puzzle: STATS_NEXT.puzzle }),
+    );
+});
+
 test("a casual result changes nothing in the stats row", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...STATS_NEXT, casual: "link" });
     mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
@@ -1744,6 +1779,7 @@ test("a casual result changes nothing in the stats row", async () => {
     emit("puzzle-correct-answer");
 
     expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
+    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
     expect(deltas()).toEqual([]);
     expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
 });

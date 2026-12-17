@@ -127,13 +127,17 @@ test("the first solve of a run shows the flame when the count starts", () => {
 });
 
 test("collapsed, the rating has the chart icon; expanded, it is labeled Puzzle Rating", () => {
-    const { container } = render(show(BEFORE, 1500, null));
+    const { container } = render(
+        <EndlessPuzzleStats stats={BEFORE} rating={1499.75} deviation={60.375} change={null} />,
+    );
     const button = container.querySelector(".EndlessPuzzleStats") as HTMLElement;
     const collapsed = container.querySelector(".rating") as HTMLElement;
     expect(collapsed.querySelector(".fa-line-chart")).not.toBeNull();
     expect(collapsed.title).toBe("Puzzle Rating");
+    expect(collapsed).toHaveTextContent(/^1500$/);
 
     act(() => button.click());
+    expect(button).toHaveTextContent("1500 ± 60");
     expect(container.querySelector(".fa-line-chart")).toBeNull();
     expect(Array.from(container.querySelectorAll(".label")).map((l) => l.textContent)).toContain(
         "Puzzle Rating",
