@@ -74,13 +74,53 @@ export interface ReportedConversation {
     content: Array<string>;
 }
 
+export interface EndlessPuzzleReportMove {
+    x: number;
+    y: number;
+    color: "black" | "white";
+}
+
+export interface EndlessPuzzleReportContext {
+    attempt_id: number;
+    revision: number;
+    transform: {
+        transpose: boolean;
+        flip_x: boolean;
+        flip_y: boolean;
+        swap_colors: boolean;
+    };
+    viewed_moves?: EndlessPuzzleReportMove[];
+}
+
+function puzzleAttachment(context?: EndlessPuzzleReportContext): string {
+    if (!context) {
+        return pgettext(
+            "Report an endless puzzle",
+            "This report includes only the puzzle code and your note. You can describe the position below.",
+        );
+    }
+    if (!context.viewed_moves) {
+        return pgettext(
+            "Report an endless puzzle",
+            "This report includes the puzzle version and board orientation. No moves are attached. You can describe the line below.",
+        );
+    }
+    return context.viewed_moves.length === 0
+        ? pgettext("Report an endless puzzle", "This report includes the starting position.")
+        : pgettext(
+              "Report an endless puzzle",
+              "This report includes the moves shown when you opened it.",
+          );
+}
+
 interface ReportProperties {
     report_id?: number;
     reported_user_id?: number;
     reported_game_id?: number;
     reported_review_id?: number;
-    /** The code of an attempt at the reported endless puzzle. */
+    /** The puzzle code that opens the reported endless puzzle. */
     reported_endless_puzzle_code?: string;
+    endless_puzzle_context?: EndlessPuzzleReportContext;
     report_type?: ReportType;
     reported_conversation?: ReportedConversation;
     onClose?: () => void;
@@ -214,7 +254,9 @@ export function Report(props: ReportProperties): React.ReactElement {
         reported_game_id,
         reported_review_id,
         reported_endless_puzzle_code,
+        endless_puzzle_context,
     } = props;
+    const attachmentId = React.useId();
 
     const [username, set_username] = React.useState<string>(
         player_cache.lookup(reported_user_id)?.username || "",
@@ -394,6 +436,9 @@ export function Report(props: ReportProperties): React.ReactElement {
             reported_review_id: review_id,
             reported_endless_puzzle_code,
         };
+        if (report_type === "endless_puzzle" && endless_puzzle_context) {
+            payload.endless_puzzle_context = endless_puzzle_context;
+        }
         if (report_type === "malicious_report" && source_report_url_ref.current) {
             payload.url = source_report_url_ref.current;
         }
@@ -419,7 +464,9 @@ export function Report(props: ReportProperties): React.ReactElement {
             })
             .catch((err) => {
                 set_submitting(false);
-                onClose?.();
+                if (report_type !== "endless_puzzle") {
+                    onClose?.();
+                }
                 const server_error = getPrintableError(err);
                 const message = server_error
                     ? `${_("There was an error submitting your report")}: ${server_error}`
@@ -507,7 +554,12 @@ export function Report(props: ReportProperties): React.ReactElement {
                         </option>
                     ))}
                 </select>
-                <div className="report-category-description">{category?.description}</div>
+                <div className="report-category-description">
+                    {category?.description}
+                    {category?.type === "endless_puzzle" && (
+                        <div id={attachmentId}>{puzzleAttachment(endless_puzzle_context)}</div>
+                    )}
+                </div>
             </div>
             {blocker ? (
                 <ReportChecklistBlocker result={blocker} />
@@ -518,6 +570,9 @@ export function Report(props: ReportProperties): React.ReactElement {
                     )}
                     <textarea
                         className="notes"
+                        aria-describedby={
+                            category.type === "endless_puzzle" ? attachmentId : undefined
+                        }
                         value={note}
                         onChange={(ev) => set_note(ev.target.value)}
                         placeholder={

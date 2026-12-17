@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { GobanBounds, LabelPosition, MoveTree } from "goban";
+import { GobanBounds, GobanEngine, JGOFNumericPlayerColor, LabelPosition, MoveTree } from "goban";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
@@ -28,7 +28,11 @@ import { GobanController } from "@/lib/GobanController";
 import { GobanView } from "@/components/GobanView";
 import { KBShortcut } from "@/components/KBShortcut";
 import { Resizable } from "@/components/Resizable";
-import { openReport } from "@/components/Report";
+import {
+    EndlessPuzzleReportContext,
+    EndlessPuzzleReportMove,
+    openReport,
+} from "@/components/Report";
 import {
     AttemptFinish,
     DIFFICULTIES,
@@ -156,6 +160,83 @@ function newAttempt(
         zoomedOut: false,
         ...fields,
     };
+}
+
+/** Copy only the displayed path. A detached or incomplete path cannot identify a position. */
+function viewedMoves(
+    engine: GobanEngine,
+    transform: EndlessPuzzleReportContext["transform"],
+): EndlessPuzzleReportMove[] | undefined {
+    const root = engine.move_tree;
+    let node = engine.cur_move;
+    if (!root || root.parent !== null || !node) {
+        return undefined;
+    }
+    const { BLACK, WHITE } = JGOFNumericPlayerColor;
+    const displayedBlack = transform.swap_colors ? WHITE : BLACK;
+    const moves: EndlessPuzzleReportMove[] = [];
+    while (node !== root) {
+        if (
+            !node.parent ||
+            moves.length >= 361 ||
+            (node.player !== BLACK && node.player !== WHITE)
+        ) {
+            return undefined;
+        }
+        let { x, y } = node;
+        const color = node.player === displayedBlack ? "black" : "white";
+        if (x !== -1 || y !== -1) {
+            if (
+                !Number.isInteger(x) ||
+                !Number.isInteger(y) ||
+                x < 0 ||
+                y < 0 ||
+                x >= engine.width ||
+                y >= engine.height
+            ) {
+                return undefined;
+            }
+            if (transform.flip_y) {
+                y = engine.height - 1 - y;
+            }
+            if (transform.flip_x) {
+                x = engine.width - 1 - x;
+            }
+            if (transform.transpose) {
+                [x, y] = [y, x];
+            }
+        }
+        moves.push({ x, y, color });
+        node = node.parent;
+    }
+    return moves.reverse();
+}
+
+function reportContext(cur: Attempt, engine: GobanEngine): EndlessPuzzleReportContext | undefined {
+    const { attemptId } = cur;
+    const { revision } = cur.puzzle;
+    const transform = {
+        transpose: cur.transform.transform_x,
+        flip_x: cur.transform.transform_h,
+        flip_y: cur.transform.transform_v,
+        swap_colors: cur.transform.transform_color,
+    };
+    if (
+        attemptId === null ||
+        !Number.isSafeInteger(attemptId) ||
+        attemptId <= 0 ||
+        !Number.isSafeInteger(revision) ||
+        revision <= 0 ||
+        !Object.values(transform).every((flag) => typeof flag === "boolean")
+    ) {
+        return undefined;
+    }
+    const context: EndlessPuzzleReportContext = { attempt_id: attemptId, revision, transform };
+    const moves = viewedMoves(engine, transform);
+    if (moves) {
+        context.viewed_moves = moves;
+    }
+    return context;
 }
 
 function hasErrorCode(err: unknown, code: string): boolean {
@@ -423,7 +504,7 @@ export function EndlessPuzzles(): React.ReactElement {
     /**
      * Shows the puzzle of a `next` response, or says why there is none. With `replace`, the
      * puzzle takes the place of the history entry of the puzzle shown. A puzzle opened from
-     * the address keeps its `routeKey` there; else the address gets the response's code.
+     * the address keeps its `routeKey` there; else the address gets the puzzle code.
      */
     const load = React.useCallback(
         (request: () => Promise<NextResponse>, replace = false, routeKey?: string) => {
@@ -820,13 +901,6 @@ export function EndlessPuzzles(): React.ReactElement {
         setStars(value);
     };
 
-    const report = () => {
-        const code = currentRef.current?.code;
-        if (code) {
-            openReport({ reported_endless_puzzle_code: code, report_type: "endless_puzzle" });
-        }
-    };
-
     /**
      * Builds the board again for a changed transform, and plays the moves again, mapped by
      * `remap`, to the position the player was at. In explore mode, the analysis starts again
@@ -952,6 +1026,19 @@ export function EndlessPuzzles(): React.ReactElement {
     }
 
     const goban = controller.goban;
+    const report = () => {
+        if (
+            current.code &&
+            currentRef.current === current &&
+            controllerRef.current === controller
+        ) {
+            openReport({
+                reported_endless_puzzle_code: current.code,
+                report_type: "endless_puzzle",
+                endless_puzzle_context: reportContext(current, goban.engine),
+            });
+        }
+    };
     const finished = phase === "finished";
     const firstAnswer = current.review ? null : current.answer;
     const hasAttempt = current.attemptId !== null;
