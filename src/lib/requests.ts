@@ -42,6 +42,7 @@ export const api1 = api1ify;
 interface OgsRequest {
     method: Method;
     url: string;
+    coalesce: boolean;
     data?: object;
     promise?: Promise<any>;
     controller: AbortController;
@@ -56,7 +57,7 @@ interface RequestFunction {
     (url: string, data?: object): Promise<any>;
 }
 
-function request(method: Method): RequestFunction {
+function request(method: Method, { coalesce = true } = {}): RequestFunction {
     const csrf_safe = /^(GET|HEAD|OPTIONS|TRACE)$/.test(method);
     const cacheable = /^(GET|HEAD|OPTIONS|TRACE)$/.test(method);
 
@@ -66,6 +67,8 @@ function request(method: Method): RequestFunction {
         for (const req_id in requests_in_flight) {
             const req = requests_in_flight[req_id];
             if (
+                coalesce &&
+                req.coalesce &&
                 req.promise &&
                 req.url === url &&
                 method === req.method &&
@@ -85,6 +88,7 @@ function request(method: Method): RequestFunction {
         requests_in_flight[request_id] = {
             method,
             url,
+            coalesce,
             data,
             controller,
             signal,
@@ -182,6 +186,10 @@ function request(method: Method): RequestFunction {
  * @returns a Promise that resolves with the response payload.
  */
 export const get = request("GET");
+
+/** Start a separate GET even if an identical request is still in flight. */
+export const getUncoalesced = request("GET", { coalesce: false });
+
 /**
  * Fetches data using the POST method.
  * @param url the URL for the request. If a relative path is passed, /api/vi/
