@@ -31,7 +31,7 @@ import { ReportNotification, community_mod_can_handle } from "@/lib/report_util"
 import { EventEmitter } from "eventemitter3";
 import { emitNotification } from "@/components/Notifications";
 import { browserHistory } from "@/lib/ogsHistory";
-import { get, post } from "@/lib/requests";
+import { getUncoalesced, post } from "@/lib/requests";
 import { MODERATOR_POWERS } from "./moderation";
 
 type ReportDetail = rest_api.moderation.ReportDetail;
@@ -370,7 +370,8 @@ class ReportManager extends EventEmitter<Events> {
     }
 
     public async getReportDetails(id: number): Promise<ReportDetail> {
-        const res = await get(`moderation/incident/${id}`);
+        // An incident notification can invalidate a detail request before it completes.
+        const res = await getUncoalesced(`moderation/incident/${id}`);
 
         if (res) {
             return res;
