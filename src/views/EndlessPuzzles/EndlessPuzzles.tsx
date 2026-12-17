@@ -21,7 +21,6 @@ import { GobanBounds, LabelPosition, MoveTree } from "goban";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
-import { rank_to_rating } from "@/lib/rank_utils";
 import { useIsTouchOnlyDevice, useUser } from "@/lib/hooks";
 import { canModerateEndlessPuzzles } from "@/lib/moderation";
 import { toast } from "@/lib/toast";
@@ -531,7 +530,7 @@ export function EndlessPuzzles(): React.ReactElement {
                         id: detail.id,
                         revision: 0,
                         content: detail.content,
-                        rating: rank_to_rating(detail.rank),
+                        rating: detail.rating,
                         deviation: detail.deviation,
                         stars_average: detail.stars_average,
                     };

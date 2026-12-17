@@ -152,6 +152,8 @@ export interface ResultResponse {
     rating_after?: number;
     /** The player's rating deviation after the attempt. */
     deviation_after?: number;
+    /** The puzzle's rating in points for a rated attempt. */
+    puzzle_rating?: number;
     /** True when the attempt was not rated; there are no rating fields then. */
     casual?: boolean;
     /** For a signed-in player's rated attempt: the points it earned. */
@@ -286,10 +288,9 @@ export type EndlessRetireReason = "trivial" | "wrong";
 export interface EndlessModerationDetail {
     id: number;
     state: EndlessPuzzleState;
-    /** On the v5 rank scale. */
-    rank: number;
-    /** In rating points. */
+    rating: number;
     deviation: number;
+    seed_rating: number;
     attempts: number;
     rated_attempts: number;
     solves: number;

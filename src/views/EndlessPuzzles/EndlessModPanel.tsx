@@ -19,7 +19,6 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
-import { rank_deviation, rank_to_rating, rankString } from "@/lib/rank_utils";
 import {
     EndlessModerationDetail,
     stateLabel,
@@ -184,20 +183,14 @@ export function EndlessModPanel({
 
             {stats && (
                 <dl className="stats">
-                    <dt>{pgettext("Label of the rating of an endless puzzle", "Rank")}</dt>
+                    <dt>{pgettext("Label of the rating of an endless puzzle", "Rating")}</dt>
                     <dd>
                         {interpolate(
                             pgettext(
-                                "Rank and uncertainty in ranks of an endless puzzle",
-                                "{{rank}} ± {{deviation}}",
+                                "Endless puzzles: rating and its uncertainty, in rating points",
+                                "%s ± %s",
                             ),
-                            {
-                                rank: rankString(stats.rank, true),
-                                deviation: rank_deviation(
-                                    rank_to_rating(stats.rank),
-                                    stats.deviation,
-                                ).toFixed(1),
-                            },
+                            [Math.round(stats.rating), Math.round(stats.deviation)],
                         )}
                     </dd>
                     <dt>{pgettext("Label of an endless puzzle field", "Attempts")}</dt>

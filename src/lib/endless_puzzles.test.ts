@@ -24,6 +24,7 @@ import {
     fetchNext,
     fetchPuzzle,
     getTasterDone,
+    ResultResponse,
     RetryNode,
     retryPosition,
     untransformMoves,
@@ -83,8 +84,8 @@ describe("finishAttempt", () => {
             goal: "kill",
             target: "cc",
         },
-        rating: 1500,
-        deviation: 100,
+        rating: 1743.625,
+        deviation: 100.75,
         stars_average: null,
     };
     const flipH = new TransformSettings(false, true, false, false);
@@ -94,8 +95,18 @@ describe("finishAttempt", () => {
         data.remove("endless-puzzles.taster-done");
     });
 
-    test("a signed-in player posts the moves in the served orientation", async () => {
-        mockPost.mockResolvedValue({ outcome: "void" });
+    test.each<ResultResponse>([
+        {
+            outcome: "failed",
+            rating_before: 1512.375,
+            rating_after: 1500.875,
+            deviation_after: 60.125,
+            puzzle_rating: puzzle.rating,
+        },
+        { outcome: "failed", casual: true },
+        { outcome: "void" },
+    ])("posts the served moves and preserves the result %j", async (response) => {
+        mockPost.mockResolvedValue({ ...response });
 
         const result = await finishAttempt({
             attemptId: 5,
@@ -104,14 +115,14 @@ describe("finishAttempt", () => {
             transform: flipH,
             solved: true,
             hintUsed: true,
-            casual: false,
+            casual: response.casual ?? false,
         });
 
         expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/result", {
             moves: "aahb",
             hint_used: true,
         });
-        expect(result).toEqual({ outcome: "void" });
+        expect(result).toStrictEqual(response);
     });
 
     const anonymousFinish = (casual: boolean, hintUsed = false) =>
