@@ -24,6 +24,7 @@ import * as data from "@/lib/data";
 
 import { _, pgettext } from "@/lib/translate";
 import { PlayerIcon } from "@/components/PlayerIcon";
+import { PuzzleCollectionsIcon } from "@/components/PuzzleCollectionsIcon/PuzzleCollectionsIcon";
 import { LineText } from "@/components/misc-ui";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { GobanThemePicker } from "@/components/GobanThemePicker";
@@ -232,12 +233,7 @@ export function NavBar(): React.ReactElement {
                                     "Puzzle Collections",
                                 )}
                                 to="/puzzles"
-                                icon={
-                                    <span className="puzzle-collections-icon">
-                                        <i className="fa fa-puzzle-piece" />
-                                        <i className="fa fa-puzzle-piece" />
-                                    </span>
-                                }
+                                icon={<PuzzleCollectionsIcon />}
                             />
                             {peerReviewAvailable && (
                                 <MenuLink
