@@ -19,6 +19,12 @@ Moves are always in the orientation that the server sent the puzzle in.
 
 The time sent is the `elapsed_ms` that came with the puzzle, plus the wall time from when the page showed it to the first answer. Time in a hidden tab counts. A reset, a flip or a retry does not start it again. A hint is an answer too. The time is part of the frozen answer, so Send again sends the same request. When `next` has no `elapsed_ms`, the result has none.
 
+## Points for a miss
+
+The calibration bonus does not depend on the answer. The server pays 20 points for each graded rated attempt at a puzzle with a rating deviation above 150. A miss and a hint earn it too.
+
+For a miss, all other parts of the result are 0 and the streak goes back to 0. Thus a miss can increase `stats.points`. The page shows "Calibration +20" for it, as for a solve. A retry that earns points after such a miss adds 10, for a total of 30. A hint can earn the calibration bonus, but no retry bonus.
+
 ## Retry
 
 The page sends a retry when all of these are true:
