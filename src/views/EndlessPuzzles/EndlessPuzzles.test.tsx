@@ -2044,6 +2044,13 @@ const MISS_WITH_POINTS = {
     stats: { ...STATS, run: 0 },
 } satisfies ResultResponse;
 
+/** A miss on a puzzle whose rating is not settled yet, which pays the calibration bonus. */
+const CALIBRATION_MISS = {
+    ...MISS_WITH_POINTS,
+    points: { ...MISS_WITH_POINTS.points, calibration_bonus: 20, total: 20 },
+    stats: { ...MISS_WITH_POINTS.stats, points: 1304 },
+} satisfies ResultResponse;
+
 const RETRY_REPLY = {
     points: { retry_bonus: 10, total: 10 },
     stats: { ...STATS, run: 0, points: 1294 },
@@ -2100,6 +2107,47 @@ describe("a retry after a miss", () => {
         fireEvent.click(screen.getByRole("button", { name: "Hint" }));
         await solve();
         expect(mockPostRetry).toHaveBeenCalledTimes(1);
+    });
+
+    test("adds to the calibration points of the miss", async () => {
+        mockFinishAttempt.mockResolvedValue(CALIBRATION_MISS);
+        mockPostRetry.mockResolvedValue({
+            ...RETRY_REPLY,
+            stats: { ...CALIBRATION_MISS.stats, points: 1314 },
+        });
+        await miss();
+
+        expect(bonuses()).toEqual(["Calibration +20"]);
+        expect(deltas()).toEqual(["+20", "\u221250"]);
+        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,304/);
+        expect(streak()).toBeNull();
+
+        await solve();
+
+        expect(mockPostRetry).toHaveBeenCalledTimes(1);
+        expect(bonuses()).toEqual(["Calibration +20", "Retry +10"]);
+        expect(deltas()).toEqual(["+30", "\u221250"]);
+        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,314/);
+        expect(statsRow().querySelector(".rating")).toHaveTextContent(/1450$/);
+        expect(streak()).toBeNull();
+        expectPracticeSolve();
+    });
+
+    test("is not sent after a hint, which can still earn the calibration points", async () => {
+        mockFinishAttempt.mockResolvedValue(CALIBRATION_MISS);
+        await showPuzzle();
+        fireEvent.click(screen.getByText("Hint (counts as not solved)"));
+        await screen.findByText("Give it a try");
+        await solve();
+
+        expect(mockFinishAttempt).toHaveBeenCalledWith(
+            expect.objectContaining({ solved: false, hintUsed: true }),
+        );
+        expect(mockPostRetry).not.toHaveBeenCalled();
+        expect(bonuses()).toEqual(["Calibration +20"]);
+        expect(deltas()).toEqual(["+20", "\u221250"]);
+        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,304/);
+        expect(streak()).toBeNull();
     });
 
     test("waits for the result, with the line and the transform of the solve", async () => {
