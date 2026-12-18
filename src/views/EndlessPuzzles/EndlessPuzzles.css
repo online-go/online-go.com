@@ -25,6 +25,11 @@
         pointer-events: none;
     }
 
+    .puzzle-node-content {
+        margin-top: 0;
+        border: none;
+    }
+
     .GobanView-tab-panel.always:not(.hidden) {
         flex-grow: 1;
         display: flex;
@@ -33,7 +38,6 @@
         gap: 1rem;
     }
 
-    .submitting,
     .solved-before {
         text-align: center;
         padding: 0.5rem;

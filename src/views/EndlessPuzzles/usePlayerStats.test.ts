@@ -84,6 +84,31 @@ test("a retry after a miss counts up only the points", () => {
     });
 });
 
+test("stars after a solve join its base points, each once", () => {
+    const solve: PlayerStatsAction = {
+        type: "result",
+        at: MISS.at,
+        response: {
+            outcome: "solved",
+            rating_before: 1500,
+            rating_after: 1512,
+            points: { base: 15, run_bonus: 0, daily_bonus: 0, total: 15 },
+            stats: { ...STATS, run: 5, points: 115 },
+        },
+    };
+    const stars = bonus("stars_bonus", 5, 120, LATER);
+
+    expect(play(solve, stars, stars).change?.points).toEqual({
+        earned: 20,
+        counting: 5,
+        startedAt: LATER,
+        bonuses: [
+            { kind: "base", points: 15, at: MISS.at },
+            { kind: "stars_bonus", points: 5, at: LATER },
+        ],
+    });
+});
+
 test("replies to a retry and to stars that cross lose no points and keep the newer total", () => {
     const state = play(
         MISS,

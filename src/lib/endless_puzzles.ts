@@ -120,8 +120,9 @@ export interface EndlessPoints {
     total: number;
 }
 
-/** The bonuses of a rated solve, in the order the page shows them. */
+/** The parts of the points of a rated solve, in the order the page shows them. */
 const RESULT_BONUSES = [
+    "base",
     "run_bonus",
     "speed_bonus",
     "best_run_bonus",
@@ -129,7 +130,10 @@ const RESULT_BONUSES = [
     "daily_bonus",
 ] as const;
 
-/** A bonus for a rated attempt. The last two are paid after its result, each at most once. */
+/**
+ * A part of the points of a rated attempt: `base` for the solve itself, or a bonus. The last
+ * two are paid after its result, each at most once.
+ */
 export type EndlessBonusKind = (typeof RESULT_BONUSES)[number] | "retry_bonus" | "stars_bonus";
 
 export interface EndlessBonus {
@@ -145,6 +149,8 @@ export interface BonusResponse {
 
 export function bonusLabel(kind: EndlessBonusKind): string {
     switch (kind) {
+        case "base":
+            return pgettext("Endless puzzles: points for the correct solution itself", "Solution");
         case "run_bonus":
             return pgettext("Endless puzzles: points for rated solves in a row", "Streak");
         case "speed_bonus":
@@ -168,7 +174,7 @@ export function bonusLabel(kind: EndlessBonusKind): string {
     }
 }
 
-/** The bonuses that a result earned; a bonus of 0 is left out. */
+/** The base points and the bonuses that a result earned; a part of 0 is left out. */
 export function resultBonuses(points: EndlessPoints | undefined): EndlessBonus[] {
     return RESULT_BONUSES.map((kind) => ({ kind, points: points?.[kind] ?? 0 })).filter(
         (bonus) => bonus.points > 0,
