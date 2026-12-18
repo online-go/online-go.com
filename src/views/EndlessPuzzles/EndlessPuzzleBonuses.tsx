@@ -17,34 +17,42 @@
 
 import * as React from "react";
 import { bonusLabel, EndlessBonus } from "@/lib/endless_puzzles";
+import { EndlessPuzzleBreakdownButton } from "./EndlessPuzzleBreakdownButton";
 import "./EndlessPuzzleBonuses.css";
 
 interface EndlessPuzzleBonusesProps {
     bonuses: Array<EndlessBonus & { appearing: boolean }>;
+    /** All the points earned on the puzzle shown. */
+    total: number;
     /** One bonus on each line, to go with the expanded stats. */
     expanded: boolean;
 }
 
 /**
- * The bonuses earned on the puzzle shown, by name. The element is there with no bonuses too,
- * so that screen readers announce the bonuses when they come.
+ * The bonuses earned on the puzzle shown, by name. The status element is there with no bonuses
+ * too, so that screen readers announce the bonuses when they come. The button lies over the
+ * whole list, and outside the status element, so that it is not part of the announcement.
  */
 export function EndlessPuzzleBonuses({
     bonuses,
+    total,
     expanded,
 }: EndlessPuzzleBonusesProps): React.ReactElement {
     return (
-        <div className={"EndlessPuzzleBonuses" + (expanded ? " expanded" : "")} role="status">
-            {bonuses.length > 0 && (
-                <ul>
-                    {bonuses.map(({ kind, points, appearing }) => (
-                        <li key={kind} className={appearing ? "appearing" : undefined}>
-                            <span>{bonusLabel(kind)}</span>{" "}
-                            <span className="amount">+{points}</span>
-                        </li>
-                    ))}
-                </ul>
-            )}
+        <div className={"EndlessPuzzleBonuses" + (expanded ? " expanded" : "")}>
+            <div role="status">
+                {bonuses.length > 0 && (
+                    <ul>
+                        {bonuses.map(({ kind, points, appearing }) => (
+                            <li key={kind} className={appearing ? "appearing" : undefined}>
+                                <span>{bonusLabel(kind)}</span>{" "}
+                                <span className="amount">+{points}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+            {bonuses.length > 0 && <EndlessPuzzleBreakdownButton bonuses={bonuses} total={total} />}
         </div>
     );
 }

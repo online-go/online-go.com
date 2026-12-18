@@ -141,7 +141,8 @@ function streakLabel(
  * The player's points and puzzle rating, in one row at the bottom of the panel, with the
  * streak next to the points. A click shows each on its own line, with a label. After a rated
  * result the change appears next to each number, then the numbers count to their new values.
- * The bonuses appear above the row with the change in the points. Points earned later on the
+ * The bonuses appear above the row with the change in the points, and a click on them shows
+ * the points breakdown. Points earned later on the
  * same puzzle add to that change, and only the points count again. The changes stay until the
  * next puzzle.
  */
@@ -177,7 +178,11 @@ export function EndlessPuzzleStats({
 
     return (
         <div className="EndlessPuzzleStats-container">
-            <EndlessPuzzleBonuses bonuses={bonuses} expanded={expanded} />
+            <EndlessPuzzleBonuses
+                bonuses={bonuses}
+                total={pointsChange?.earned ?? 0}
+                expanded={expanded}
+            />
             <button
                 type="button"
                 className={"EndlessPuzzleStats" + (expanded ? " expanded" : "")}

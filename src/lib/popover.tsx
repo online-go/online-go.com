@@ -54,6 +54,9 @@ interface PopoverConfig {
     /** With `leftOf`: align the popover's top with this element's top in
      *  place of the `leftOf` element's top. */
     alignTop?: HTMLElement;
+    /** Also move the popover when the element it is placed against changes
+     *  size while it is open. */
+    followAnchorSize?: boolean;
     minWidth?: number;
     minHeight?: number;
     closeAfter?: number; // milliseconds till self-close
@@ -297,7 +300,15 @@ export function popover(config: PopoverConfig): PopOver {
     });
     placeMeasured(false);
 
-    const observer = new ResizeObserver(() => placeMeasured(true));
+    const followAnchor = () => {
+        measureAnchor();
+        setMaxHeight();
+        placeMeasured(true);
+    };
+
+    const observer = new ResizeObserver(
+        config.followAnchorSize ? followAnchor : () => placeMeasured(true),
+    );
     // Border box, so a scroll bar that appears (see overflowY above) also
     // moves the popover.
     observer.observe(container, { box: "border-box" });
@@ -308,6 +319,9 @@ export function popover(config: PopoverConfig): PopOver {
     const anchors = [config.below, config.above, config.leftOf, config.alignTop].filter(
         (elt): elt is HTMLElement => !!elt,
     );
+    if (config.followAnchorSize) {
+        anchors.forEach((anchor) => observer.observe(anchor, { box: "border-box" }));
+    }
     const onScroll = (ev: Event) => {
         const target = ev.target;
         const moves_anchor =
@@ -319,9 +333,7 @@ export function popover(config: PopoverConfig): PopOver {
         if (!moves_anchor) {
             return;
         }
-        measureAnchor();
-        setMaxHeight();
-        placeMeasured(true);
+        followAnchor();
     };
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
 

@@ -16,8 +16,15 @@
  */
 
 import * as React from "react";
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { EndlessBonus, EndlessStats } from "@/lib/endless_puzzles";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+    BONUS_KINDS,
+    bonusExplanation,
+    bonusLabel,
+    EndlessBonus,
+    EndlessStats,
+} from "@/lib/endless_puzzles";
+import * as preferences from "@/lib/preferences";
 import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
 import { ANIMATION_MS, APPEAR_MS, COUNT_MS } from "./useChangeAnimation";
 import { playerStatsReducer } from "./usePlayerStats";
@@ -304,4 +311,182 @@ test("collapsed, the rating has the chart icon; expanded, it is labeled Puzzle R
     expect(Array.from(container.querySelectorAll(".label")).map((l) => l.textContent)).toContain(
         "Puzzle Rating",
     );
+});
+
+describe("the points breakdown", () => {
+    const SOLVE: EndlessBonus[] = [
+        { kind: "base", points: 19 },
+        { kind: "speed_bonus", points: 14 },
+        { kind: "calibration_bonus", points: 20 },
+    ];
+
+    beforeEach(() => {
+        window.ResizeObserver = class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        };
+    });
+
+    afterEach(() => {
+        cleanup();
+        advance(1);
+        preferences.set("endless-puzzles.stats-expanded", false);
+    });
+
+    const trigger = () => screen.getByRole("button", { name: "Show points breakdown" });
+    const dialog = () => screen.queryByRole("dialog", { name: "Points for this puzzle" });
+    const statsToggle = () => document.querySelector(".EndlessPuzzleStats") as HTMLElement;
+    const breakdownRows = () => within(dialog()!).getAllByRole("listitem");
+    const total = () => dialog()!.querySelector(".total")?.textContent;
+
+    function openBreakdown() {
+        const change = changeOf(53, 12, 4, { bonuses: SOLVE });
+        const view = render(show(AFTER, 1512, change));
+        fireEvent.click(trigger());
+        return { ...view, change };
+    }
+
+    test("lists every kind in order, with its points, its explanation as title, and the total", () => {
+        openBreakdown();
+
+        expect(dialog()).toHaveFocus();
+        expect(trigger()).toHaveAttribute("aria-expanded", "true");
+        expect(breakdownRows().map((item) => item.textContent)).toEqual([
+            "Solution +19",
+            "Streak 0",
+            "Speed +14",
+            "New best streak 0",
+            "Calibration +20",
+            "Daily 0",
+            "Retry 0",
+            "Puzzle rated 0",
+        ]);
+        expect(breakdownRows().map((item) => item.title)).toEqual(
+            BONUS_KINDS.map(bonusExplanation),
+        );
+        for (const [i, item] of breakdownRows().entries()) {
+            expect(item).toHaveAccessibleDescription(bonusExplanation(BONUS_KINDS[i]));
+        }
+        expect(total()).toBe("Total +53");
+        // The line on the page still has only what was earned.
+        expect(screen.getByRole("status")).toHaveTextContent(
+            /^Solution \+19Speed \+14Calibration \+20$/,
+        );
+    });
+
+    test("the help button opens a modal with every explanation in place of the popover", () => {
+        openBreakdown();
+        fireEvent.click(within(dialog()!).getByRole("button", { name: "How points are earned" }));
+        advance(1);
+
+        expect(dialog()).toBeNull();
+        const help = screen.getByRole("dialog", { name: "How points are earned" });
+        expect(
+            within(help)
+                .getAllByRole("term")
+                .map((e) => e.textContent),
+        ).toEqual(BONUS_KINDS.map(bonusLabel));
+        expect(
+            within(help)
+                .getAllByRole("definition")
+                .map((e) => e.textContent),
+        ).toEqual(BONUS_KINDS.map(bonusExplanation));
+        expect(within(help).getByRole("button", { name: "Close" })).toHaveFocus();
+
+        // Escape closes it, does not reach the page, and puts the focus back on the line.
+        const pageShortcut = jest.fn();
+        document.addEventListener("keydown", pageShortcut);
+        fireEvent.keyDown(document.activeElement!, { key: "Escape", keyCode: 27 });
+        document.removeEventListener("keydown", pageShortcut);
+        expect(help).not.toBeInTheDocument();
+        expect(document.querySelector(".Modal-backdrop")).toBeNull();
+        expect(pageShortcut).not.toHaveBeenCalled();
+        expect(trigger()).toHaveFocus();
+    });
+
+    test("points that come while it is open show in it", () => {
+        const { rerender, change } = openBreakdown();
+        const points = {
+            ...change.points,
+            earned: 58,
+            counting: 5,
+            bonuses: [
+                ...change.points.bonuses,
+                { kind: "stars_bonus" as const, points: 5, at: performance.now() },
+            ],
+        };
+        rerender(show(AFTER, 1512, { ...change, points }));
+
+        expect(breakdownRows().pop()).toHaveTextContent("Puzzle rated +5");
+        expect(total()).toBe("Total +58");
+    });
+
+    test("Escape closes it, with the focus back on the line, and does not reach the page", () => {
+        openBreakdown();
+        const pageShortcut = jest.fn();
+        document.addEventListener("keydown", pageShortcut);
+        try {
+            fireEvent.keyDown(dialog()!, { key: "Escape" });
+            expect(dialog()).toBeNull();
+            expect(trigger()).toHaveFocus();
+            expect(trigger()).toHaveAttribute("aria-expanded", "false");
+            expect(pageShortcut).not.toHaveBeenCalled();
+
+            fireEvent.keyDown(trigger(), { key: "Escape" });
+            expect(pageShortcut).toHaveBeenCalledTimes(1);
+        } finally {
+            document.removeEventListener("keydown", pageShortcut);
+        }
+    });
+
+    test("a click outside closes it, and it opens again", () => {
+        openBreakdown();
+        fireEvent.click(document.querySelector(".popover-backdrop")!);
+        expect(dialog()).toBeNull();
+        advance(1);
+
+        fireEvent.click(trigger());
+        expect(dialog()).not.toBeNull();
+    });
+
+    test("it closes when the focus moves to the page, and when the window changes size", () => {
+        openBreakdown();
+        act(() => statsToggle().focus());
+        expect(dialog()).toBeNull();
+        expect(statsToggle()).toHaveFocus();
+        advance(1);
+
+        fireEvent.click(trigger());
+        fireEvent(window, new Event("resize"));
+        expect(dialog()).toBeNull();
+    });
+
+    test("the next puzzle and an unmount close it", () => {
+        const { rerender, unmount, change } = openBreakdown();
+        rerender(show(AFTER, 1512, null));
+        expect(document.querySelector(".popover-container, .popover-backdrop")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Show points breakdown" })).toBeNull();
+        advance(1);
+
+        rerender(show(AFTER, 1512, change));
+        expect(dialog()).toBeNull();
+        fireEvent.click(trigger());
+        unmount();
+        expect(document.querySelector(".popover-container, .popover-backdrop")).toBeNull();
+    });
+
+    test("it and the stats row open apart from each other, in both modes", () => {
+        openBreakdown();
+        expect(statsToggle()).toHaveAttribute("aria-expanded", "false");
+        fireEvent.keyDown(dialog()!, { key: "Escape" });
+
+        fireEvent.click(statsToggle());
+        expect(statsToggle()).toHaveAttribute("aria-expanded", "true");
+        expect(dialog()).toBeNull();
+
+        fireEvent.click(trigger());
+        expect(dialog()).not.toBeNull();
+        expect(statsToggle()).toHaveAttribute("aria-expanded", "true");
+    });
 });
