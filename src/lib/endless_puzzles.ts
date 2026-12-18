@@ -109,12 +109,94 @@ export interface EndlessStats {
     daily_solves: number;
 }
 
-/** The points a rated attempt earned; all 0 for a miss. */
+/** The points a rated attempt earned; all 0 for a miss. An older server leaves out some bonuses. */
 export interface EndlessPoints {
     base: number;
     run_bonus: number;
+    speed_bonus?: number;
+    best_run_bonus?: number;
+    calibration_bonus?: number;
     daily_bonus: number;
     total: number;
+}
+
+/** The bonuses of a rated solve, in the order the page shows them. */
+const RESULT_BONUSES = [
+    "run_bonus",
+    "speed_bonus",
+    "best_run_bonus",
+    "calibration_bonus",
+    "daily_bonus",
+] as const;
+
+/** A bonus for a rated attempt. The last two are paid after its result, each at most once. */
+export type EndlessBonusKind = (typeof RESULT_BONUSES)[number] | "retry_bonus" | "stars_bonus";
+
+export interface EndlessBonus {
+    kind: EndlessBonusKind;
+    points: number;
+}
+
+/** The reply to a retry or to stars. `points` and `stats` are absent when it cannot earn points. */
+export interface BonusResponse {
+    points?: { retry_bonus?: number; stars_bonus?: number; total: number };
+    stats?: EndlessStats;
+}
+
+export function bonusLabel(kind: EndlessBonusKind): string {
+    switch (kind) {
+        case "run_bonus":
+            return pgettext("Endless puzzles: points for rated solves in a row", "Streak");
+        case "speed_bonus":
+            return pgettext("Endless puzzles: points for a fast solve", "Speed");
+        case "best_run_bonus":
+            return pgettext(
+                "Endless puzzles: points for the player's longest streak so far",
+                "New best streak",
+            );
+        case "calibration_bonus":
+            return pgettext(
+                "Endless puzzles: points for a puzzle whose rating is not settled yet",
+                "Calibration",
+            );
+        case "daily_bonus":
+            return pgettext("Endless puzzles: points for the third solve of the day", "Daily");
+        case "retry_bonus":
+            return pgettext("Endless puzzles: points for a solve after a miss", "Retry");
+        case "stars_bonus":
+            return pgettext("Endless puzzles: points for giving a puzzle stars", "Puzzle rated");
+    }
+}
+
+/** The bonuses that a result earned; a bonus of 0 is left out. */
+export function resultBonuses(points: EndlessPoints | undefined): EndlessBonus[] {
+    return RESULT_BONUSES.map((kind) => ({ kind, points: points?.[kind] ?? 0 })).filter(
+        (bonus) => bonus.points > 0,
+    );
+}
+
+/**
+ * What the streak bonus of a result paid for each solve in the streak, or null when it paid
+ * none. Also null when that is not a whole number, as from an older server with other rules.
+ */
+export function runMultiplier(result: ResultResponse): number | null {
+    const multiplier = (result.points?.run_bonus ?? 0) / (result.stats?.run ?? 0);
+    return Number.isInteger(multiplier) && multiplier > 1 ? multiplier : null;
+}
+
+/**
+ * The newer of two totals, whatever the order the replies came in. Points only go up. Only a
+ * miss changes the run without a change in the points, and it sets the run to 0.
+ */
+export function newerStats(shown: EndlessStats | null, received: EndlessStats): EndlessStats {
+    if (
+        shown &&
+        (received.points < shown.points ||
+            (received.points === shown.points && received.run > shown.run))
+    ) {
+        return shown;
+    }
+    return received;
 }
 
 /**
@@ -136,6 +218,11 @@ export type NextResponse =
           deviation: number;
           /** The signed-in player's totals; absent for anonymous players. */
           stats?: EndlessStats;
+          /**
+           * For a rated attempt, the time since it was first served. Absent from an older
+           * server.
+           */
+          elapsed_ms?: number;
           /**
            * For a puzzle the player played before, when they last solved it, as an ISO time;
            * absent when they never solved it.
@@ -195,7 +282,14 @@ export interface AttemptFinish {
     hintUsed: boolean;
     /** The attempt is not rated, so it does not count toward an anonymous player's taster. */
     casual: boolean;
+    /** For a rated attempt, the time from when it was first served to the answer. */
+    elapsedMs?: number;
 }
+
+/** A correct line, played after a miss. The fields are the same as those of `AttemptFinish`. */
+export type RetrySolve = Pick<AttemptFinish, "puzzle" | "moves" | "transform"> & {
+    attemptId: number;
+};
 
 const TASTER_DONE_KEY = "endless-puzzles.taster-done";
 
@@ -259,9 +353,12 @@ export async function fetchPuzzle(key: string): Promise<NextResponse> {
     return getNext(/^\d+$/.test(key) ? { puzzle_id: Number(key) } : { code: key });
 }
 
-/** Rates the puzzle of a finished attempt, 1 to 5 stars. Rating again replaces the earlier stars. */
-export async function postRating(attemptId: number, stars: number): Promise<void> {
-    await post(`${BASE}/attempts/${attemptId}/rate`, { stars });
+/**
+ * Rates the puzzle of a finished attempt, 1 to 5 stars. Rating again replaces the earlier
+ * stars. The first stars on a rated attempt earn points.
+ */
+export async function postRating(attemptId: number, stars: number): Promise<BonusResponse> {
+    return post(`${BASE}/attempts/${attemptId}/rate`, { stars });
 }
 
 export type EndlessPuzzleState = "calibrating" | "active" | "retired";
@@ -344,6 +441,16 @@ export function untransformMoves(moves: string, settings: PositionTransform, siz
     );
 }
 
+/** The moves of an answer in the orientation that the server sent the puzzle in. */
+function servedMoves({ moves, transform, puzzle }: Omit<RetrySolve, "attemptId">): string {
+    return untransformMoves(moves, transform, puzzle.content.width);
+}
+
+/** Sends a correct line played after a rated miss, for the retry bonus. The result stays a miss. */
+export async function postRetry(retry: RetrySolve): Promise<BonusResponse> {
+    return post(`${BASE}/attempts/${retry.attemptId}/retry`, { moves: servedMoves(retry) });
+}
+
 /**
  * Records the end of an attempt. A signed-in player's moves are mapped back to the served
  * orientation and posted, and the server grades them. An anonymous player is graded here:
@@ -351,7 +458,7 @@ export function untransformMoves(moves: string, settings: PositionTransform, siz
  * counts as a loss.
  */
 export async function finishAttempt(finish: AttemptFinish): Promise<ResultResponse> {
-    const { attemptId, puzzle } = finish;
+    const { attemptId, elapsedMs } = finish;
     if (attemptId === null) {
         const solved = finish.solved && !finish.hintUsed;
         if (finish.casual) {
@@ -361,8 +468,9 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
         return { outcome: solved ? "solved" : "failed" };
     }
     return post(`${BASE}/attempts/${attemptId}/result`, {
-        moves: untransformMoves(finish.moves, finish.transform, puzzle.content.width),
+        moves: servedMoves(finish),
         hint_used: finish.hintUsed,
+        ...(elapsedMs !== undefined && { elapsed_ms: elapsedMs }),
     });
 }
 

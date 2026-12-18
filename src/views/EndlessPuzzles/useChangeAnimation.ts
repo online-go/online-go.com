@@ -21,6 +21,7 @@ import * as React from "react";
 export const APPEAR_MS = 700;
 /** How long the numbers count. */
 export const COUNT_MS = 800;
+export const ANIMATION_MS = APPEAR_MS + COUNT_MS;
 
 /**
  * Where a change is in its animation. "appear": the change shows next to the old number.
@@ -59,7 +60,7 @@ export function useChangeAnimation(startedAt: number | null): ChangeAnimation {
         const step = () => {
             const t = performance.now();
             setNow(t);
-            if (t - startedAt < APPEAR_MS + COUNT_MS) {
+            if (t - startedAt < ANIMATION_MS) {
                 frame = requestAnimationFrame(step);
             }
         };
@@ -77,7 +78,7 @@ export function useChangeAnimation(startedAt: number | null): ChangeAnimation {
     if (elapsed < APPEAR_MS) {
         return { stage: "appear", progress: 0 };
     }
-    if (elapsed < APPEAR_MS + COUNT_MS) {
+    if (elapsed < ANIMATION_MS) {
         return { stage: "count", progress: easeOut((elapsed - APPEAR_MS) / COUNT_MS) };
     }
     return { stage: "done", progress: 1 };
