@@ -41,3 +41,11 @@ Replies can come in any order. Points only go up, and only a miss changes the ru
 The base points ("Solution") and each bonus appear by name above the stats row, with the change in the points. The base points come first. A part of 0 does not appear. The retry and stars bonuses add to the change of the same puzzle: the points count up again, and the rating does not. The changes stay until the next puzzle. When a reply comes for a puzzle that is no longer shown, only the totals change.
 
 With reduced motion, the new numbers and the bonuses show at once.
+
+## Points breakdown
+
+A click on the named points opens a popover next to them, with the total for the puzzle and every kind of award, also those of 0. It has the same amounts as the line, from the server, and points that come while it is open show in it. It closes on Escape, on a click outside, when the focus moves to the page, when the window changes size, and on the next puzzle. The stats row below keeps its own control to expand it.
+
+The popover moves with the line when a late award makes the line taller.
+
+Each kind has an explanation of what earns it and how the server calculates it. The explanation is the title of the row. The help button of the popover opens a modal with all the explanations, so that they are also there for touch and keyboard. The texts are in `bonusExplanation` in `src/lib/endless_puzzles.ts`. They state the rules of the server, so a change of the rules there must change them too.

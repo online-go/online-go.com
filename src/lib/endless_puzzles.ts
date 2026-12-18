@@ -136,6 +136,13 @@ const RESULT_BONUSES = [
  */
 export type EndlessBonusKind = (typeof RESULT_BONUSES)[number] | "retry_bonus" | "stars_bonus";
 
+/** Every part that can earn points, in the order the page shows them. */
+export const BONUS_KINDS: readonly EndlessBonusKind[] = [
+    ...RESULT_BONUSES,
+    "retry_bonus",
+    "stars_bonus",
+];
+
 export interface EndlessBonus {
     kind: EndlessBonusKind;
     points: number;
@@ -171,6 +178,55 @@ export function bonusLabel(kind: EndlessBonusKind): string {
             return pgettext("Endless puzzles: points for a solve after a miss", "Retry");
         case "stars_bonus":
             return pgettext("Endless puzzles: points for giving a puzzle stars", "Puzzle rated");
+    }
+}
+
+/**
+ * What earns the points of this kind, and how the server calculates them. The numbers are the
+ * server's rules, for the player to read; the page calculates nothing with them.
+ */
+export function bonusExplanation(kind: EndlessBonusKind): string {
+    switch (kind) {
+        case "base":
+            return pgettext(
+                "Endless puzzles: how the Solution points are earned",
+                "First-try solve. 15 points for a puzzle at your rating: ×1.25 per 65 rating points harder, ÷1.25 per 65 easier. Rounded, from 5 to 40.",
+            );
+        case "run_bonus":
+            return pgettext(
+                "Endless puzzles: how the Streak points are earned",
+                "From 2 rated solves in a row: your streak times 3 to 7. ×5 for a puzzle at your rating, ×3 at 300 below you, ×7 at 300 above.",
+            );
+        case "speed_bonus":
+            return pgettext(
+                "Endless puzzles: how the Speed points are earned",
+                "Up to 15 points. Full at 2 seconds or less per move on average, dropping steadily to 0 at 30 seconds.",
+            );
+        case "best_run_bonus":
+            return pgettext(
+                "Endless puzzles: how the New best streak points are earned",
+                "50 points each time you beat your longest streak, from 2 solves.",
+            );
+        case "calibration_bonus":
+            return pgettext(
+                "Endless puzzles: how the Calibration points are earned",
+                "20 points for solving a puzzle with a rating deviation over 150.",
+            );
+        case "daily_bonus":
+            return pgettext(
+                "Endless puzzles: how the Daily points are earned",
+                "30 points for your third rated solve of the day (local time).",
+            );
+        case "retry_bonus":
+            return pgettext(
+                "Endless puzzles: how the Retry points are earned",
+                "10 points, once, for solving it after a rated miss without hints, the move tree, AI or Explore.",
+            );
+        case "stars_bonus":
+            return pgettext(
+                "Endless puzzles: how the Puzzle rated points are earned",
+                "5 points for your first star rating of this puzzle, in rated play.",
+            );
     }
 }
 
