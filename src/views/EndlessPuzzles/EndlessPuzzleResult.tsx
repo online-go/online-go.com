@@ -30,6 +30,8 @@ interface EndlessPuzzleResultProps {
     onSendAgain?: () => void;
     feedback: Feedback;
     casual: EndlessCasualReason | null;
+    /** The player missed, and a correct answer without help now still earns points. */
+    retryEarnsPoints: boolean;
 }
 
 function notRatedText(casual: EndlessCasualReason): string {
@@ -79,6 +81,7 @@ export function EndlessPuzzleResult({
     finished,
     feedback,
     casual,
+    retryEarnsPoints,
     onSendAgain,
 }: EndlessPuzzleResultProps): React.ReactElement {
     const statusId = React.useId();
@@ -112,6 +115,11 @@ export function EndlessPuzzleResult({
                   "Endless puzzles: correct after a miss or hint",
                   "You solved it in practice.",
               );
+    } else if (rated && retryEarnsPoints) {
+        guidance = pgettext(
+            "Endless puzzles: after a rated miss without a hint",
+            "Only your first try can affect your rating. You can still earn points if you solve it now without hints or Explore answer.",
+        );
     } else if (feedback !== "correct" || result?.outcome === "failed") {
         guidance = rated
             ? pgettext(

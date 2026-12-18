@@ -35,6 +35,7 @@ import {
 } from "@/components/Report";
 import {
     AttemptFinish,
+    BonusResponse,
     DIFFICULTIES,
     difficultyLabel,
     EndlessBoard,
@@ -49,8 +50,10 @@ import {
     finishAttempt,
     NextResponse,
     postRating,
+    postRetry,
     ResultResponse,
     retryPosition,
+    RetrySolve,
 } from "@/lib/endless_puzzles";
 import { randomTransformFlags, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { clearHintMarks, playPuzzleSound, showHintMarks } from "@/views/Puzzle/puzzlePlay";
@@ -104,6 +107,13 @@ interface Attempt {
     casual: EndlessCasualReason | null;
     /** When the player last solved this puzzle before, as an ISO time; null when never. */
     solvedAt: string | null;
+    /**
+     * For a rated attempt, the time from when it was first served to when the page showed it;
+     * null when the server did not send it.
+     */
+    servedElapsedMs: number | null;
+    /** When the page showed the puzzle, as a `Date.now()` time. */
+    shownAt: number;
     transform: TransformSettings;
     /** The puzzle, marks and crop as shown, with the transform applied. */
     board: EndlessBoard;
@@ -116,6 +126,12 @@ interface Attempt {
     solved: boolean;
     /** The player saw a hint, the move tree or the AI analysis. */
     hintShown: boolean;
+    /** The server recorded the attempt as a rated miss. */
+    missed: boolean;
+    /** The first correct line after a miss without help, until it is sent. */
+    retry: RetrySolve | null;
+    /** `retry` is sent. Cleared when sending it fails, so that a later solve can send again. */
+    retrySent: boolean;
     /**
      * The AI analysis zoomed the board out to all of the board. It stays zoomed out until the
      * player tries the puzzle again.
@@ -148,7 +164,10 @@ const NO_STATS: EndlessStats = { points: 0, run: 0, best_run: 0, daily_solves: 0
 function newAttempt(
     puzzle: EndlessPuzzle,
     transform: TransformSettings,
-    fields: Pick<Attempt, "attemptId" | "code" | "pathKey" | "review" | "casual" | "solvedAt">,
+    fields: Pick<
+        Attempt,
+        "attemptId" | "code" | "pathKey" | "review" | "casual" | "solvedAt" | "servedElapsedMs"
+    >,
 ): Attempt {
     return {
         puzzle,
@@ -157,9 +176,42 @@ function newAttempt(
         answer: null,
         solved: false,
         hintShown: false,
+        missed: false,
+        retry: null,
+        retrySent: false,
         zoomedOut: false,
+        shownAt: Date.now(),
         ...fields,
     };
+}
+
+/** The time served with a rated attempt; null for other attempts and from an older server. */
+function servedElapsed(response: NextResponse & { puzzle: EndlessPuzzle }): number | null {
+    const { attempt_id, casual, elapsed_ms } = response;
+    return attempt_id !== null && !casual && typeof elapsed_ms === "number" && elapsed_ms >= 0
+        ? elapsed_ms
+        : null;
+}
+
+/** The solving time up to now, by the clock on the wall, so time in a hidden tab counts. */
+function solvingTime({ servedElapsedMs, shownAt }: Attempt): number | undefined {
+    return servedElapsedMs === null
+        ? undefined
+        : Math.round(servedElapsedMs + Math.max(0, Date.now() - shownAt));
+}
+
+/** A correct line played now can earn the retry bonus, once the server records the miss. */
+function canRetryForPoints(cur: Attempt): boolean {
+    return (
+        cur.attemptId !== null &&
+        !cur.review &&
+        cur.casual === null &&
+        cur.answer !== null &&
+        !cur.answer.solved &&
+        !cur.answer.hintUsed &&
+        !cur.hintShown &&
+        !cur.retrySent
+    );
 }
 
 /** Copy only the displayed path. A detached or incomplete path cannot identify a position. */
@@ -301,6 +353,8 @@ export function EndlessPuzzles(): React.ReactElement {
         change: statsChange,
         setFromPuzzle,
         setFromResult,
+        addBonus,
+        setTotals,
         clearChange,
     } = usePlayerStats();
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
@@ -333,6 +387,43 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [stopExploring]);
 
     /**
+     * Takes the reply to a retry or to stars on `cur`. When another puzzle is shown by now,
+     * only the totals change.
+     */
+    const receiveBonus = React.useCallback(
+        (cur: Attempt, response: BonusResponse) => {
+            if (currentRef.current === cur) {
+                addBonus(response);
+            } else if (response.stats) {
+                setTotals(response.stats);
+            }
+        },
+        [addBonus, setTotals],
+    );
+
+    /**
+     * Sends the retry of `cur`, when there is one and the miss is recorded. Help that the
+     * player took while it waited rules it out. The player did not ask to send anything, so a
+     * failure shows nothing.
+     */
+    const sendRetry = React.useCallback(
+        (cur: Attempt) => {
+            const { retry } = cur;
+            if (!retry || !cur.missed || !canRetryForPoints(cur)) {
+                return;
+            }
+            cur.retry = null;
+            cur.retrySent = true;
+            postRetry(retry)
+                .then((response) => receiveBonus(cur, response))
+                .catch((err: unknown) => {
+                    cur.retrySent = hasErrorCode(err, "not_missed");
+                });
+        },
+        [receiveBonus],
+    );
+
+    /**
      * Sends the answer of `cur` as its result. Explore mode and the next puzzle wait for the
      * server to record it. When it was recorded before, as when the reply to an earlier send
      * was lost, the result is not shown.
@@ -345,7 +436,12 @@ export function EndlessPuzzles(): React.ReactElement {
             setPhase("submitting");
             finishAttempt(cur.answer)
                 .then((response) => {
+                    cur.missed = response.outcome === "failed" && !response.casual;
+                    sendRetry(cur);
                     if (currentRef.current !== cur) {
+                        if (response.stats) {
+                            setTotals(response.stats);
+                        }
                         return;
                     }
                     if (response.outcome === "void") {
@@ -382,7 +478,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     setPhase("unsent");
                 });
         },
-        [setFromResult],
+        [sendRetry, setFromResult, setTotals],
     );
 
     const finish = React.useCallback(
@@ -400,6 +496,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 solved,
                 hintUsed,
                 casual: cur.casual !== null,
+                elapsedMs: solvingTime(cur),
             };
             if (cur.review) {
                 setResult(null);
@@ -426,12 +523,26 @@ export function EndlessPuzzles(): React.ReactElement {
 
     const onCorrectAnswer = React.useCallback(() => {
         playPuzzleSound(true);
-        if (currentRef.current) {
-            currentRef.current.solved = true;
+        const cur = currentRef.current;
+        const goban = controllerRef.current?.goban;
+        if (cur) {
+            cur.solved = true;
         }
         setFeedback("correct");
+        if (cur?.answer && cur.attemptId !== null && goban) {
+            if (!cur.retry && canRetryForPoints(cur)) {
+                cur.retry = {
+                    attemptId: cur.attemptId,
+                    puzzle: cur.puzzle,
+                    moves: goban.engine.cur_move.getMoveStringToThisPoint(),
+                    transform: cur.transform,
+                };
+            }
+            sendRetry(cur);
+            return;
+        }
         finish(true, false);
-    }, [finish]);
+    }, [finish, sendRetry]);
 
     const onWrongAnswer = React.useCallback(() => {
         playPuzzleSound(false);
@@ -550,6 +661,7 @@ export function EndlessPuzzles(): React.ReactElement {
                             review: false,
                             casual: response.casual ?? null,
                             solvedAt: response.solved_at ?? null,
+                            servedElapsedMs: servedElapsed(response),
                         }),
                         replace,
                     );
@@ -626,6 +738,7 @@ export function EndlessPuzzles(): React.ReactElement {
                             review: true,
                             casual: null,
                             solvedAt: null,
+                            servedElapsedMs: null,
                         }),
                     );
                 })
@@ -893,11 +1006,13 @@ export function EndlessPuzzles(): React.ReactElement {
     };
 
     const rate = (value: number) => {
-        const attemptId = currentRef.current?.attemptId;
-        if (attemptId == null) {
+        const cur = currentRef.current;
+        if (!cur || cur.attemptId === null) {
             return;
         }
-        postRating(attemptId, value).catch(errorAlerter);
+        postRating(cur.attemptId, value)
+            .then((response) => receiveBonus(cur, response))
+            .catch(errorAlerter);
         setStars(value);
     };
 
@@ -1046,6 +1161,12 @@ export function EndlessPuzzles(): React.ReactElement {
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
     const canRate = hasAttempt && result !== null && offerNext;
     const atStart = !goban.engine.cur_move.parent;
+    /** Only a server that pays the speed bonus pays the retry bonus. */
+    const retryEarnsPoints =
+        current.missed &&
+        !current.solved &&
+        canRetryForPoints(current) &&
+        result?.points?.speed_bonus !== undefined;
     /** A puzzle the player solved before, not answered yet this time. */
     const solvedBefore = current.solvedAt !== null && phase === "playing";
     // The AI server analyzes square boards only.
@@ -1168,6 +1289,7 @@ export function EndlessPuzzles(): React.ReactElement {
                                     finished={finished}
                                     feedback={feedback}
                                     casual={current.casual}
+                                    retryEarnsPoints={retryEarnsPoints}
                                     onSendAgain={
                                         phase === "unsent" ? () => sendAnswer(current) : undefined
                                     }

@@ -24,7 +24,12 @@ import {
     fetchNext,
     fetchPuzzle,
     getTasterDone,
+    newerStats,
+    postRating,
+    postRetry,
+    resultBonuses,
     ResultResponse,
+    runMultiplier,
     RetryNode,
     retryPosition,
     untransformMoves,
@@ -125,6 +130,47 @@ describe("finishAttempt", () => {
         expect(result).toStrictEqual(response);
     });
 
+    test("a rated answer sends the solving time, also when it is 0", async () => {
+        const finish = {
+            attemptId: 5,
+            puzzle,
+            moves: "aa",
+            transform: flipH,
+            solved: true,
+            hintUsed: false,
+            casual: false,
+        };
+        await finishAttempt({ ...finish, elapsedMs: 0 });
+
+        expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/result", {
+            moves: "ia",
+            hint_used: false,
+            elapsed_ms: 0,
+        });
+    });
+
+    test("a retry posts only the whole line, in the served orientation", async () => {
+        const reply = { points: { retry_bonus: 10, total: 10 } };
+        mockPost.mockResolvedValue(reply);
+        const transform = new TransformSettings(false, true, true, false);
+
+        await expect(postRetry({ attemptId: 5, puzzle, moves: "iabbca", transform })).resolves.toBe(
+            reply,
+        );
+
+        expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/retry", {
+            moves: "aabhag",
+        });
+    });
+
+    test("stars return the points they earned", async () => {
+        const reply = { stars: 4, points: { stars_bonus: 5, total: 5 } };
+        mockPost.mockResolvedValue(reply);
+
+        await expect(postRating(5, 4)).resolves.toBe(reply);
+        expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/rate", { stars: 4 });
+    });
+
     const anonymousFinish = (casual: boolean, hintUsed = false) =>
         finishAttempt({
             attemptId: null,
@@ -161,6 +207,59 @@ describe("finishAttempt", () => {
         expect(mockPost).not.toHaveBeenCalled();
         expect(result).toEqual({ outcome: "solved", casual: true });
         expect(getTasterDone()).toBe(2);
+    });
+});
+
+describe("points", () => {
+    const stats = { points: 100, run: 4, best_run: 12, daily_solves: 2 };
+
+    test("only the bonuses that paid are listed, also from an older server", () => {
+        expect(
+            resultBonuses({
+                base: 15,
+                run_bonus: 30,
+                speed_bonus: 0,
+                best_run_bonus: 50,
+                calibration_bonus: 20,
+                daily_bonus: 0,
+                total: 115,
+            }),
+        ).toEqual([
+            { kind: "run_bonus", points: 30 },
+            { kind: "best_run_bonus", points: 50 },
+            { kind: "calibration_bonus", points: 20 },
+        ]);
+        expect(resultBonuses({ base: 15, run_bonus: 0, daily_bonus: 30, total: 45 })).toEqual([
+            { kind: "daily_bonus", points: 30 },
+        ]);
+        expect(resultBonuses(undefined)).toEqual([]);
+    });
+
+    test.each([
+        { run: 5, run_bonus: 30, multiplier: 6 },
+        { run: 1, run_bonus: 0, multiplier: null },
+        { run: 0, run_bonus: 0, multiplier: null },
+        { run: 5, run_bonus: 8, multiplier: null },
+    ])("a run of $run that paid $run_bonus shows $multiplier", ({ run, run_bonus, multiplier }) => {
+        const points = { base: 15, run_bonus, daily_bonus: 0, total: 15 + run_bonus };
+        expect(runMultiplier({ outcome: "solved", points, stats: { ...stats, run } })).toBe(
+            multiplier,
+        );
+        expect(runMultiplier({ outcome: "solved" })).toBeNull();
+    });
+
+    test("the newer totals win in either order of the replies", () => {
+        const more = { ...stats, points: 105 };
+        const missed = { ...stats, run: 0 };
+        for (const [older, newer] of [
+            [stats, more],
+            [stats, missed],
+            [missed, { ...more, run: 1 }],
+        ]) {
+            expect(newerStats(older, newer)).toBe(newer);
+            expect(newerStats(newer, older)).toBe(newer);
+        }
+        expect(newerStats(null, stats)).toBe(stats);
     });
 });
 
