@@ -1161,12 +1161,6 @@ export function EndlessPuzzles(): React.ReactElement {
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
     const canRate = hasAttempt && result !== null && offerNext;
     const atStart = !goban.engine.cur_move.parent;
-    /** Only a server that pays the speed bonus pays the retry bonus. */
-    const retryEarnsPoints =
-        current.missed &&
-        !current.solved &&
-        canRetryForPoints(current) &&
-        result?.points?.speed_bonus !== undefined;
     /** A puzzle the player solved before, not answered yet this time. */
     const solvedBefore = current.solvedAt !== null && phase === "playing";
     // The AI server analyzes square boards only.
@@ -1289,7 +1283,8 @@ export function EndlessPuzzles(): React.ReactElement {
                                     finished={finished}
                                     feedback={feedback}
                                     casual={current.casual}
-                                    retryEarnsPoints={retryEarnsPoints}
+                                    solved={current.solved}
+                                    exploring={exploring}
                                     onSendAgain={
                                         phase === "unsent" ? () => sendAnswer(current) : undefined
                                     }

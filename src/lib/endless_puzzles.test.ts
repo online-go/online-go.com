@@ -19,6 +19,7 @@ import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransfo
 import * as data from "@/lib/data";
 import { get, post } from "@/lib/requests";
 import {
+    bonusLabel,
     EndlessPuzzle,
     finishAttempt,
     fetchNext,
@@ -213,25 +214,26 @@ describe("finishAttempt", () => {
 describe("points", () => {
     const stats = { points: 100, run: 4, best_run: 12, daily_solves: 2 };
 
-    test("only the bonuses that paid are listed, also from an older server", () => {
+    test("the solution comes first, then the bonuses that paid, also from an older server", () => {
         expect(
             resultBonuses({
-                base: 15,
-                run_bonus: 30,
-                speed_bonus: 0,
-                best_run_bonus: 50,
+                base: 19,
+                run_bonus: 0,
+                speed_bonus: 14,
+                best_run_bonus: 0,
                 calibration_bonus: 20,
                 daily_bonus: 0,
-                total: 115,
-            }),
-        ).toEqual([
-            { kind: "run_bonus", points: 30 },
-            { kind: "best_run_bonus", points: 50 },
-            { kind: "calibration_bonus", points: 20 },
-        ]);
+                total: 53,
+            }).map(({ kind, points }) => `${bonusLabel(kind)} +${points}`),
+        ).toEqual(["Solution +19", "Speed +14", "Calibration +20"]);
         expect(resultBonuses({ base: 15, run_bonus: 0, daily_bonus: 30, total: 45 })).toEqual([
+            { kind: "base", points: 15 },
             { kind: "daily_bonus", points: 30 },
         ]);
+        expect(resultBonuses({ base: 15, run_bonus: 0, daily_bonus: 0, total: 15 })).toEqual([
+            { kind: "base", points: 15 },
+        ]);
+        expect(resultBonuses({ base: 0, run_bonus: 0, daily_bonus: 0, total: 0 })).toEqual([]);
         expect(resultBonuses(undefined)).toEqual([]);
     });
 

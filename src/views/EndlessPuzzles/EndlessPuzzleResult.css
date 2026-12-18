@@ -18,24 +18,22 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem;
 
-    .outcome {
-        font-size: 1.3rem;
-        font-weight: 700;
+    .status {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        padding: 0.5rem;
+        text-align: center;
 
-        &.solved {
-            color: var(--success);
-        }
-
-        &.failed {
-            color: var(--reject);
+        &:empty {
+            padding: 0;
         }
     }
 
-    .explore {
-        font-size: 0.9rem;
-        text-align: center;
+    .solved {
+        color: var(--success);
+        font-size: 1.3rem;
+        font-weight: 700;
     }
 }

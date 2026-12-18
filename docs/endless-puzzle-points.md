@@ -34,12 +34,10 @@ When the result request says `already_finished`, the page does not know the outc
 
 A failed retry shows no error and blocks nothing. The player can solve the puzzle again to send another, unless the server said `not_missed`.
 
-After a miss, the page says that a retry can earn points only while one can, and only when the server pays the bonuses.
-
 ## Totals and changes on screen
 
 Replies can come in any order. Points only go up, and only a miss changes the run without a change in the points. Thus the reply with more points is newer, and at equal points the one with the shorter run is newer. An older reply never replaces newer totals.
 
-A bonus appears by name above the stats row, with the change in the points. A bonus of 0 does not appear. The base points are only in the total change. The retry and stars bonuses add to the change of the same puzzle: the points count up again, and the rating does not. The changes stay until the next puzzle. When a reply comes for a puzzle that is no longer shown, only the totals change.
+The base points ("Solution") and each bonus appear by name above the stats row, with the change in the points. The base points come first. A part of 0 does not appear. The retry and stars bonuses add to the change of the same puzzle: the points count up again, and the rating does not. The changes stay until the next puzzle. When a reply comes for a puzzle that is no longer shown, only the totals change.
 
 With reduced motion, the new numbers and the bonuses show at once.
