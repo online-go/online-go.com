@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import type { GroupHighlightStyle, LabelPosition } from "goban";
+import type { LabelPosition } from "goban";
 import * as preferences from "@/lib/preferences";
 import * as data from "@/lib/data";
 import { _, pgettext } from "@/lib/translate";
@@ -36,15 +36,6 @@ interface PuzzleSettingsCollection {
         flag: "private" | "position_transform_enabled" | "color_transform_enabled",
         value: boolean,
     ) => void;
-}
-
-/** How the stones a puzzle is about are marked on the board. */
-interface PuzzleSettingsMarkedStones {
-    style: GroupHighlightStyle;
-    /** When false, the marks show only while the player points at the goal. */
-    always: boolean;
-    onStyleChange: (style: GroupHighlightStyle) => void;
-    onAlwaysChange: (always: boolean) => void;
 }
 
 /** A setting with a few values, shown as a row of buttons. */
@@ -78,13 +69,12 @@ interface PuzzleSettingsProps {
     onCoordinatesChange: (label_position: LabelPosition) => void;
     /** Called after a randomize preference changes. */
     onRandomizeChange?: () => void;
-    /** Omitted on pages that do not mark the stones of the puzzle: the rows are then not shown. */
-    marked_stones?: PuzzleSettingsMarkedStones;
-    /** Page settings shown first in the list. */
+    /** Page settings shown first in the list, the choices before the toggles. */
     choices?: PuzzleSettingsChoice[];
+    toggles?: ToggleRow[];
 }
 
-interface ToggleRow {
+export interface ToggleRow {
     key: string;
     icon: string;
     label: string;
@@ -109,8 +99,8 @@ export function PuzzleSettings({
     onToggleZoom,
     onCoordinatesChange,
     onRandomizeChange,
-    marked_stones,
     choices,
+    toggles,
 }: PuzzleSettingsProps): React.ReactElement {
     const [randomize_transform, setRandomizeTransform] = React.useState(
         preferences.get("puzzle.randomize.transform"),
@@ -210,21 +200,6 @@ export function PuzzleSettings({
             : []),
     ];
 
-    const marked_stones_rows: ToggleRow[] = marked_stones
-        ? [
-              {
-                  key: "marked_stones_always",
-                  icon: "fa fa-eye",
-                  label: pgettext(
-                      "Show the marks on the stones a puzzle is about all the time, not only on hover",
-                      "Always show marked stones",
-                  ),
-                  checked: marked_stones.always,
-                  onChange: marked_stones.onAlwaysChange,
-              },
-          ]
-        : [];
-
     const collection_rows: ToggleRow[] = collection
         ? [
               {
@@ -304,28 +279,6 @@ export function PuzzleSettings({
         );
     };
 
-    const all_choices: PuzzleSettingsChoice[] = [...(choices ?? [])];
-    if (marked_stones) {
-        const marked_stones_choice: PuzzleSettingsChoice<GroupHighlightStyle> = {
-            key: "marked_stones_style",
-            icon: "fa fa-paint-brush",
-            label: pgettext("How the stones a puzzle is about are marked", "Marked stones"),
-            value: marked_stones.style,
-            options: [
-                {
-                    value: "outline",
-                    label: pgettext("How the stones a puzzle is about are marked", "Outline"),
-                },
-                {
-                    value: "fill",
-                    label: pgettext("How the stones a puzzle is about are marked", "Highlight"),
-                },
-            ],
-            onChange: marked_stones.onStyleChange,
-        };
-        all_choices.push(marked_stones_choice);
-    }
-
     const renderChoiceRow = (choice: PuzzleSettingsChoice) => (
         <li key={choice.key}>
             <div className="PuzzleSettings-row PuzzleSettings-choice-row">
@@ -351,8 +304,8 @@ export function PuzzleSettings({
         <div className="PuzzleSettings">
             <h3 className="PuzzleSettings-heading">{_("Settings")}</h3>
             <ul className="PuzzleSettings-list">
-                {all_choices.map(renderChoiceRow)}
-                {marked_stones_rows.map(renderToggleRow)}
+                {choices?.map(renderChoiceRow)}
+                {toggles?.map(renderToggleRow)}
                 {settings.map(renderToggleRow)}
             </ul>
 

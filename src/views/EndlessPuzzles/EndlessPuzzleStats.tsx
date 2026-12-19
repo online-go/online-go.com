@@ -23,27 +23,22 @@ import { EndlessPuzzleBonuses } from "./EndlessPuzzleBonuses";
 import { APPEAR_MS, ChangeAnimation, useChangeAnimation } from "./useChangeAnimation";
 import "./EndlessPuzzleStats.css";
 
-/** The points earned on the puzzle shown. The times are `performance.now()` times. */
+/** The points earned on the puzzle shown. Times are `performance.now()` times. */
 interface PointsChange {
-    /** All the points earned on the puzzle so far. */
     earned: number;
     /** The points that the total counts up by: those of the last award. */
     counting: number;
     startedAt: number;
-    /** The bonuses in `earned`, and when each came. */
     bonuses: Array<EndlessBonus & { at: number }>;
 }
 
-/** The changes of the last rated result, for the stats row to show. */
 export interface EndlessStatsChange {
-    /** Points come with the result, and again with a retry or stars. */
     points: PointsChange;
     rating: number;
     /** The rated solves in a row before the result. */
     runBefore: number;
     /** What the streak bonus paid for each solve in the streak; null when it paid none. */
     multiplier: number | null;
-    /** When the result came, as a `performance.now()` time. New for each result. */
     startedAt: number;
 }
 
@@ -84,10 +79,7 @@ function deltaLabel(delta: number, animation: ChangeAnimation): React.ReactEleme
     );
 }
 
-/**
- * The flame and the rated solves in a row, when there is a run. With a change, the run
- * changes when the numbers start to count: it shows, goes up, or goes away.
- */
+/** The rated solves in a row, when there is a run. It changes when the numbers start to count. */
 function streakLabel(
     run: number,
     change: EndlessStatsChange | null,
@@ -138,13 +130,8 @@ function streakLabel(
 }
 
 /**
- * The player's points and puzzle rating, in one row at the bottom of the panel, with the
- * streak next to the points. A click shows each on its own line, with a label. After a rated
- * result the change appears next to each number, then the numbers count to their new values.
- * The bonuses appear above the row with the change in the points, and a click on them shows
- * the points breakdown. Points earned later on the
- * same puzzle add to that change, and only the points count again. The changes stay until the
- * next puzzle.
+ * The player's points, streak and puzzle rating. After a rated result the change appears next to
+ * each number, then the numbers count to their new values. The changes stay until the next puzzle.
  */
 export function EndlessPuzzleStats({
     stats,
@@ -167,8 +154,7 @@ export function EndlessPuzzleStats({
     const ratingLabel = pgettext("Endless puzzles: the puzzle rating", "Puzzle Rating");
 
     const earnedBonuses = pointsChange?.bonuses ?? [];
-    // Each bonus appears when it comes, also while the points already count. The animation of
-    // the newest one renders the steps for all, and is done at once with reduced motion.
+    // The animation of the newest bonus renders the steps for all of them.
     const newest = earnedBonuses[earnedBonuses.length - 1];
     const entrance = useChangeAnimation(newest?.at ?? null);
     const bonuses = earnedBonuses.map((bonus) => ({

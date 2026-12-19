@@ -29,8 +29,8 @@ import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
 import { ANIMATION_MS, APPEAR_MS, COUNT_MS } from "./useChangeAnimation";
 import { playerStatsReducer } from "./usePlayerStats";
 
-const BEFORE: EndlessStats = { points: 1284, run: 4, best_run: 12, daily_solves: 2 };
-const AFTER: EndlessStats = { points: 1305, run: 5, best_run: 12, daily_solves: 3 };
+const BEFORE: EndlessStats = { points: 1284, run: 4 };
+const AFTER: EndlessStats = { points: 1305, run: 5 };
 
 function show(stats: EndlessStats, rating: number, change: EndlessStatsChange | null) {
     return <EndlessPuzzleStats stats={stats} rating={rating} deviation={60} change={change} />;

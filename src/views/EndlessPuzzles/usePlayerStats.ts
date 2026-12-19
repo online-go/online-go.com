@@ -28,7 +28,6 @@ import {
 import { EndlessStatsChange } from "./EndlessPuzzleStats";
 import { ANIMATION_MS } from "./useChangeAnimation";
 
-/** The player's puzzle rating and deviation, in rating points. */
 interface Rating {
     rating: number;
     deviation: number;
@@ -42,7 +41,7 @@ export interface PlayerStats {
     /** Null until a response gives the rating. */
     rating: Rating | null;
     stats: EndlessStats | null;
-    /** Set from a rated result until the next puzzle, for the stats row to show the changes. */
+    /** Set from a rated result until the next puzzle. */
     change: EndlessStatsChange | null;
 }
 
@@ -56,15 +55,11 @@ export type PlayerStatsAction =
 
 export const NO_PLAYER_STATS: PlayerStats = { rating: null, stats: null, change: null };
 
-/** Takes the totals of a reply, unless those shown are newer. */
 function withTotals(state: PlayerStats, stats: EndlessStats | undefined): PlayerStats {
     return stats ? { ...state, stats: newerStats(state.stats, stats) } : state;
 }
 
-/**
- * How much of `earned` is new in the totals shown. It is less than `earned` when the reply to
- * a later request came first, with totals that already have these points.
- */
+/** The part of `earned` that the totals shown did not have yet from a reply that came first. */
 function newPoints(before: PlayerStats, after: PlayerStats, earned: number): number {
     if (!after.stats || after.stats === before.stats) {
         return 0;
@@ -100,10 +95,7 @@ function applyResult(state: PlayerStats, response: ResultResponse, at: number): 
     };
 }
 
-/**
- * Adds a bonus earned after the result to the change on screen. Only the points count again.
- * A bonus that comes while they count joins that count.
- */
+/** Adds a bonus to the change on screen. One that comes while the points count joins that count. */
 function applyBonus(state: PlayerStats, response: BonusResponse, at: number): PlayerStats {
     const next = withTotals(state, response.stats);
     const kind: EndlessBonusKind = response.points?.retry_bonus ? "retry_bonus" : "stars_bonus";
@@ -145,24 +137,18 @@ export function playerStatsReducer(state: PlayerStats, action: PlayerStatsAction
     }
 }
 
-/**
- * The player's rating and points totals on the endless puzzle page, and the changes of the
- * last rated result.
- */
+/** The player's rating and points totals, and the changes of the last rated result. */
 export function usePlayerStats() {
     const [state, dispatch] = React.useReducer(playerStatsReducer, NO_PLAYER_STATS);
 
     const actions = React.useMemo(
         () => ({
-            /** Takes the rating and the totals that come with a puzzle. */
             setFromPuzzle: (response: PuzzleTotals) => dispatch({ type: "puzzle", response }),
-            /** Takes the new rating and totals of a result, and shows the changes, if it was rated. */
             setFromResult: (response: ResultResponse) =>
                 dispatch({ type: "result", response, at: performance.now() }),
-            /** Takes the reply to a retry or to stars, for the puzzle shown, and shows its bonus. */
             addBonus: (response: BonusResponse) =>
                 dispatch({ type: "bonus", response, at: performance.now() }),
-            /** Takes only the totals, from a reply for a puzzle that is no longer shown. */
+            /** For a reply for a puzzle that is no longer shown. */
             setTotals: (stats: EndlessStats) => dispatch({ type: "totals", stats }),
             clearChange: () => dispatch({ type: "clear" }),
         }),

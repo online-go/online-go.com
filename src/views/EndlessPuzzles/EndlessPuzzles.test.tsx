@@ -48,8 +48,7 @@ import { TEST_USER } from "@/views/Game/test_user";
 import { toast } from "@/lib/toast";
 import { moment } from "@/lib/translate";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
-import * as puzzleTransform from "@/views/Puzzle/PuzzleTransform";
-import type { EndlessPuzzleReportContext, EndlessPuzzleReportMove } from "@/components/Report";
+import type { EndlessPuzzleReportContext } from "@/components/Report";
 import * as endlessBoard from "./endlessBoard";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
@@ -234,11 +233,10 @@ const SIGNED_IN_NEXT = {
     casual: null,
     rating: 1500.4,
     deviation: 99.75,
+    stats: { points: 0, run: 0 },
     puzzle: {
         id: 9,
         revision: 1,
-        rating: 1600.625,
-        deviation: 90.25,
         stars_average: 3.5,
         content: {
             width: 9,
@@ -260,7 +258,6 @@ const RATED_MISS = {
     rating_before: SIGNED_IN_NEXT.rating,
     rating_after: 1450.4,
     deviation_after: 89.25,
-    puzzle_rating: SIGNED_IN_NEXT.puzzle.rating,
 } satisfies ResultResponse;
 
 const realFinishAttempt =
@@ -352,7 +349,6 @@ function moderationDetail(id: number, state = "active"): EndlessModerationDetail
         state: state as EndlessModerationDetail["state"],
         rating: 1876.75,
         deviation: 80.375,
-        seed_rating: 1750.5,
         attempts: 10,
         rated_attempts: 8,
         solves: 4,
@@ -544,6 +540,7 @@ function wrongMoveTree(goban: MockGoban) {
     root.branches.push(b1);
     b1.branches.push(w1);
     w1.branches.push(b2, wrong);
+    b1.findBranchesWithCorrectAnswer = () => [w1] as never[];
     (goban.engine as { cur_move: unknown }).cur_move = wrong;
     return { node, w1, wrong };
 }
@@ -926,7 +923,7 @@ test("a puzzle opened from the panel posts no result and changes no rating", asy
     expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
     expect(within(panel()).getByText("Rating").nextElementSibling).toHaveTextContent(/^1877 ± 80$/);
     expect(transform).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 42, rating: 1876.75, deviation: 80.375 }),
+        expect.objectContaining({ id: 42 }),
         expect.any(TransformSettings),
     );
     emit("puzzle-correct-answer");
@@ -1501,7 +1498,7 @@ test("a puzzle played but not solved before offers no Explore answer until it is
 
 test("a casual result says why it is not rated and shows no rating change", async () => {
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
-    mockFinishAttempt.mockResolvedValue({ outcome: "failed", wrong_line: "aa", casual: true });
+    mockFinishAttempt.mockResolvedValue({ outcome: "failed", casual: true });
     await showPuzzle("/puzzles/endless/aBcD2345");
 
     emit("puzzle-wrong-answer");
@@ -1593,13 +1590,14 @@ const reportContext = {
     attempt_id: 5,
     revision: 1,
     transform: { transpose: false, flip_x: false, flip_y: false, swap_colors: false },
+    viewed_moves: [],
 };
 
 function openPuzzleReport() {
     fireEvent.click(screen.getByRole("button", { name: "Report" }));
 }
 
-async function submitPuzzleReport(context?: EndlessPuzzleReportContext) {
+async function submitPuzzleReport(context: EndlessPuzzleReportContext) {
     const note = "Please check this position.";
     mockPost.mockResolvedValueOnce({});
     fireEvent.change(screen.getByRole("textbox"), { target: { value: note } });
@@ -1613,27 +1611,15 @@ async function submitPuzzleReport(context?: EndlessPuzzleReportContext) {
         reported_endless_puzzle_code: SIGNED_IN_NEXT.code,
         report_type: "endless_puzzle",
         note,
-        ...(context && { endless_puzzle_context: context }),
+        endless_puzzle_context: context,
     });
 }
 
-test("Report sends the puzzle code for a puzzle opened by id even with a detached path", async () => {
+test("Report sends the puzzle code for a puzzle opened by id", async () => {
     data.set("user", { ...TEST_USER, is_moderator: true });
     mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
     await showPuzzle("/puzzles/endless/9");
 
-    openPuzzleReport();
-    await submitPuzzleReport(reportContext);
-});
-
-test("Report does not treat missing root and current nodes as the starting position", async () => {
-    await showPuzzle();
-    const { engine } = lastGoban();
-    Reflect.deleteProperty(engine, "move_tree");
-    Reflect.deleteProperty(engine, "cur_move");
-    // Render the page without the nodes. The "update" event would also clear the hint marks.
-    act(() => data.set("user", { ...TEST_USER }));
-    expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
     openPuzzleReport();
     await submitPuzzleReport(reportContext);
 });
@@ -1651,30 +1637,7 @@ test("Report at the root of a shared link uses the viewer's attempt, revision an
     mockFetchNext.mockResolvedValue(OTHER_NEXT);
     fireEvent.click(enabledNextButtons()[0]);
     await expectLocation("PUSH /puzzles/endless/eFgH6789");
-    await submitPuzzleReport({ ...reportContext, attempt_id: 27, revision: 4, viewed_moves: [] });
-});
-
-test("Report omits context when a transform flag is unavailable", async () => {
-    const settings = new TransformSettings();
-    Reflect.set(settings, "transform_color", undefined);
-    jest.spyOn(puzzleTransform, "randomTransformFlags").mockReturnValue(settings);
-    await showPuzzle();
-    openPuzzleReport();
-    await submitPuzzleReport();
-});
-
-test.each([
-    [0, 1],
-    [5, 1.5],
-])("Report omits invalid attempt %i or revision %f", async (attempt_id, revision) => {
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        attempt_id,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, revision },
-    });
-    await showPuzzle();
-    openPuzzleReport();
-    await submitPuzzleReport();
+    await submitPuzzleReport({ ...reportContext, attempt_id: 27, revision: 4 });
 });
 
 /** A taster puzzle as a signed-out visitor gets it: no attempt, no code and no id. */
@@ -1758,7 +1721,7 @@ test("the end of the taster after a code link takes the address of the page", as
     expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
 });
 
-const STATS = { points: 1284, run: 4, best_run: 12, daily_solves: 2 };
+const STATS = { points: 1284, run: 4 };
 
 const STATS_NEXT = { ...SIGNED_IN_NEXT, stats: STATS } satisfies NextResponse;
 
@@ -1776,15 +1739,24 @@ function deltas(): string[] {
     return Array.from(statsRow().querySelectorAll(".delta")).map((d) => d.textContent ?? "");
 }
 
+const NO_POINTS = {
+    base: 0,
+    run_bonus: 0,
+    speed_bonus: 0,
+    best_run_bonus: 0,
+    calibration_bonus: 0,
+    daily_bonus: 0,
+    total: 0,
+};
+
 /** A rated solve that earns 21 points and 12 rating points. */
 const RATED_SOLVE = {
     outcome: "solved",
     rating_before: SIGNED_IN_NEXT.rating,
     rating_after: 1511.6,
     deviation_after: 59.625,
-    puzzle_rating: SIGNED_IN_NEXT.puzzle.rating,
-    points: { base: 15, run_bonus: 6, daily_bonus: 0, total: 21 },
-    stats: { points: 1305, run: 5, best_run: 12, daily_solves: 3 },
+    points: { ...NO_POINTS, base: 15, run_bonus: 6, total: 21 },
+    stats: { points: 1305, run: 5 },
 } satisfies ResultResponse;
 
 test("the stats row shows the points, the run and the rating", async () => {
@@ -1905,7 +1877,7 @@ test("a rated miss shows only the rating change, and the run goes away", async (
     mockFinishAttempt.mockResolvedValue({
         ...RATED_MISS,
         rating_after: 1488.4,
-        points: { base: 0, run_bonus: 0, daily_bonus: 0, total: 0 },
+        points: NO_POINTS,
         stats: { ...STATS, run: 0 },
     });
     await showPuzzle();
@@ -1987,15 +1959,8 @@ describe("the solving time", () => {
         expect(await timeSent({ ...SIGNED_IN_NEXT, elapsed_ms }, 4500)).toBe(sent);
     });
 
-    test("the clock moved back does not give a time below the one served", async () => {
-        expect(await timeSent({ ...SIGNED_IN_NEXT, elapsed_ms: 70 }, -60_000)).toBe(70);
-    });
-
-    test.each<[string, NextResponse]>([
-        ["an older server", SIGNED_IN_NEXT],
-        ["a casual attempt", { ...SIGNED_IN_NEXT, casual: "link", elapsed_ms: 70 }],
-    ])("%s sends no time", async (_what, next) => {
-        expect(await timeSent(next, 4500)).toBeUndefined();
+    test("the clock moved back does not give a negative time", async () => {
+        expect(await timeSent({ ...SIGNED_IN_NEXT, elapsed_ms: 70 }, -60_000)).toBe(0);
     });
 
     test("a hidden tab, a reset and a flip do not stop the clock, and Send again sends the same", async () => {
@@ -2032,18 +1997,9 @@ describe("the solving time", () => {
     });
 });
 
-/** A miss on a server that pays the bonuses. */
 const MISS_WITH_POINTS = {
     ...RATED_MISS,
-    points: {
-        base: 0,
-        run_bonus: 0,
-        speed_bonus: 0,
-        best_run_bonus: 0,
-        calibration_bonus: 0,
-        daily_bonus: 0,
-        total: 0,
-    },
+    points: NO_POINTS,
     stats: { ...STATS, run: 0 },
 } satisfies ResultResponse;
 
@@ -2541,90 +2497,6 @@ describe("with the goban engine", () => {
                 { x: 7, y: 6, color: "white" },
             ],
         });
-    });
-
-    test.each(Array.from({ length: 16 }, (_, i) => i))(
-        "Report inverts host transform %i including pass",
-        async (mask) => {
-            const transpose = !!(mask & 1);
-            const flip_x = !!(mask & 2);
-            const flip_y = !!(mask & 4);
-            const swap_colors = !!(mask & 8);
-            const settings = new TransformSettings(swap_colors, flip_x, transpose, flip_y);
-            jest.spyOn(puzzleTransform, "randomTransformFlags").mockReturnValue(settings);
-            mockRealGoban = true;
-            await showPuzzle();
-            const { engine } = realGoban();
-            const viewed_moves: EndlessPuzzleReportMove[] = [
-                { x: 1, y: 0, color: "black" },
-                { x: 0, y: 1, color: "white" },
-                { x: 2, y: 3, color: "black" },
-                { x: -1, y: -1, color: "white" },
-            ];
-            const host = new puzzleTransform.PuzzleTransform(settings);
-            act(() => {
-                for (const move of viewed_moves) {
-                    const point = { x: move.x, y: move.y };
-                    host.transformCoordinate(SIGNED_IN_NEXT.puzzle.content, point, 9, 9);
-                    engine.place(point.x, point.y);
-                }
-            });
-            if (transpose && flip_x && !flip_y && swap_colors) {
-                expect(moves()).toBe("ibhafc..");
-                expect(engine.cur_move.parent?.player).toBe(2);
-            }
-            openPuzzleReport();
-            await submitPuzzleReport({
-                ...reportContext,
-                transform: { transpose, flip_x, flip_y, swap_colors },
-                viewed_moves,
-            });
-        },
-    );
-
-    test("Report omits the line when the alleged root has a parent", async () => {
-        await showRealPuzzle();
-        const { engine } = realGoban();
-        act(() => {
-            engine.place(1, 0);
-        });
-        engine.move_tree = engine.cur_move;
-        openPuzzleReport();
-        await submitPuzzleReport(reportContext);
-    });
-
-    test("Report omits the entire line if a move has only one pass coordinate", async () => {
-        await showRealPuzzle();
-        const { engine } = realGoban();
-        act(() => {
-            engine.place(1, 0);
-            engine.place(0, 1);
-        });
-        engine.cur_move.x = -1;
-        openPuzzleReport();
-        await submitPuzzleReport(reportContext);
-    });
-
-    test("Report includes 361 moves and omits the whole line at 362", async () => {
-        await showRealPuzzle();
-        const passes: EndlessPuzzleReportMove[] = Array.from({ length: 361 }, (_, i) => ({
-            x: -1,
-            y: -1,
-            color: i % 2 ? "white" : "black",
-        }));
-        const { engine } = realGoban();
-        act(() => {
-            for (const pass of passes) {
-                engine.place(pass.x, pass.y);
-            }
-        });
-        openPuzzleReport();
-        act(() => {
-            engine.place(-1, -1);
-        });
-        await submitPuzzleReport({ ...reportContext, viewed_moves: passes });
-        openPuzzleReport();
-        await submitPuzzleReport(reportContext);
     });
 
     test("Try again goes back to just before the wrong move, after the refutation", async () => {

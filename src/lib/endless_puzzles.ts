@@ -20,6 +20,7 @@ import {
     encodeMoves,
     GobanBounds,
     GobanEngineInitialState,
+    MoveTree,
     MoveTreeJson,
     PlayerColor,
     PuzzleConfig,
@@ -32,10 +33,7 @@ import { pgettext } from "@/lib/translate";
 export type EndlessDifficulty = "easier" | "normal" | "harder";
 export type EndlessGoal = "live" | "kill" | "race" | "gain";
 export type EndlessOutcome = "solved" | "failed" | "void";
-/**
- * Why an attempt is not rated: the puzzle was opened from a link, or the player has played
- * it before.
- */
+/** Why an attempt is not rated: opened from a link, or played before. */
 export type EndlessCasualReason = "link" | "played";
 
 export const DIFFICULTIES: EndlessDifficulty[] = ["easier", "normal", "harder"];
@@ -90,11 +88,8 @@ export interface EndlessPuzzle {
     id?: number;
     revision: number;
     content: EndlessPuzzleContent;
-    rating: number;
-    deviation: number;
     /** The players' average star rating; null when nobody has rated it. */
     stars_average: number | null;
-    /** True for a retired puzzle, which only a link opens. */
     retired?: boolean;
 }
 
@@ -102,23 +97,17 @@ export interface EndlessPuzzle {
 export interface EndlessStats {
     /** The points total. It only goes up. */
     points: number;
-    /** The rated solves in a row; a rated miss sets it to 0. */
+    /** The rated solves in a row. */
     run: number;
-    best_run: number;
-    /** The rated solves in the player's local day. */
-    daily_solves: number;
 }
 
-/**
- * The points a rated attempt earned. For a miss, only `calibration_bonus`, and `total` with it,
- * can be above 0. An older server leaves out some bonuses.
- */
+/** The points a rated attempt earned. A miss can earn only `calibration_bonus`. */
 export interface EndlessPoints {
     base: number;
     run_bonus: number;
-    speed_bonus?: number;
-    best_run_bonus?: number;
-    calibration_bonus?: number;
+    speed_bonus: number;
+    best_run_bonus: number;
+    calibration_bonus: number;
     daily_bonus: number;
     total: number;
 }
@@ -133,10 +122,7 @@ const RESULT_BONUSES = [
     "daily_bonus",
 ] as const;
 
-/**
- * A part of the points of a rated attempt: `base` for the solve itself, or a bonus. The last
- * two are paid after its result, each at most once.
- */
+/** `base` is for the solve itself. The last two are paid after the result, each at most once. */
 export type EndlessBonusKind = (typeof RESULT_BONUSES)[number] | "retry_bonus" | "stars_bonus";
 
 /** Every part that can earn points, in the order the page shows them. */
@@ -184,10 +170,7 @@ export function bonusLabel(kind: EndlessBonusKind): string {
     }
 }
 
-/**
- * What earns the points of this kind, and how the server calculates them. The numbers are the
- * server's rules, for the player to read; the page calculates nothing with them.
- */
+/** What earns the points of this kind. The numbers repeat the server's rules, for the player. */
 export function bonusExplanation(kind: EndlessBonusKind): string {
     switch (kind) {
         case "base":
@@ -240,18 +223,14 @@ export function resultBonuses(points: EndlessPoints | undefined): EndlessBonus[]
     );
 }
 
-/**
- * What the streak bonus of a result paid for each solve in the streak, or null when it paid
- * none. Also null when that is not a whole number, as from an older server with other rules.
- */
-export function runMultiplier(result: ResultResponse): number | null {
-    const multiplier = (result.points?.run_bonus ?? 0) / (result.stats?.run ?? 0);
-    return Number.isInteger(multiplier) && multiplier > 1 ? multiplier : null;
+/** What the streak bonus paid for each solve in the streak, or null when it paid none. */
+export function runMultiplier({ points, stats }: ResultResponse): number | null {
+    return points && stats && points.run_bonus > 0 ? points.run_bonus / stats.run : null;
 }
 
 /**
- * The newer of two totals, whatever the order the replies came in. Points only go up. Only a
- * miss changes the run without a change in the points, and it sets the run to 0.
+ * The newer of two totals, as replies can come in any order. Points only go up, and only a
+ * miss changes the run without changing the points: it sets the run to 0.
  */
 export function newerStats(shown: EndlessStats | null, received: EndlessStats): EndlessStats {
     if (
@@ -283,34 +262,22 @@ export type NextResponse =
           deviation: number;
           /** The signed-in player's totals; absent for anonymous players. */
           stats?: EndlessStats;
-          /**
-           * For a rated attempt, the time since it was first served. Absent from an older
-           * server.
-           */
+          /** For a rated attempt, the time since it was first served. */
           elapsed_ms?: number;
-          /**
-           * For a puzzle the player played before, when they last solved it, as an ISO time;
-           * absent when they never solved it.
-           */
+          /** When the player last solved this puzzle, as an ISO time; absent when never. */
           solved_at?: string;
       };
 
 /** For a `void` outcome the server sends only `outcome`. */
 export interface ResultResponse {
     outcome: EndlessOutcome;
-    /** Packed moves from the root through the first wrong move; empty when there was none. */
-    wrong_line?: string;
     rating_before?: number;
     rating_after?: number;
-    /** The player's rating deviation after the attempt. */
     deviation_after?: number;
-    /** The puzzle's rating in points for a rated attempt. */
-    puzzle_rating?: number;
     /** True when the attempt was not rated; there are no rating fields then. */
     casual?: boolean;
-    /** For a signed-in player's rated attempt: the points it earned. */
+    /** For a signed-in player's rated attempt, as are the totals after it in `stats`. */
     points?: EndlessPoints;
-    /** For a signed-in player's rated attempt: the totals after it. */
     stats?: EndlessStats;
 }
 
@@ -342,16 +309,14 @@ export interface AttemptFinish {
     moves: string;
     /** The transform applied to the board on screen. */
     transform: PositionTransform;
-    /** True when goban reported a correct answer. */
     solved: boolean;
     hintUsed: boolean;
-    /** The attempt is not rated, so it does not count toward an anonymous player's taster. */
     casual: boolean;
-    /** For a rated attempt, the time from when it was first served to the answer. */
-    elapsedMs?: number;
+    /** The time from when the attempt was first served to the answer. */
+    elapsedMs: number;
 }
 
-/** A correct line, played after a miss. The fields are the same as those of `AttemptFinish`. */
+/** A correct line, played after a miss. */
 export type RetrySolve = Pick<AttemptFinish, "puzzle" | "moves" | "transform"> & {
     attemptId: number;
 };
@@ -371,18 +336,7 @@ export function splitContent(content: EndlessPuzzleContent): EndlessBoard {
         last_move,
         ...puzzle
     } = dup(content);
-    const marks: EndlessBoard["marks"] = {};
-    if (last_move) {
-        marks.circle = last_move;
-    }
-    const groups: EndlessBoard["groups"] = {};
-    if (target) {
-        groups.target = target;
-    }
-    if (rival) {
-        groups.rival = rival;
-    }
-    return { puzzle, marks, groups, bounds };
+    return { puzzle, marks: { circle: last_move }, groups: { target, rival }, bounds };
 }
 
 /** How many taster puzzles this browser has finished, as a signed-out visitor. */
@@ -411,24 +365,19 @@ export async function fetchNext(difficulty: EndlessDifficulty): Promise<NextResp
 
 /**
  * Opens one puzzle, as from a link. An all-digit key is a numeric id, which only moderators
- * may open; anything else is a code. The attempt is not rated, unless it is the signed-in
- * player's own open attempt. Rejects with `error_code` "not_found" when there is no such puzzle.
+ * may open; anything else is a code. Rejects with `error_code` "not_found" when there is none.
  */
 export async function fetchPuzzle(key: string): Promise<NextResponse> {
     return getNext(/^\d+$/.test(key) ? { puzzle_id: Number(key) } : { code: key });
 }
 
-/**
- * Rates the puzzle of a finished attempt, 1 to 5 stars. Rating again replaces the earlier
- * stars. The first stars on a rated attempt earn points.
- */
+/** Gives the puzzle of a finished attempt 1 to 5 stars, in place of any earlier stars. */
 export async function postRating(attemptId: number, stars: number): Promise<BonusResponse> {
     return post(`${BASE}/attempts/${attemptId}/rate`, { stars });
 }
 
 export type EndlessPuzzleState = "calibrating" | "active" | "retired";
 
-/** The name of a puzzle state, as moderators see it. */
 export function stateLabel(state: EndlessPuzzleState): string {
     switch (state) {
         case "calibrating":
@@ -443,16 +392,12 @@ export function stateLabel(state: EndlessPuzzleState): string {
 /** The reasons the moderator panel's quick retire buttons store. */
 export type EndlessRetireReason = "trivial" | "wrong";
 
-/**
- * The fields of the moderation detail response (`moderate/puzzles/<id>`) that the player
- * page uses. The full type is in the moderator-ui submodule.
- */
+/** The moderation fields that this page uses. The full type is in the moderator-ui submodule. */
 export interface EndlessModerationDetail {
     id: number;
     state: EndlessPuzzleState;
     rating: number;
     deviation: number;
-    seed_rating: number;
     attempts: number;
     rated_attempts: number;
     solves: number;
@@ -495,6 +440,9 @@ export async function retirePuzzle(
 export function untransformMoves(moves: string, settings: PositionTransform, size: number): string {
     return encodeMoves(
         decodeMoves(moves, size, size).map(({ x, y }) => {
+            if (x < 0) {
+                return { x, y }; // a pass
+            }
             if (settings.transform_v) {
                 y = size - 1 - y;
             }
@@ -506,7 +454,6 @@ export function untransformMoves(moves: string, settings: PositionTransform, siz
     );
 }
 
-/** The moves of an answer in the orientation that the server sent the puzzle in. */
 function servedMoves({ moves, transform, puzzle }: Omit<RetrySolve, "attemptId">): string {
     return untransformMoves(moves, transform, puzzle.content.width);
 }
@@ -517,14 +464,11 @@ export async function postRetry(retry: RetrySolve): Promise<BonusResponse> {
 }
 
 /**
- * Records the end of an attempt. A signed-in player's moves are mapped back to the served
- * orientation and posted, and the server grades them. An anonymous player is graded here:
- * nothing is posted, and a finished non-casual attempt counts toward the taster. A hint
- * counts as a loss.
+ * Records the end of an attempt. The server grades a signed-in player. An anonymous player is
+ * graded here, and a finished attempt counts toward the taster unless it is casual.
  */
 export async function finishAttempt(finish: AttemptFinish): Promise<ResultResponse> {
-    const { attemptId, elapsedMs } = finish;
-    if (attemptId === null) {
+    if (finish.attemptId === null) {
         const solved = finish.solved && !finish.hintUsed;
         if (finish.casual) {
             return { outcome: solved ? "solved" : "failed", casual: true };
@@ -532,28 +476,11 @@ export async function finishAttempt(finish: AttemptFinish): Promise<ResultRespon
         data.set(TASTER_DONE_KEY, getTasterDone() + 1);
         return { outcome: solved ? "solved" : "failed" };
     }
-    return post(`${BASE}/attempts/${attemptId}/result`, {
+    return post(`${BASE}/attempts/${finish.attemptId}/result`, {
         moves: servedMoves(finish),
         hint_used: finish.hintUsed,
-        ...(elapsedMs !== undefined && { elapsed_ms: elapsedMs }),
+        elapsed_ms: finish.elapsedMs,
     });
-}
-
-/** The parts of a goban move tree node that retryPosition reads. */
-export interface RetryNode {
-    player: number;
-    correct_answer: boolean;
-    branches: RetryNode[];
-    trunk_next?: RetryNode;
-    parent: RetryNode | null;
-}
-
-function leadsToCorrectAnswer(node: RetryNode): boolean {
-    if (node.correct_answer) {
-        return true;
-    }
-    const next = node.trunk_next ? [node.trunk_next, ...node.branches] : node.branches;
-    return next.some(leadsToCorrectAnswer);
 }
 
 /**
@@ -561,21 +488,23 @@ function leadsToCorrectAnswer(node: RetryNode): boolean {
  * move on the current line that leads to no correct answer. The solver plays the first move.
  * Null when there is no such move, so the puzzle starts over.
  */
-export function retryPosition<T extends RetryNode>(current: T): T | null {
-    const path: RetryNode[] = [];
-    for (let node: RetryNode | null = current; node; node = node.parent) {
-        path.unshift(node);
+export function retryPosition(current: MoveTree): MoveTree | null {
+    const line: MoveTree[] = [];
+    for (let node = current; node.parent; node = node.parent) {
+        line.unshift(node);
     }
-    const solver = path[1]?.player;
-    const wrong = path.slice(1).find((n) => n.player === solver && !leadsToCorrectAnswer(n));
-    return (wrong?.parent as T | null | undefined) ?? null;
+    const wrong = line.find(
+        (node) =>
+            node.player === line[0].player &&
+            !node.correct_answer &&
+            node.findBranchesWithCorrectAnswer().length === 0,
+    );
+    return wrong?.parent ?? null;
 }
 
 /**
- * Builds a goban heatmap, indexed [y][x], of the first-turn wrong moves: the wrong lines of
- * one move. Longer lines start from other positions, so they are not drawn on the initial
- * position. The most common move maps to 1 and the others scale linearly. Moves that are
- * off the board are ignored.
+ * Builds a goban heatmap, indexed [y][x], of the wrong lines of one move: longer lines go wrong
+ * in later positions. The most common move maps to 1 and the others scale linearly.
  */
 export function wrongMoveHeatmap(
     wrong_lines: Record<string, number>,

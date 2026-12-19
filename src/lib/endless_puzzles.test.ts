@@ -15,6 +15,8 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+import { GobanEngine, MoveTreeJson } from "goban";
+import { reportContext } from "@/views/EndlessPuzzles/endlessBoard";
 import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import * as data from "@/lib/data";
 import { get, post } from "@/lib/requests";
@@ -31,7 +33,6 @@ import {
     resultBonuses,
     ResultResponse,
     runMultiplier,
-    RetryNode,
     retryPosition,
     untransformMoves,
     wrongMoveHeatmap,
@@ -47,7 +48,7 @@ const mockGet = get as unknown as jest.Mock;
 
 describe("untransformMoves", () => {
     const size = 9;
-    const original = "aabbcdih";
+    const original = "aabbcd..ih";
 
     // Replays PuzzleTransform on each coordinate of a packed move string.
     function transform(moves: string, settings: TransformSettings): string {
@@ -77,6 +78,41 @@ describe("untransformMoves", () => {
     }
 });
 
+test.each(Array.from({ length: 16 }, (_, mask) => mask))(
+    "a report undoes board transform %i, passes and edited moves included",
+    (mask) => {
+        const [transpose, flip_x, flip_y, swap_colors] = [1, 2, 4, 8].map((bit) => !!(mask & bit));
+        const settings = new TransformSettings(swap_colors, flip_x, transpose, flip_y);
+        const viewed_moves = [
+            { x: 1, y: 0, color: "black" },
+            { x: -1, y: -1, color: "white" },
+            { x: 2, y: 3, color: "black" },
+            { x: 0, y: 1, color: "black" },
+        ];
+        const engine = new GobanEngine({
+            width: 9,
+            height: 9,
+            initial_player: swap_colors ? "white" : "black",
+        });
+        const [first, pass, second, edited] = viewed_moves.map(({ x, y }) => {
+            const point = { x, y };
+            new PuzzleTransform(settings).transformCoordinate({}, point, 9, 9);
+            return point;
+        });
+        engine.place(first.x, first.y);
+        engine.place(pass.x, pass.y);
+        engine.place(second.x, second.y);
+        engine.editPlace(edited.x, edited.y, swap_colors ? 2 : 1);
+
+        expect(reportContext(5, 3, settings, engine)).toStrictEqual({
+            attempt_id: 5,
+            revision: 3,
+            transform: { transpose, flip_x, flip_y, swap_colors },
+            viewed_moves,
+        });
+    },
+);
+
 describe("finishAttempt", () => {
     const puzzle: EndlessPuzzle = {
         id: 9,
@@ -90,8 +126,6 @@ describe("finishAttempt", () => {
             goal: "kill",
             target: "cc",
         },
-        rating: 1743.625,
-        deviation: 100.75,
         stars_average: null,
     };
     const flipH = new TransformSettings(false, true, false, false);
@@ -107,7 +141,6 @@ describe("finishAttempt", () => {
             rating_before: 1512.375,
             rating_after: 1500.875,
             deviation_after: 60.125,
-            puzzle_rating: puzzle.rating,
         },
         { outcome: "failed", casual: true },
         { outcome: "void" },
@@ -122,32 +155,15 @@ describe("finishAttempt", () => {
             solved: true,
             hintUsed: true,
             casual: response.casual ?? false,
+            elapsedMs: 0,
         });
 
         expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/result", {
             moves: "aahb",
             hint_used: true,
-        });
-        expect(result).toStrictEqual(response);
-    });
-
-    test("a rated answer sends the solving time, also when it is 0", async () => {
-        const finish = {
-            attemptId: 5,
-            puzzle,
-            moves: "aa",
-            transform: flipH,
-            solved: true,
-            hintUsed: false,
-            casual: false,
-        };
-        await finishAttempt({ ...finish, elapsedMs: 0 });
-
-        expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/result", {
-            moves: "ia",
-            hint_used: false,
             elapsed_ms: 0,
         });
+        expect(result).toStrictEqual(response);
     });
 
     test("a retry posts only the whole line, in the served orientation", async () => {
@@ -181,6 +197,7 @@ describe("finishAttempt", () => {
             solved: true,
             hintUsed,
             casual,
+            elapsedMs: 4500,
         });
 
     test("an anonymous player's finished attempt counts toward the taster and posts nothing", async () => {
@@ -212,28 +229,21 @@ describe("finishAttempt", () => {
 });
 
 describe("points", () => {
-    const stats = { points: 100, run: 4, best_run: 12, daily_solves: 2 };
+    const stats = { points: 100, run: 4 };
+    const points = {
+        base: 19,
+        run_bonus: 0,
+        speed_bonus: 14,
+        best_run_bonus: 0,
+        calibration_bonus: 20,
+        daily_bonus: 0,
+        total: 53,
+    };
 
-    test("the solution comes first, then the bonuses that paid, also from an older server", () => {
+    test("the solution comes first, then the bonuses that paid", () => {
         expect(
-            resultBonuses({
-                base: 19,
-                run_bonus: 0,
-                speed_bonus: 14,
-                best_run_bonus: 0,
-                calibration_bonus: 20,
-                daily_bonus: 0,
-                total: 53,
-            }).map(({ kind, points }) => `${bonusLabel(kind)} +${points}`),
+            resultBonuses(points).map(({ kind, points }) => `${bonusLabel(kind)} +${points}`),
         ).toEqual(["Solution +19", "Speed +14", "Calibration +20"]);
-        expect(resultBonuses({ base: 15, run_bonus: 0, daily_bonus: 30, total: 45 })).toEqual([
-            { kind: "base", points: 15 },
-            { kind: "daily_bonus", points: 30 },
-        ]);
-        expect(resultBonuses({ base: 15, run_bonus: 0, daily_bonus: 0, total: 15 })).toEqual([
-            { kind: "base", points: 15 },
-        ]);
-        expect(resultBonuses({ base: 0, run_bonus: 0, daily_bonus: 0, total: 0 })).toEqual([]);
         expect(resultBonuses(undefined)).toEqual([]);
     });
 
@@ -241,12 +251,14 @@ describe("points", () => {
         { run: 5, run_bonus: 30, multiplier: 6 },
         { run: 1, run_bonus: 0, multiplier: null },
         { run: 0, run_bonus: 0, multiplier: null },
-        { run: 5, run_bonus: 8, multiplier: null },
     ])("a run of $run that paid $run_bonus shows $multiplier", ({ run, run_bonus, multiplier }) => {
-        const points = { base: 15, run_bonus, daily_bonus: 0, total: 15 + run_bonus };
-        expect(runMultiplier({ outcome: "solved", points, stats: { ...stats, run } })).toBe(
-            multiplier,
-        );
+        expect(
+            runMultiplier({
+                outcome: "solved",
+                points: { ...points, run_bonus },
+                stats: { ...stats, run },
+            }),
+        ).toBe(multiplier);
         expect(runMultiplier({ outcome: "solved" })).toBeNull();
     });
 
@@ -327,61 +339,46 @@ describe("wrongMoveHeatmap", () => {
 });
 
 describe("retryPosition", () => {
-    /** A line of moves from the root, alternating solver (1) and opponent (2). */
-    function line(spec: { correct?: boolean }[]): RetryNode[] {
-        const root: RetryNode = { player: 0, correct_answer: false, branches: [], parent: null };
-        const nodes = [root];
-        spec.forEach((s, i) => {
-            const parent = nodes[nodes.length - 1];
-            const node: RetryNode = {
-                player: i % 2 === 0 ? 1 : 2,
-                correct_answer: !!s.correct,
-                branches: [],
-                parent,
-            };
-            parent.branches.push(node);
-            nodes.push(node);
+    /** Plays `moves` along x on a puzzle whose tree is `branches`, and returns the nodes. */
+    function play(branches: MoveTreeJson[], moves: number[], initial_player = "black") {
+        const engine = new GobanEngine({
+            width: 9,
+            height: 9,
+            initial_player: initial_player as "black" | "white",
+            move_tree: { x: -1, y: -1, branches },
         });
-        return nodes;
+        return [engine.move_tree, ...moves.map((x) => (engine.place(x, 0), engine.cur_move))];
     }
 
-    function addBranch(parent: RetryNode, player: number): RetryNode {
-        const node: RetryNode = { player, correct_answer: false, branches: [], parent };
-        parent.branches.push(node);
-        return node;
-    }
+    /** The line 0, 1, 2, 3, 4 of which the last move is correct. */
+    const line = [0, 1, 2, 3, 4].reduceRight<MoveTreeJson[]>(
+        (branches, x) => [{ x, y: 0, branches, correct_answer: x === 4 }],
+        [],
+    );
 
     test("a wrong move deep in a correct line goes back to just before it", () => {
-        const [, , , b2] = line([{}, {}, {}, {}, { correct: true }]);
-        const wrong = addBranch(b2, 1);
-        expect(retryPosition(wrong)).toBe(b2);
+        const nodes = play(line, [0, 1, 2, 3, 8]);
+        expect(retryPosition(nodes[5])).toBe(nodes[4]);
     });
 
     test("a wrong move with an opponent reply goes back to before the wrong move", () => {
-        const [, , , b2] = line([{}, {}, {}, {}, { correct: true }]);
-        const wrong = addBranch(b2, 1);
-        const reply = addBranch(wrong, 2);
-        expect(retryPosition(reply)).toBe(b2);
+        const nodes = play(line, [0, 1, 2, 3, 8, 7]);
+        expect(retryPosition(nodes[6])).toBe(nodes[4]);
     });
 
     test("a wrong first move goes back to the start", () => {
-        const [root] = line([{ correct: true }]);
-        const wrong = addBranch(root, 1);
-        expect(retryPosition(wrong)).toBe(root);
+        const nodes = play([{ x: 0, y: 0, correct_answer: true }], [8]);
+        expect(retryPosition(nodes[1])).toBe(nodes[0]);
     });
 
     test("the solver is the player of the first move, white included", () => {
-        const root: RetryNode = { player: 0, correct_answer: false, branches: [], parent: null };
-        const w1: RetryNode = { player: 2, correct_answer: false, branches: [], parent: root };
-        root.branches.push(w1);
-        const b1 = addBranch(w1, 1);
-        b1.branches.push({ player: 2, correct_answer: true, branches: [], parent: b1 });
-        const wrong = addBranch(b1, 2);
-        expect(retryPosition(wrong)).toBe(b1);
+        const nodes = play(line, [0, 1, 8], "white");
+        expect(nodes[1].player).toBe(2);
+        expect(retryPosition(nodes[3])).toBe(nodes[2]);
     });
 
     test("a line with no wrong solver move gives null", () => {
-        const nodes = line([{}, {}, { correct: true }]);
-        expect(retryPosition(nodes[nodes.length - 1])).toBeNull();
+        const nodes = play(line, [0, 1, 2, 3, 4]);
+        expect(retryPosition(nodes[5])).toBeNull();
     });
 });

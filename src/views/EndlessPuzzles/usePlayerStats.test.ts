@@ -24,7 +24,7 @@ import {
     playerStatsReducer,
 } from "./usePlayerStats";
 
-const STATS: EndlessStats = { points: 100, run: 4, best_run: 12, daily_solves: 2 };
+const STATS: EndlessStats = { points: 100, run: 4 };
 
 const MISS = {
     type: "result",
@@ -92,7 +92,7 @@ test("stars after a solve join its base points, each once", () => {
             outcome: "solved",
             rating_before: 1500,
             rating_after: 1512,
-            points: { base: 15, run_bonus: 0, daily_bonus: 0, total: 15 },
+            points: { ...MISS.response.points, base: 15, total: 15 },
             stats: { ...STATS, run: 5, points: 115 },
         },
     };

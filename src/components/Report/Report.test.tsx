@@ -132,37 +132,16 @@ async function submit(label = "Report Puzzle") {
     return button;
 }
 
-test("an endless puzzle can still be reported without context", async () => {
-    render(<Report reported_endless_puzzle_code="aBcD2345" report_type="endless_puzzle" />);
-
-    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(
-        /only the puzzle code and your note/,
-    );
-    await submit();
-    expect(mockPost).toHaveBeenCalledWith("moderation/incident", {
-        report_type: "endless_puzzle",
-        reported_endless_puzzle_code: "aBcD2345",
-        note,
-    });
-});
-
 const context = {
     attempt_id: 7,
     revision: 1,
     transform: { transpose: true, flip_x: true, flip_y: false, swap_colors: true },
+    viewed_moves: [{ x: 1, y: 0, color: "black" as const }],
 };
 
 test.each([
-    {
-        attachment: context,
-        description:
-            /puzzle version and board orientation\. No moves are attached\. You can describe the line below/,
-    },
     { attachment: { ...context, viewed_moves: [] }, description: /starting position/ },
-    {
-        attachment: { ...context, viewed_moves: [{ x: 1, y: 0, color: "black" as const }] },
-        description: /moves shown/,
-    },
+    { attachment: context, description: /moves shown/ },
 ])("sends v1 JSON for $description", async ({ attachment, description }) => {
     const originalFetch = global.fetch;
     const fetch = jest.fn().mockResolvedValue({ status: 204 });
@@ -196,10 +175,7 @@ test("a rejected puzzle report keeps the note and context for an explicit retry"
     const props = {
         reported_endless_puzzle_code: "aBcD2345",
         report_type: "endless_puzzle" as const,
-        endless_puzzle_context: {
-            ...context,
-            viewed_moves: [{ x: 1, y: 0, color: "black" as const }],
-        },
+        endless_puzzle_context: context,
     };
     render(<Report {...props} onClose={onClose} />);
     const button = await submit();
@@ -238,17 +214,17 @@ test("endless_puzzle is not offered without a puzzle code", async () => {
     expect(offeredTypes()).not.toContain("endless_puzzle");
 });
 
-test("a puzzle report with no player offers only the puzzle category", async () => {
-    render(<Report reported_endless_puzzle_code="aBcD2345" report_type="endless_puzzle" />);
+test("a puzzle report offers only the puzzle category, and looks up no username", async () => {
+    render(
+        <Report
+            reported_endless_puzzle_code="aBcD2345"
+            report_type="endless_puzzle"
+            endless_puzzle_context={context}
+        />,
+    );
 
     await screen.findByRole("button", { name: "Report Puzzle" });
     expect(offeredTypes()).toEqual(["endless_puzzle"]);
-});
-
-test("a puzzle report with no player looks up no username", async () => {
-    render(<Report reported_endless_puzzle_code="aBcD2345" report_type="endless_puzzle" />);
-
-    await screen.findByRole("button", { name: "Report Puzzle" });
     expect(mockPlayerFetch).not.toHaveBeenCalled();
 });
 

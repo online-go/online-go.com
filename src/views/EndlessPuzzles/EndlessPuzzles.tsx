@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { GobanBounds, GobanEngine, JGOFNumericPlayerColor, LabelPosition, MoveTree } from "goban";
+import { GobanBounds, GroupHighlightStyle, LabelPosition, MoveTree } from "goban";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
@@ -28,11 +28,7 @@ import { GobanController } from "@/lib/GobanController";
 import { GobanView } from "@/components/GobanView";
 import { KBShortcut } from "@/components/KBShortcut";
 import { Resizable } from "@/components/Resizable";
-import {
-    EndlessPuzzleReportContext,
-    EndlessPuzzleReportMove,
-    openReport,
-} from "@/components/Report";
+import { openReport } from "@/components/Report";
 import {
     AttemptFinish,
     BonusResponse,
@@ -43,7 +39,6 @@ import {
     EndlessDifficulty,
     EndlessModerationDetail,
     EndlessPuzzle,
-    EndlessStats,
     fetchModerationDetail,
     fetchNext,
     fetchPuzzle,
@@ -60,7 +55,7 @@ import { clearHintMarks, playPuzzleSound, showHintMarks } from "@/views/Puzzle/p
 import { PuzzleControls } from "@/views/Puzzle/PuzzleControls";
 import { PuzzleFeedback } from "@/views/Puzzle/PuzzleFeedback";
 import { PuzzleRating } from "@/views/Puzzle/PuzzleRating";
-import { PuzzleSettings, PuzzleSettingsChoice } from "@/views/Puzzle/PuzzleSettings";
+import { PuzzleSettings, PuzzleSettingsChoice, ToggleRow } from "@/views/Puzzle/PuzzleSettings";
 import { EndlessExplore } from "./EndlessExplore";
 import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
@@ -72,6 +67,7 @@ import {
     groupHighlights,
     playMoves,
     puzzlePath,
+    reportContext,
     retransformMoves,
     transformedBoard,
 } from "./endlessBoard";
@@ -80,49 +76,29 @@ import { useExploreMode } from "./useExploreMode";
 import { usePlayerStats } from "./usePlayerStats";
 import "./EndlessPuzzles.css";
 
-/** An attempt at a puzzle: the one shown. */
+/** An attempt at a puzzle. */
 interface Attempt {
     puzzle: EndlessPuzzle;
     /** Null for anonymous players and in review mode. */
     attemptId: number | null;
-    /**
-     * The code that opens the puzzle, which a report names; null for a taster puzzle and in
-     * review mode.
-     */
+    /** The code that opens the puzzle; null for a taster puzzle and in review mode. */
     code: string | null;
-    /**
-     * The key in the address of the puzzle: the code, or the id for a puzzle a moderator opened
-     * by its id. Null for a taster puzzle, which stays at the address of the page.
-     */
+    /** The code or id in the address; null for a taster puzzle, which stays at the page's. */
     pathKey: string | null;
-    /**
-     * A moderator opened the puzzle from the moderator panel. Nothing is posted and no rating
-     * changes.
-     */
+    /** A moderator opened the puzzle from the moderator panel, so nothing is posted. */
     review: boolean;
-    /**
-     * Why the attempt is not rated; null when it is. Set for a puzzle opened from a link,
-     * other than the signed-in player's own open attempt.
-     */
+    /** Why the attempt is not rated; null when it is. */
     casual: EndlessCasualReason | null;
     /** When the player last solved this puzzle before, as an ISO time; null when never. */
     solvedAt: string | null;
-    /**
-     * For a rated attempt, the time from when it was first served to when the page showed it;
-     * null when the server did not send it.
-     */
-    servedElapsedMs: number | null;
-    /** When the page showed the puzzle, as a `Date.now()` time. */
-    shownAt: number;
+    /** When the attempt was first served, as a `Date.now()` time. */
+    startedAt: number;
     transform: TransformSettings;
     /** The puzzle, marks and crop as shown, with the transform applied. */
     board: EndlessBoard;
-    /**
-     * The answer sent as the result, once it is sent; play after that is not rated. It is
-     * kept to send again when the server did not record it.
-     */
+    /** The first answer. It is kept to send again when the server did not record it. */
     answer: AttemptFinish | null;
-    /** The player reached a correct answer. This, or `hintShown`, lets them go to the next puzzle. */
+    /** The player reached a correct answer, at the first or a later try. */
     solved: boolean;
     /** The player saw a hint, the move tree or the AI analysis. */
     hintShown: boolean;
@@ -130,12 +106,9 @@ interface Attempt {
     missed: boolean;
     /** The first correct line after a miss without help, until it is sent. */
     retry: RetrySolve | null;
-    /** `retry` is sent. Cleared when sending it fails, so that a later solve can send again. */
+    /** Cleared when sending the retry fails, so that a later solve can send again. */
     retrySent: boolean;
-    /**
-     * The AI analysis zoomed the board out to all of the board. It stays zoomed out until the
-     * player tries the puzzle again.
-     */
+    /** The AI analysis zoomed the board out. It stays so until the player tries again. */
     zoomedOut: boolean;
 }
 
@@ -157,16 +130,12 @@ type Phase =
     | "unsent"
     | "finished";
 
-/** A signed-in player's totals before the server first sends them. */
-const NO_STATS: EndlessStats = { points: 0, run: 0, best_run: 0, daily_solves: 0 };
-
-/** A new attempt at `puzzle`, shown with `transform`. */
 function newAttempt(
     puzzle: EndlessPuzzle,
     transform: TransformSettings,
     fields: Pick<
         Attempt,
-        "attemptId" | "code" | "pathKey" | "review" | "casual" | "solvedAt" | "servedElapsedMs"
+        "attemptId" | "code" | "pathKey" | "review" | "casual" | "solvedAt" | "startedAt"
     >,
 ): Attempt {
     return {
@@ -180,24 +149,8 @@ function newAttempt(
         retry: null,
         retrySent: false,
         zoomedOut: false,
-        shownAt: Date.now(),
         ...fields,
     };
-}
-
-/** The time served with a rated attempt; null for other attempts and from an older server. */
-function servedElapsed(response: NextResponse & { puzzle: EndlessPuzzle }): number | null {
-    const { attempt_id, casual, elapsed_ms } = response;
-    return attempt_id !== null && !casual && typeof elapsed_ms === "number" && elapsed_ms >= 0
-        ? elapsed_ms
-        : null;
-}
-
-/** The solving time up to now, by the clock on the wall, so time in a hidden tab counts. */
-function solvingTime({ servedElapsedMs, shownAt }: Attempt): number | undefined {
-    return servedElapsedMs === null
-        ? undefined
-        : Math.round(servedElapsedMs + Math.max(0, Date.now() - shownAt));
 }
 
 /** A correct line played now can earn the retry bonus, once the server records the miss. */
@@ -214,83 +167,6 @@ function canRetryForPoints(cur: Attempt): boolean {
     );
 }
 
-/** Copy only the displayed path. A detached or incomplete path cannot identify a position. */
-function viewedMoves(
-    engine: GobanEngine,
-    transform: EndlessPuzzleReportContext["transform"],
-): EndlessPuzzleReportMove[] | undefined {
-    const root = engine.move_tree;
-    let node = engine.cur_move;
-    if (!root || root.parent !== null || !node) {
-        return undefined;
-    }
-    const { BLACK, WHITE } = JGOFNumericPlayerColor;
-    const displayedBlack = transform.swap_colors ? WHITE : BLACK;
-    const moves: EndlessPuzzleReportMove[] = [];
-    while (node !== root) {
-        if (
-            !node.parent ||
-            moves.length >= 361 ||
-            (node.player !== BLACK && node.player !== WHITE)
-        ) {
-            return undefined;
-        }
-        let { x, y } = node;
-        const color = node.player === displayedBlack ? "black" : "white";
-        if (x !== -1 || y !== -1) {
-            if (
-                !Number.isInteger(x) ||
-                !Number.isInteger(y) ||
-                x < 0 ||
-                y < 0 ||
-                x >= engine.width ||
-                y >= engine.height
-            ) {
-                return undefined;
-            }
-            if (transform.flip_y) {
-                y = engine.height - 1 - y;
-            }
-            if (transform.flip_x) {
-                x = engine.width - 1 - x;
-            }
-            if (transform.transpose) {
-                [x, y] = [y, x];
-            }
-        }
-        moves.push({ x, y, color });
-        node = node.parent;
-    }
-    return moves.reverse();
-}
-
-function reportContext(cur: Attempt, engine: GobanEngine): EndlessPuzzleReportContext | undefined {
-    const { attemptId } = cur;
-    const { revision } = cur.puzzle;
-    const transform = {
-        transpose: cur.transform.transform_x,
-        flip_x: cur.transform.transform_h,
-        flip_y: cur.transform.transform_v,
-        swap_colors: cur.transform.transform_color,
-    };
-    if (
-        attemptId === null ||
-        !Number.isSafeInteger(attemptId) ||
-        attemptId <= 0 ||
-        !Number.isSafeInteger(revision) ||
-        revision <= 0 ||
-        !Object.values(transform).every((flag) => typeof flag === "boolean")
-    ) {
-        return undefined;
-    }
-    const context: EndlessPuzzleReportContext = { attempt_id: attemptId, revision, transform };
-    const moves = viewedMoves(engine, transform);
-    if (moves) {
-        context.viewed_moves = moves;
-    }
-    return context;
-}
-
 function hasErrorCode(err: unknown, code: string): boolean {
     return (
         typeof err === "object" &&
@@ -305,7 +181,7 @@ function createGobanDiv(): HTMLDivElement {
     return div;
 }
 
-export function EndlessPuzzles(): React.ReactElement {
+export function EndlessPuzzles(): React.ReactElement | null {
     const user = useUser();
     const touchOnly = useIsTouchOnlyDevice();
     /** The code or id in the address, when the page was opened from a link to a puzzle. */
@@ -336,7 +212,6 @@ export function EndlessPuzzles(): React.ReactElement {
     /** The player's stars for the puzzle; 0 when not rated. */
     const [stars, setStars] = React.useState(0);
     const [modOpen, setModOpen] = React.useState(false);
-    /** The moderation detail of a puzzle; the panel uses it only while it is for the puzzle shown. */
     const [modDetail, setModDetail] = React.useState<EndlessModerationDetail | null>(null);
     const [treeShown, setTreeShown] = React.useState(false);
     const {
@@ -346,7 +221,6 @@ export function EndlessPuzzles(): React.ReactElement {
         start: startExploring,
         stop: stopExploring,
     } = useExploreMode();
-    /** Review mode keeps the last rating and totals. */
     const {
         rating,
         stats,
@@ -365,13 +239,8 @@ export function EndlessPuzzles(): React.ReactElement {
     }
     const controllerRef = React.useRef<GobanController | null>(null);
     const currentRef = React.useRef<Attempt | null>(null);
-    /**
-     * Bumped by every load and on unmount, so that late responses are dropped. A late result
-     * is dropped when its attempt is no longer the one shown.
-     */
+    /** Bumped by every load and on unmount, so that late responses are dropped. */
     const loadTokenRef = React.useRef(0);
-    /** The load token of the last load of the puzzle of the address. */
-    const addressLoadRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
     const loadNextRef = React.useRef<(replace?: boolean) => void>(() => undefined);
     /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
@@ -386,10 +255,7 @@ export function EndlessPuzzles(): React.ReactElement {
         controllerRef.current = null;
     }, [stopExploring]);
 
-    /**
-     * Takes the reply to a retry or to stars on `cur`. When another puzzle is shown by now,
-     * only the totals change.
-     */
+    /** When another puzzle is shown by now, only the totals change. */
     const receiveBonus = React.useCallback(
         (cur: Attempt, response: BonusResponse) => {
             if (currentRef.current === cur) {
@@ -401,11 +267,7 @@ export function EndlessPuzzles(): React.ReactElement {
         [addBonus, setTotals],
     );
 
-    /**
-     * Sends the retry of `cur`, when there is one and the miss is recorded. Help that the
-     * player took while it waited rules it out. The player did not ask to send anything, so a
-     * failure shows nothing.
-     */
+    /** The player did not ask to send a retry, so a failure shows nothing. */
     const sendRetry = React.useCallback(
         (cur: Attempt) => {
             const { retry } = cur;
@@ -423,11 +285,6 @@ export function EndlessPuzzles(): React.ReactElement {
         [receiveBonus],
     );
 
-    /**
-     * Sends the answer of `cur` as its result. Explore mode and the next puzzle wait for the
-     * server to record it. When it was recorded before, as when the reply to an earlier send
-     * was lost, the result is not shown.
-     */
     const sendAnswer = React.useCallback(
         (cur: Attempt) => {
             if (!cur.answer) {
@@ -469,6 +326,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     if (currentRef.current !== cur) {
                         return;
                     }
+                    // The reply to an earlier send was lost, so the result is not known.
                     if (hasErrorCode(err, "already_finished")) {
                         setResult(null);
                         setPhase("finished");
@@ -496,7 +354,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 solved,
                 hintUsed,
                 casual: cur.casual !== null,
-                elapsedMs: solvingTime(cur),
+                elapsedMs: Math.max(0, Date.now() - cur.startedAt),
             };
             if (cur.review) {
                 setResult(null);
@@ -590,9 +448,8 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [clearChange]);
 
     /**
-     * Shows a puzzle, and puts its key in the address. Going on from a puzzle shown to another
-     * adds a history entry, so the browser's Back goes back to it. The first puzzle shown, and
-     * a puzzle shown with `replace`, take the place of the entry instead.
+     * Shows a puzzle, and puts its key in the address. This adds a history entry, except for
+     * the first puzzle shown and with `replace`.
      */
     const startPuzzle = React.useCallback(
         (cur: Attempt, replace = false) => {
@@ -613,16 +470,12 @@ export function EndlessPuzzles(): React.ReactElement {
     );
 
     /**
-     * Shows the puzzle of a `next` response, or says why there is none. With `replace`, the
-     * puzzle takes the place of the history entry of the puzzle shown. A puzzle opened from
+     * Shows the puzzle of a `next` response, or says why there is none. A puzzle opened from
      * the address keeps its `routeKey` there; else the address gets the puzzle code.
      */
     const load = React.useCallback(
         (request: () => Promise<NextResponse>, replace = false, routeKey?: string) => {
             const token = ++loadTokenRef.current;
-            if (routeKey !== undefined) {
-                addressLoadRef.current = token;
-            }
             setLoadingNext(true);
             request()
                 .then((response) => {
@@ -659,9 +512,9 @@ export function EndlessPuzzles(): React.ReactElement {
                             code: response.code,
                             pathKey: routeKey ?? response.code,
                             review: false,
-                            casual: response.casual ?? null,
+                            casual: response.casual,
                             solvedAt: response.solved_at ?? null,
-                            servedElapsedMs: servedElapsed(response),
+                            startedAt: Date.now() - (response.elapsed_ms ?? 0),
                         }),
                         replace,
                     );
@@ -681,8 +534,7 @@ export function EndlessPuzzles(): React.ReactElement {
                     if (!currentRef.current) {
                         setPhase("error");
                     } else {
-                        // The old board is still up, for example after a void result or a
-                        // browser Back: put its key back in the address, and offer Next again.
+                        // The old board is still up: put its key back in the address.
                         const path = puzzlePath(currentRef.current.pathKey);
                         if (pathnameRef.current !== path) {
                             void navigateRef.current(path, { replace: true });
@@ -693,7 +545,6 @@ export function EndlessPuzzles(): React.ReactElement {
         [resetPuzzleState, setFromPuzzle, startPuzzle, destroyBoard],
     );
 
-    /** Shows the next puzzle. With `replace`, it takes the place of the puzzle shown in the history. */
     const loadNext = React.useCallback(
         (replace = false) =>
             load(() => fetchNext(preferences.get("endless-puzzles.difficulty")), replace),
@@ -725,8 +576,6 @@ export function EndlessPuzzles(): React.ReactElement {
                         id: detail.id,
                         revision: 0,
                         content: detail.content,
-                        rating: detail.rating,
-                        deviation: detail.deviation,
                         stars_average: detail.stars_average,
                     };
                     // Shown as stored, the same as on the moderator page.
@@ -738,7 +587,7 @@ export function EndlessPuzzles(): React.ReactElement {
                             review: true,
                             casual: null,
                             solvedAt: null,
-                            servedElapsedMs: null,
+                            startedAt: Date.now(),
                         }),
                     );
                 })
@@ -787,7 +636,6 @@ export function EndlessPuzzles(): React.ReactElement {
         controllerRef.current?.goban.setMoveTreeContainer(moveTreeContainerRef.current ?? null);
     }, []);
 
-    /** Keeps the marked stones on the board in step with the settings and the goal. */
     const shownController = controllerRef.current;
     React.useEffect(() => {
         const cur = currentRef.current;
@@ -798,10 +646,7 @@ export function EndlessPuzzles(): React.ReactElement {
         }
     }, [shownController, highlightStyle, highlightAlways, goalRevealed]);
 
-    /**
-     * After a wrong answer the board takes no moves, until the player goes back (Try again,
-     * Reset, or a move back in the tree) or starts explore mode.
-     */
+    /** After a wrong answer the board takes no moves until the player goes back or explores. */
     const boardLocked = feedback === "wrong" && !exploring;
     React.useEffect(() => {
         const div = gobanDivRef.current;
@@ -828,27 +673,31 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [destroyBoard]);
 
     /**
-     * Loads the puzzle of the address when it is not the one shown. When the address names
-     * the puzzle shown again, as after the browser's Back then Forward, the load of the
-     * address before it is canceled. Without a key in the address, the page plays on from /next, or
-     * puts the key of the puzzle shown back. The sign-in page at the end of the taster stays.
+     * Loads the puzzle of the address, until the address changes again: Back then Forward keeps
+     * the puzzle shown. Without a key in the address, the page plays on from /next, or puts the
+     * key of the puzzle shown back.
      */
     React.useEffect(() => {
         const shown = currentRef.current;
         if (puzzle_key === undefined) {
-            if (!shown) {
-                if (!tasterEndRef.current) {
-                    loadNext();
-                }
-            } else if (shown.pathKey !== null) {
+            if (shown?.pathKey) {
                 void navigate(puzzlePath(shown.pathKey), { replace: true });
+            } else if (!shown && !tasterEndRef.current) {
+                loadNext();
             }
-        } else if (puzzle_key !== shown?.pathKey) {
-            loadPuzzle(puzzle_key);
-        } else if (addressLoadRef.current === loadTokenRef.current) {
-            loadTokenRef.current++;
-            setLoadingNext(false);
+            return;
         }
+        if (puzzle_key === shown?.pathKey) {
+            return;
+        }
+        loadPuzzle(puzzle_key);
+        const token = loadTokenRef.current;
+        return () => {
+            if (token === loadTokenRef.current) {
+                loadTokenRef.current++;
+                setLoadingNext(false);
+            }
+        };
     }, [puzzle_key, loadNext, loadPuzzle, navigate]);
 
     const showHint = React.useCallback(() => {
@@ -878,10 +727,8 @@ export function EndlessPuzzles(): React.ReactElement {
     }, [buildBoard]);
 
     /**
-     * Leaves explore mode, back to the position and banner it started from. The board is
-     * built again from the puzzle, so the moves played while exploring leave its move tree,
-     * where the puzzle could play them as replies. The new board shows the zoomed area when
-     * zoom is on, unless the AI analysis zoomed out.
+     * Goes back to the position and banner that explore mode started from. The board is built
+     * again, because the puzzle could play the moves added while exploring as replies.
      */
     const leaveExploring = React.useCallback(() => {
         const exploringFrom = exploreRef.current;
@@ -901,12 +748,7 @@ export function EndlessPuzzles(): React.ReactElement {
         forceRender();
     }, [exploreRef, stopExploring, buildBoard]);
 
-    /**
-     * After a wrong answer, goes back to the position just before the wrong move, so the player
-     * tries that move again. When there is no such position, the puzzle starts over. In explore
-     * mode, it leaves explore mode first, so the AI analysis stops. A board the AI analysis
-     * zoomed out zooms back in.
-     */
+    /** Goes back to just before the wrong move, or to the start when there is none. */
     const tryAgain = React.useCallback(() => {
         const cur = currentRef.current;
         const zoomedOut = !!cur?.zoomedOut;
@@ -967,14 +809,10 @@ export function EndlessPuzzles(): React.ReactElement {
     const canMoveOn = (cur: Attempt | null): boolean =>
         phase === "finished" && !!cur && (cur.solved || cur.hintShown || result === null);
 
-    /**
-     * In review mode, and on a puzzle that is not rated, the player can go back to normal
-     * play at any time.
-     */
+    /** A puzzle that is not rated can be left at any time. */
     const canLeave = (cur: Attempt | null): boolean =>
         canMoveOn(cur) || !!cur?.review || (!!cur && cur.casual !== null);
 
-    /** Loads the next puzzle. Explore mode stays on until it is shown. */
     const next = () => {
         if (canLeave(currentRef.current) && !loadingNext) {
             loadNext();
@@ -985,11 +823,6 @@ export function EndlessPuzzles(): React.ReactElement {
     const exploreBounds = (cur: Attempt): GobanBounds | undefined =>
         zoom && !cur.zoomedOut ? cur.board.bounds : undefined;
 
-    /**
-     * Starts explore mode from the position on the board. It is offered after the result
-     * was sent, or from the start on a puzzle the player solved before, which is not rated.
-     * It counts as seeing the answer.
-     */
     const explore = () => {
         const cur = currentRef.current;
         const goban = controllerRef.current?.goban;
@@ -1017,10 +850,8 @@ export function EndlessPuzzles(): React.ReactElement {
     };
 
     /**
-     * Builds the board again for a changed transform, and plays the moves again, mapped by
-     * `remap`, to the position the player was at. In explore mode, the analysis starts again
-     * from the same positions. A reply of the puzzle that still waits is not played on the
-     * new board, so the player's move that it replies to is not played again.
+     * Builds the board again for a changed transform, and plays the moves, mapped by `remap`.
+     * The new board does not play a reply that still waits, so the move before it is left out.
      */
     const rebuildKeepingPlace = (cur: Attempt, remap: (moves: string) => string) => {
         const goban = controllerRef.current?.goban;
@@ -1076,7 +907,6 @@ export function EndlessPuzzles(): React.ReactElement {
         rebuildKeepingPlace(cur, (moves) => retransformMoves(moves, shown, before, after));
     };
 
-    /** Zooms in or out on the board as it is, so the position on it stays. */
     const toggleZoom = () => {
         const goban = controllerRef.current?.goban;
         const bounds = zoom ? undefined : currentRef.current?.board.bounds;
@@ -1094,13 +924,6 @@ export function EndlessPuzzles(): React.ReactElement {
         controllerRef.current?.goban.setLabelPosition(label_position);
     };
 
-    const changeDifficulty = (value: EndlessDifficulty) => {
-        setDifficulty(value);
-        if (phase === "empty" || phase === "missing" || phase === "error") {
-            loadNext();
-        }
-    };
-
     const difficultyChoice: PuzzleSettingsChoice<EndlessDifficulty> = {
         key: "difficulty",
         icon: "fa fa-signal",
@@ -1110,29 +933,50 @@ export function EndlessPuzzles(): React.ReactElement {
         onChange: setDifficulty,
     };
 
-    const controller = controllerRef.current;
-    const current = currentRef.current;
+    const highlightChoice: PuzzleSettingsChoice<GroupHighlightStyle> = {
+        key: "marked_stones_style",
+        icon: "fa fa-paint-brush",
+        label: pgettext("How the stones a puzzle is about are marked", "Marked stones"),
+        value: highlightStyle,
+        options: [
+            {
+                value: "outline",
+                label: pgettext("How the stones a puzzle is about are marked", "Outline"),
+            },
+            {
+                value: "fill",
+                label: pgettext("How the stones a puzzle is about are marked", "Highlight"),
+            },
+        ],
+        onChange: setHighlightStyle,
+    };
+
+    const highlightToggle: ToggleRow = {
+        key: "marked_stones_always",
+        icon: "fa fa-eye",
+        label: pgettext(
+            "Show the marks on the stones a puzzle is about all the time, not only on hover",
+            "Always show marked stones",
+        ),
+        checked: highlightAlways,
+        onChange: setHighlightAlways,
+    };
 
     if (
+        phase === "loading" ||
         phase === "empty" ||
         phase === "missing" ||
         phase === "sign-in" ||
-        phase === "error" ||
-        !controller ||
-        !current
+        phase === "error"
     ) {
         return (
             <EndlessPuzzlesStatusPage
-                status={
-                    phase === "playing" ||
-                    phase === "submitting" ||
-                    phase === "unsent" ||
-                    phase === "finished"
-                        ? "error"
-                        : phase
-                }
+                status={phase}
                 difficulty={difficulty}
-                onDifficultyChange={changeDifficulty}
+                onDifficultyChange={(value) => {
+                    setDifficulty(value);
+                    loadNext();
+                }}
                 showDifficulty={!user.anonymous}
                 busy={loadingNext}
                 onLoad={() => loadNext()}
@@ -1140,34 +984,24 @@ export function EndlessPuzzles(): React.ReactElement {
         );
     }
 
+    const controller = controllerRef.current;
+    const current = currentRef.current;
+    if (!controller || !current) {
+        return null;
+    }
+
     const goban = controller.goban;
-    const report = () => {
-        if (
-            current.code &&
-            currentRef.current === current &&
-            controllerRef.current === controller
-        ) {
-            openReport({
-                reported_endless_puzzle_code: current.code,
-                report_type: "endless_puzzle",
-                endless_puzzle_context: reportContext(current, goban.engine),
-            });
-        }
-    };
+    const { attemptId, code } = current;
     const finished = phase === "finished";
     const firstAnswer = current.review ? null : current.answer;
-    const hasAttempt = current.attemptId !== null;
     const movingOn = canMoveOn(current);
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
-    const canRate = hasAttempt && result !== null && offerNext;
+    const canRate = attemptId !== null && result !== null && offerNext;
     const canReset = !!goban.engine.cur_move?.parent;
     /** A puzzle the player solved before, not answered yet this time. */
     const solvedBefore = current.solvedAt !== null && phase === "playing";
-    // The AI server analyzes square boards only.
     const showExplore =
-        !user.anonymous &&
-        ((finished && (feedback !== null || exploring)) || solvedBefore) &&
-        current.puzzle.content.width === current.puzzle.content.height;
+        !user.anonymous && ((finished && (feedback !== null || exploring)) || solvedBefore);
 
     return (
         <GobanView controller={controller} className="EndlessPuzzles" hideSlider={!finished}>
@@ -1193,13 +1027,10 @@ export function EndlessPuzzles(): React.ReactElement {
                     onToggleTransformColor={() => toggleTransform("transform_color")}
                     onToggleZoom={toggleZoom}
                     onCoordinatesChange={setLabelPosition}
-                    choices={user.anonymous ? [] : [difficultyChoice]}
-                    marked_stones={{
-                        style: highlightStyle,
-                        always: highlightAlways,
-                        onStyleChange: setHighlightStyle,
-                        onAlwaysChange: setHighlightAlways,
-                    }}
+                    choices={
+                        user.anonymous ? [highlightChoice] : [difficultyChoice, highlightChoice]
+                    }
+                    toggles={[highlightToggle]}
                 />
             </GobanView.Tab>
 
@@ -1244,9 +1075,10 @@ export function EndlessPuzzles(): React.ReactElement {
                                         )}
                                     </div>
                                 ) : (
-                                    rating && (
+                                    rating &&
+                                    stats && (
                                         <EndlessPuzzleStats
-                                            stats={stats ?? NO_STATS}
+                                            stats={stats}
                                             rating={rating.rating}
                                             deviation={rating.deviation}
                                             change={statsChange}
@@ -1387,14 +1219,25 @@ export function EndlessPuzzles(): React.ReactElement {
                 onClick={next}
             />
 
-            {hasAttempt && current.code !== null && (
+            {attemptId !== null && code !== null && (
                 <GobanView.Tab
                     id="puzzle-report"
                     icon="flag"
                     type="action"
                     align="right"
                     title={pgettext("Report an endless puzzle", "Report")}
-                    onClick={report}
+                    onClick={() =>
+                        openReport({
+                            reported_endless_puzzle_code: code,
+                            report_type: "endless_puzzle",
+                            endless_puzzle_context: reportContext(
+                                attemptId,
+                                current.puzzle.revision,
+                                current.transform,
+                                goban.engine,
+                            ),
+                        })
+                    }
                 />
             )}
         </GobanView>

@@ -89,23 +89,11 @@ export interface EndlessPuzzleReportContext {
         flip_y: boolean;
         swap_colors: boolean;
     };
-    viewed_moves?: EndlessPuzzleReportMove[];
+    viewed_moves: EndlessPuzzleReportMove[];
 }
 
-function puzzleAttachment(context?: EndlessPuzzleReportContext): string {
-    if (!context) {
-        return pgettext(
-            "Report an endless puzzle",
-            "This report includes only the puzzle code and your note. You can describe the position below.",
-        );
-    }
-    if (!context.viewed_moves) {
-        return pgettext(
-            "Report an endless puzzle",
-            "This report includes the puzzle version and board orientation. No moves are attached. You can describe the line below.",
-        );
-    }
-    return context.viewed_moves.length === 0
+function puzzleAttachment({ viewed_moves }: EndlessPuzzleReportContext): string {
+    return viewed_moves.length === 0
         ? pgettext("Report an endless puzzle", "This report includes the starting position.")
         : pgettext(
               "Report an endless puzzle",
@@ -120,6 +108,7 @@ interface ReportProperties {
     reported_review_id?: number;
     /** The puzzle code that opens the reported endless puzzle. */
     reported_endless_puzzle_code?: string;
+    /** Always given with the puzzle code. */
     endless_puzzle_context?: EndlessPuzzleReportContext;
     report_type?: ReportType;
     reported_conversation?: ReportedConversation;
@@ -295,13 +284,8 @@ export function Report(props: ReportProperties): React.ReactElement {
         .filter((x) => has_moderator_powers || !x.cm_only)
         // malicious_report is offered only while viewing a score-cheating report
         .filter((x) => x.type !== "malicious_report" || source_report_type === "score_cheating")
-        // endless_puzzle is offered only when a puzzle is being reported, and a puzzle
-        // with no player is reported only as a puzzle
-        .filter((x) =>
-            reported_endless_puzzle_code === undefined
-                ? x.type !== "endless_puzzle"
-                : x.type === "endless_puzzle" || !!reported_user_id,
-        )
+        // a puzzle is reported only as a puzzle, and nothing else is
+        .filter((x) => (x.type === "endless_puzzle") === !!reported_endless_puzzle_code)
         .filter((x) => !isSandbaggingReportType(x.type) || x.type === sandbagging_type);
 
     // A type the dialog does not offer counts as no selection, whether a caller
@@ -435,10 +419,8 @@ export function Report(props: ReportProperties): React.ReactElement {
             reported_game_id: game_id,
             reported_review_id: review_id,
             reported_endless_puzzle_code,
+            endless_puzzle_context,
         };
-        if (report_type === "endless_puzzle" && endless_puzzle_context) {
-            payload.endless_puzzle_context = endless_puzzle_context;
-        }
         if (report_type === "malicious_report" && source_report_url_ref.current) {
             payload.url = source_report_url_ref.current;
         }
@@ -556,7 +538,7 @@ export function Report(props: ReportProperties): React.ReactElement {
                 </select>
                 <div className="report-category-description">
                     {category?.description}
-                    {category?.type === "endless_puzzle" && (
+                    {category && endless_puzzle_context && (
                         <div id={attachmentId}>{puzzleAttachment(endless_puzzle_context)}</div>
                     )}
                 </div>
@@ -570,9 +552,7 @@ export function Report(props: ReportProperties): React.ReactElement {
                     )}
                     <textarea
                         className="notes"
-                        aria-describedby={
-                            category.type === "endless_puzzle" ? attachmentId : undefined
-                        }
+                        aria-describedby={endless_puzzle_context && attachmentId}
                         value={note}
                         onChange={(ev) => set_note(ev.target.value)}
                         placeholder={

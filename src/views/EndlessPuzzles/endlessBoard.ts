@@ -19,26 +19,26 @@ import {
     decodeMoves,
     encodeMoves,
     GobanBounds,
+    GobanEngine,
     GobanRenderer,
     GobanRendererConfig,
     GroupHighlight,
     GroupHighlightStyle,
     MoveTree,
-    PuzzleConfig,
 } from "goban";
 import { dup } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
+import type { EndlessPuzzleReportContext } from "@/components/Report";
 import { EndlessBoard, EndlessPuzzle, splitContent, untransformMoves } from "@/lib/endless_puzzles";
 import { puzzlePlayConfig } from "@/views/Puzzle/PuzzleEditing";
 import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 
 function transformPacked(
     transform: PuzzleTransform,
-    puzzle: PuzzleConfig,
+    puzzle: EndlessBoard["puzzle"],
     moves: string,
-    width: number,
-    height: number,
 ): string {
+    const { width, height } = puzzle;
     return encodeMoves(
         transform.transformCoordinates(puzzle, decodeMoves(moves, width, height), width, height),
     );
@@ -51,13 +51,10 @@ export function retransformMoves(
     from: TransformSettings,
     to: TransformSettings,
 ): string {
-    const { width, height } = board.puzzle;
     return transformPacked(
         new PuzzleTransform(to),
         board.puzzle,
-        untransformMoves(moves, from, width),
-        width,
-        height,
+        untransformMoves(moves, from, board.puzzle.width),
     );
 }
 
@@ -71,18 +68,15 @@ export function playMoves(goban: GobanRenderer, moves: string): MoveTree {
     return engine.cur_move;
 }
 
-/** Maps the served crop onto the board as shown. */
 function transformBounds(
     transform: PuzzleTransform,
-    puzzle: PuzzleConfig,
+    puzzle: EndlessBoard["puzzle"],
     bounds: GobanBounds,
-    width: number,
-    height: number,
 ): GobanBounds {
     const a = { x: bounds.left, y: bounds.top };
     const b = { x: bounds.right, y: bounds.bottom };
-    transform.transformCoordinate(puzzle, a, width, height);
-    transform.transformCoordinate(puzzle, b, width, height);
+    transform.transformCoordinate(puzzle, a, puzzle.width, puzzle.height);
+    transform.transformCoordinate(puzzle, b, puzzle.width, puzzle.height);
     return {
         left: Math.min(a.x, b.x),
         right: Math.max(a.x, b.x),
@@ -92,24 +86,54 @@ function transformBounds(
 }
 
 /** The served puzzle, its marks and its crop, as shown with the transform applied. */
-export function transformedBoard(puzzle: EndlessPuzzle, settings: TransformSettings): EndlessBoard {
-    const { width, height } = puzzle.content;
-    const board = splitContent(puzzle.content);
+export function transformedBoard(
+    { content }: EndlessPuzzle,
+    settings: TransformSettings,
+): EndlessBoard {
+    const { puzzle, marks, groups, bounds } = splitContent(content);
     const transform = new PuzzleTransform(settings);
-    transform.transformPuzzle(board.puzzle);
-    const transformed = <T extends Record<string, string | undefined>>(packed: T): T =>
-        Object.fromEntries(
-            Object.entries(packed).map(([key, moves]) => [
-                key,
-                transformPacked(transform, board.puzzle, moves ?? "", width, height),
-            ]),
-        ) as T;
+    transform.transformPuzzle(puzzle);
+    const shown = (moves?: string) => moves && transformPacked(transform, puzzle, moves);
     return {
-        puzzle: board.puzzle,
-        marks: transformed(board.marks),
-        groups: transformed(board.groups),
-        bounds:
-            board.bounds && transformBounds(transform, board.puzzle, board.bounds, width, height),
+        puzzle,
+        marks: { circle: shown(marks.circle) },
+        groups: { target: shown(groups.target), rival: shown(groups.rival) },
+        bounds: bounds && transformBounds(transform, puzzle, bounds),
+    };
+}
+
+/** What a report says about the position on the board, in the orientation of the server. */
+export function reportContext(
+    attempt_id: number,
+    revision: number,
+    settings: TransformSettings,
+    { cur_move, width, height }: GobanEngine,
+): EndlessPuzzleReportContext {
+    const line: MoveTree[] = [];
+    for (let node = cur_move; node.parent; node = node.parent) {
+        line.unshift(node);
+    }
+    // Encodes only the coordinates, as goban writes an edited move in another format.
+    const moves = untransformMoves(
+        encodeMoves(line.map(({ x, y }) => ({ x, y }))),
+        settings,
+        width,
+    );
+    const black = settings.transform_color ? 2 : 1;
+    return {
+        attempt_id,
+        revision,
+        transform: {
+            transpose: settings.transform_x,
+            flip_x: settings.transform_h,
+            flip_y: settings.transform_v,
+            swap_colors: settings.transform_color,
+        },
+        viewed_moves: decodeMoves(moves, width, height).map(({ x, y }, i) => ({
+            x,
+            y,
+            color: line[i].player === black ? "black" : "white",
+        })),
     };
 }
 
@@ -128,10 +152,7 @@ export function groupHighlights(
     });
 }
 
-/**
- * The goban config to play `board`, with the marked stones from the preferences. The board
- * shows the zoomed area when zoom is on, unless `zoomedOut`.
- */
+/** The goban config to play `board`, zoomed and with the marked stones as the preferences say. */
 export function gobanConfig(
     board: EndlessBoard,
     board_div: HTMLDivElement,
