@@ -15,97 +15,61 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+import { EventEmitter } from "eventemitter3";
 import type { GobanRenderer } from "goban";
 import * as data from "@/lib/data";
 import { ai_socket } from "@/lib/sockets";
-import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
+import { ExploreAnalysis } from "./ExploreAnalysis";
 
 jest.mock("@/lib/sockets", () => {
     const { EventEmitter: MockEventEmitter } = jest.requireActual("eventemitter3");
-    return {
-        ...jest.requireActual("@/lib/sockets"),
-        ai_socket: Object.assign(new MockEventEmitter(), {
-            connected: true,
-            send: jest.fn(),
-            sendPromise: jest.fn(),
-        }),
-    };
+    const ai_socket = Object.assign(new MockEventEmitter(), {
+        connected: true,
+        send: jest.fn(),
+        sendPromise: jest.fn(),
+    });
+    return { ...jest.requireActual("@/lib/sockets"), ai_socket };
 });
 
-jest.mock("@/components/AIReview/positionAnalysis", () => ({
-    ...jest.requireActual("@/components/AIReview/positionAnalysis"),
-    drawAnalysis: jest.fn(),
-    clearAnalysis: jest.fn(),
-}));
+const socket = ai_socket as unknown as EventEmitter & { send: jest.Mock; sendPromise: jest.Mock };
 
-type Listener = () => void;
+/** A position whose board string is `id`. */
+const position = (id: number) => ({
+    move_number: 1,
+    state: { board: [[id]], player: 2 },
+    clearAIMarks() {},
+});
 
-const mockSendPromise = ai_socket.sendPromise as unknown as jest.Mock;
-const channels = ai_socket as unknown as { emit(channel: string, data: unknown): void };
+const mockGoban = () =>
+    Object.assign(new EventEmitter(), {
+        engine: { cur_move: position(1), move_tree: { traverse() {} }, width: 1, height: 1 },
+        setHeatmap() {},
+        setColoredCircles() {},
+        redraw() {},
+    });
 
-/** A position on a 2x2 board, with one stone at the `stone`th point. */
-function position(stone: number) {
-    const board = [0, 1].map((y) => [0, 1].map((x) => (y * 2 + x === stone ? 1 : 0)));
-    return {
-        move_number: 1,
-        parent: null,
-        state: { board, player: 2, black_prisoners: 0, white_prisoners: 0 },
-        clearAIMarks() {},
-        toJGOFMove: () => ({ x: 0, y: 0 }),
-    };
-}
-
-const A = position(0);
-const B = position(1);
-const boardString = (pos: typeof A) => pos.state.board.flat().join("");
-
-class MockGoban {
-    listeners: Listener[] = [];
-    engine = {
-        cur_move: A,
-        move_tree: { traverse() {} },
-        rules: "japanese",
-        komi: 0,
-        width: 2,
-        height: 2,
-    };
-    on(_event: string, listener: Listener) {
-        this.listeners.push(listener);
-    }
-    off(_event: string, listener: Listener) {
-        this.listeners = this.listeners.filter((l) => l !== listener);
-    }
-    setHeatmap() {}
-    setColoredCircles() {}
-    setBounds() {}
-    redraw() {}
-}
-
-/** The searches asked for: the position of each, and a function that settles it. */
-let searches: Array<{
-    board_string: string;
-    resolve: (value: unknown) => void;
-    reject: (error: unknown) => void;
-}>;
-let goban: MockGoban;
-let states: ExploreState[];
+/** The positions asked for, and the functions that settle each request. */
+let requested: string[];
+let replies: Array<{ resolve: (value: unknown) => void; reject: (error: Error) => void }>;
+let goban: ReturnType<typeof mockGoban>;
+let onState: jest.Mock;
 let analysis: ExploreAnalysis;
+let channel_id: string;
 
 beforeEach(() => {
     jest.useFakeTimers();
     jest.spyOn(console, "error").mockImplementation(() => undefined);
-    searches = [];
-    mockSendPromise
-        .mockReset()
-        .mockImplementation(
-            (_command: string, { board_string }: { board_string: string }) =>
-                new Promise((resolve, reject) => searches.push({ board_string, resolve, reject })),
-        );
-    goban = new MockGoban();
-    states = [];
-    analysis = new ExploreAnalysis(goban as unknown as GobanRenderer, "key", undefined, (state) =>
-        states.push(state),
-    );
+    requested = [];
+    replies = [];
+    socket.send.mockReset();
+    socket.sendPromise.mockReset().mockImplementation((_command, { board_string }) => {
+        requested.push(board_string);
+        return new Promise((resolve, reject) => replies.push({ resolve, reject }));
+    });
+    goban = mockGoban();
+    onState = jest.fn();
+    analysis = new ExploreAnalysis(goban as unknown as GobanRenderer, "key", undefined, onState);
+    channel_id = socket.send.mock.calls[0][1].channel_id;
 });
 
 afterEach(() => {
@@ -114,112 +78,100 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-/** Shows `pos` on the board and waits for the request it may send. */
-async function goTo(pos: typeof A) {
-    goban.engine.cur_move = pos;
-    goban.listeners.forEach((listener) => listener());
-    await jest.advanceTimersByTimeAsync(100);
+const settle = () => jest.advanceTimersByTimeAsync(1000);
+const status = () => onState.mock.lastCall[0].status;
+
+async function goTo(id: number) {
+    goban.engine.cur_move = position(id);
+    goban.emit("cur_move");
+    await settle();
 }
 
-/** Sends the analysis of `pos` on the channel. */
-function sendAnalysis(pos: typeof A, intermediate: boolean) {
-    const channel_id = mockSendPromise.mock.calls[0][1].channel_id as string;
-    channels.emit(channel_id, {
-        board_string: boardString(pos),
-        intermediate,
-        final: !intermediate,
-        analysis: { score: 0, win_rate: 0.5, branches: [] },
-    });
+function sendResult(id: number, intermediate: boolean) {
+    const result = { score: 0, win_rate: 0.5, branches: [] };
+    socket.emit(channel_id, { board_string: `${id}`, intermediate, analysis: result });
 }
 
-const requested = () => searches.map((s) => s.board_string);
-
-test("a position whose search was canceled is searched again when the board shows it again", async () => {
-    expect(requested()).toEqual([boardString(A)]);
-    await goTo(B);
-    searches[0].reject(new Error("No data"));
-    await jest.advanceTimersByTimeAsync(0);
-
-    await goTo(A);
-
-    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
-    expect(states[states.length - 1]).toEqual({ status: "analyzing" });
+test("a final result is kept and not asked for again", async () => {
+    sendResult(1, false);
+    replies[0].resolve({});
+    await goTo(2);
+    await goTo(1);
+    expect(requested).toEqual(["1", "2"]);
+    expect(status()).toBe("ready");
 });
 
-test("a search canceled while the board is back at its position is asked again", async () => {
-    await goTo(B);
-    await goTo(A);
-    expect(requested()).toEqual([boardString(A), boardString(B)]);
-
-    searches[0].reject(new Error("No data"));
-    await jest.advanceTimersByTimeAsync(0);
-
-    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
+test("a position with only an intermediate result is asked for again on a later visit", async () => {
+    sendResult(1, true);
+    await goTo(2);
+    await goTo(1);
+    expect(requested).toEqual(["1", "2", "1"]);
 });
 
-test("a position with only an intermediate result is searched again on a later visit", async () => {
-    sendAnalysis(A, true);
-    await goTo(B);
-    searches[0].reject(new Error("No data"));
-    await jest.advanceTimersByTimeAsync(0);
+test("a late reply to an older request does not disturb the current one", async () => {
+    await goTo(2);
+    await goTo(1);
+    replies[0].reject(new Error("No data"));
+    await settle();
+    expect(status()).toBe("analyzing");
 
-    await goTo(A);
+    await goTo(1);
+    expect(requested).toEqual(["1", "2", "1"]);
 
-    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
+    sendResult(2, false);
+    await goTo(2);
+    expect(requested).toEqual(["1", "2", "1"]);
+    expect(status()).toBe("ready");
 });
 
-test("a failed search is asked again on a later visit", async () => {
-    searches[0].reject(new Error("busy"));
-    await jest.advanceTimersByTimeAsync(0);
-    expect(states[states.length - 1]).toEqual({ status: "failed" });
-    await goTo(B);
+test.each([
+    ["refused", () => replies[0].resolve(null)],
+    ["failed", () => replies[0].reject(new Error("busy"))],
+])("a %s position is asked for again only on a later visit", async (_name, end) => {
+    end();
+    await settle();
+    expect(requested).toEqual(["1"]);
+    expect(status()).toBe("failed");
 
-    await goTo(A);
-
-    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
-    expect(states[states.length - 1]).toEqual({ status: "analyzing" });
+    await goTo(2);
+    await goTo(1);
+    expect(requested).toEqual(["1", "2", "1"]);
+    expect(status()).toBe("analyzing");
 });
 
-test("a position with a final result, or a search in progress, is not searched again", async () => {
-    sendAnalysis(A, false);
-    searches[0].resolve({});
-    await goTo(B);
-    await goTo(A);
-    await goTo(B);
-
-    expect(requested()).toEqual([boardString(A), boardString(B)]);
+test("a new token subscribes and asks for a refused position again", async () => {
+    replies[0].resolve(null);
+    await settle();
+    socket.send.mockClear();
+    data.set("config.user_jwt", "new");
+    await settle();
+    expect(socket.send).toHaveBeenCalledWith("ai-analyze-subscribe", { channel_id });
+    expect(requested).toEqual(["1", "1"]);
+    expect(status()).toBe("analyzing");
 });
 
-test("a refused search fails and is not asked again while the board stays at its position", async () => {
-    searches[0].resolve(null);
-    await jest.advanceTimersByTimeAsync(1000);
+test("a reconnect asks again for a position whose request was lost or refused", async () => {
+    socket.emit("disconnect");
+    socket.emit("connect");
+    await settle();
+    expect(requested).toEqual(["1", "1"]);
 
-    expect(requested()).toEqual([boardString(A)]);
-    expect(states[states.length - 1]).toEqual({ status: "failed" });
+    replies[1].resolve(null);
+    await settle();
+    socket.emit("disconnect");
+    socket.emit("connect");
+    await settle();
+    expect(requested).toEqual(["1", "1", "1"]);
+    expect(status()).toBe("analyzing");
 });
 
-test("a search refused after the board came back to its position is asked once more", async () => {
-    await goTo(B);
-    await goTo(A);
-    searches[0].resolve(null);
-    await jest.advanceTimersByTimeAsync(0);
-    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
+test("stop unsubscribes and reports nothing more", async () => {
+    analysis.stop();
+    onState.mockClear();
+    expect(socket.send).toHaveBeenLastCalledWith("ai-analyze-unsubscribe", { channel_id });
+    expect([...socket.eventNames(), ...goban.eventNames()]).toEqual([]);
 
-    searches[2].resolve(null);
-    await jest.advanceTimersByTimeAsync(1000);
-
-    expect(requested()).toEqual([boardString(A), boardString(B), boardString(A)]);
-    expect(states[states.length - 1]).toEqual({ status: "failed" });
-});
-
-test("a refused search is asked again after the user signs in", async () => {
-    searches[0].resolve(null);
-    await jest.advanceTimersByTimeAsync(0);
-    expect(requested()).toEqual([boardString(A)]);
-
-    data.set("config.user_jwt", "signed-in");
-    await jest.advanceTimersByTimeAsync(0);
-
-    expect(requested()).toEqual([boardString(A), boardString(A)]);
-    expect(states[states.length - 1]).toEqual({ status: "analyzing" });
+    replies[0].resolve(null);
+    await settle();
+    expect(onState).not.toHaveBeenCalled();
 });

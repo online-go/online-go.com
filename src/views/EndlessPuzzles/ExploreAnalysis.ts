@@ -66,11 +66,10 @@ function outside(bounds: GobanBounds, { x, y }: JGOFMove): boolean {
 export class ExploreAnalysis {
     private readonly channel_id: string;
     private readonly cache = new Map<string, PositionAnalysisData>();
-    /** Positions with a search in progress on this connection. */
-    private readonly searching = new Set<string>();
-    /** Positions the board showed again while their search was in progress. */
-    private readonly asked_again = new Set<string>();
-    private readonly failed = new Set<string>();
+    /** The newest request, until it settles. Replies to older ones do not change the state. */
+    private live: { board_string: string } | null = null;
+    /** The AI server did not analyze the position on the board. */
+    private failed = false;
     private request_timer: ReturnType<typeof setTimeout> | null = null;
     private frame: number | null = null;
     private stopped = false;
@@ -93,14 +92,12 @@ export class ExploreAnalysis {
     ) {
         this.channel_id = `ai-position-analysis-stream-endless-${channelKey}-${uuid()}`;
         channels.on(this.channel_id, this.onData);
-        ai_socket.on("connect", this.onConnect);
+        ai_socket.on("connect", this.onAuthenticate);
         ai_socket.on("disconnect", this.onDisconnect);
         goban.on("cur_move", this.onMove);
-        data.watch("config.user_jwt", this.onSignIn, false, true);
+        data.watch("config.user_jwt", this.onAuthenticate, false, true);
 
-        if (ai_socket.connected) {
-            this.subscribe();
-        }
+        this.subscribe();
         this.show();
     }
 
@@ -120,6 +117,7 @@ export class ExploreAnalysis {
             return;
         }
         this.stopped = true;
+        this.live = null;
         if (this.request_timer !== null) {
             clearTimeout(this.request_timer);
         }
@@ -127,10 +125,10 @@ export class ExploreAnalysis {
             cancelAnimationFrame(this.frame);
         }
         channels.off(this.channel_id, this.onData);
-        ai_socket.off("connect", this.onConnect);
+        ai_socket.off("connect", this.onAuthenticate);
         ai_socket.off("disconnect", this.onDisconnect);
         this.goban.off("cur_move", this.onMove);
-        data.unwatch("config.user_jwt", this.onSignIn);
+        data.unwatch("config.user_jwt", this.onAuthenticate);
         if (ai_socket.connected) {
             ai_socket.send("ai-analyze-unsubscribe", { channel_id: this.channel_id });
         }
@@ -142,41 +140,35 @@ export class ExploreAnalysis {
     }
 
     private subscribe(): void {
-        ai_socket.send("ai-analyze-subscribe", { channel_id: this.channel_id });
-        this.request();
+        if (ai_socket.connected) {
+            ai_socket.send("ai-analyze-subscribe", { channel_id: this.channel_id });
+            this.request();
+        }
     }
 
-    private onConnect = (): void => {
-        this.searching.clear();
-        this.asked_again.clear();
-        this.failed.clear();
-        // The socket authenticates on connect; subscribe after that.
+    /**
+     * The AI socket sends the user's token when it connects and when the token changes. The
+     * server refuses subscriptions and searches until it has verified the token, so wait a
+     * frame before sending them.
+     */
+    private onAuthenticate = (): void => {
         requestAnimationFrame(() => {
             if (!this.stopped) {
+                this.failed = false;
                 this.subscribe();
                 this.show();
             }
         });
     };
 
-    /**
-     * The AI socket authenticates again when the user's token changes. A search refused
-     * before that, such as one sent as a guest while the page signed in, can now succeed.
-     */
-    private onSignIn = (): void => {
-        if (this.stopped) {
-            return;
-        }
-        this.failed.clear();
-        this.request();
-        this.show();
-    };
-
     private onDisconnect = (): void => {
+        // The socket never settles a request whose connection closed.
+        this.live = null;
         this.show();
     };
 
     private onMove = (): void => {
+        this.failed = false;
         // Goban redraws the marks of the move after this event, so draw on the next frame.
         if (this.frame === null) {
             this.frame = requestAnimationFrame(() => {
@@ -194,38 +186,36 @@ export class ExploreAnalysis {
     };
 
     private onData = (data: PositionAnalysisData | null): void => {
-        if (this.stopped || !data?.analysis) {
+        if (!data?.analysis) {
             return;
         }
         this.cache.set(data.board_string, data);
-        if (data.board_string === stringifyBoardState(this.goban.engine.cur_move)) {
+        if (this.isShown(data.board_string)) {
             this.show();
         }
     };
 
+    private isShown(board_string: string): boolean {
+        return board_string === stringifyBoardState(this.goban.engine.cur_move);
+    }
+
     /**
      * Asks for the analysis of the position on the board, unless its final analysis is known
-     * or a search of it is in progress.
+     * or the live request is for it.
      */
     private request(): void {
-        if (this.stopped || !ai_socket.connected) {
+        if (!ai_socket.connected) {
             return;
         }
         const engine = this.goban.engine;
         let move = engine.cur_move;
         const board_string = stringifyBoardState(move);
         const known = this.cache.get(board_string);
-        if (known && !known.intermediate) {
+        if ((known && !known.intermediate) || this.live?.board_string === board_string) {
             return;
         }
-        if (this.searching.has(board_string)) {
-            this.asked_again.add(board_string);
-            return;
-        }
-        this.searching.add(board_string);
-        if (this.failed.delete(board_string)) {
-            this.show();
-        }
+        const request = { board_string };
+        this.live = request;
 
         /* Like the AI demo review: the position up to 2 moves back, and the moves from
          * there, so the AI does not suggest a move that repeats the board. */
@@ -250,56 +240,25 @@ export class ExploreAnalysis {
                 player: move.state.player,
                 moves,
             })
-            .then((response: PositionAnalysisData | null | undefined) => {
-                this.searching.delete(board_string);
-                if (response?.analysis) {
-                    this.onData({ ...response, board_string });
-                } else {
-                    // The server refused the position, for example for a guest.
-                    this.fail(board_string);
+            .catch((error: unknown) => console.error("ai-analyze-position error", error))
+            .finally(() => {
+                if (this.live !== request) {
+                    return;
                 }
-                this.askAgainIfShown(board_string);
-            })
-            .catch((error: unknown) => {
-                // The server cancels a search when this connection asks for another position.
-                this.searching.delete(board_string);
-                console.error("ai-analyze-position error", error);
-                this.fail(board_string);
-                this.askAgainIfShown(board_string);
+                this.live = null;
+                // The results come on the channel, before this reply. A refusal has no results.
+                if (this.isShown(board_string) && !this.cache.has(board_string)) {
+                    this.failed = true;
+                    this.show();
+                }
             });
-    }
-
-    /**
-     * Asks again for a position the board showed again while its search was in progress,
-     * if the board still shows it. Each visit gives at most one more request.
-     */
-    private askAgainIfShown(board_string: string): void {
-        if (
-            this.asked_again.delete(board_string) &&
-            !this.stopped &&
-            board_string === stringifyBoardState(this.goban.engine.cur_move)
-        ) {
-            this.request();
-        }
-    }
-
-    private fail(board_string: string): void {
-        if (this.stopped || this.cache.has(board_string)) {
-            return;
-        }
-        this.failed.add(board_string);
-        this.show();
     }
 
     /** Draws what is known about the position on the board and reports the state. */
     private show(): void {
-        if (this.stopped) {
-            return;
-        }
         const goban = this.goban;
         const cur_move = goban.engine.cur_move;
-        const board_string = stringifyBoardState(cur_move);
-        const data = this.cache.get(board_string);
+        const data = this.cache.get(stringifyBoardState(cur_move));
 
         cur_move.clearAIMarks();
         clearAnalysis(goban);
@@ -308,7 +267,7 @@ export class ExploreAnalysis {
             this.onState({
                 status: !ai_socket.connected
                     ? "disconnected"
-                    : this.failed.has(board_string)
+                    : this.failed
                       ? "failed"
                       : "analyzing",
             });
