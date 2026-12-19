@@ -444,7 +444,10 @@ export function NavBar(): React.ReactElement {
                             )}
                             {showEndlessModeration && (
                                 <MenuLink
-                                    title={_("Endless Puzzles")}
+                                    title={pgettext(
+                                        "Navigation menu link to the endless puzzle moderation page",
+                                        "Endless Puzzle Admin",
+                                    )}
                                     to="/moderator/endless-puzzles"
                                     icon={<i className="fa fa-puzzle-piece" />}
                                 />
