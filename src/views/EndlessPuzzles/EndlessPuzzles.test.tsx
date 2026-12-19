@@ -1459,9 +1459,19 @@ describe("changing the layout keeps the position on the board", () => {
     test("exploring continues on the flipped board", async () => {
         await miss();
         click("Explore answer");
+        const { engine } = lastGoban();
+        engine.cur_move = { ...engine.cur_move, getMoveStringToThisPoint: () => "ccbbdd" };
         mockAiSend.mockClear();
 
         flipHorizontally();
+        expect(mockGobans).toHaveLength(2);
+        const answer = [
+            [6, 2],
+            [7, 1],
+        ];
+        // The position to go back to is played first, then the one explored.
+        expect(placed()).toEqual([...answer, ...answer, [5, 3]]);
+        expect(screen.getByText("Incorrect")).toBeInTheDocument();
         expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
         expect(button("Stop exploring")).toBeInTheDocument();
         expect(aiMessages()).toContain("ai-analyze-subscribe");
