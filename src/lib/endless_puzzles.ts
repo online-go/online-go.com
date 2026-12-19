@@ -193,17 +193,17 @@ export function bonusExplanation(kind: EndlessBonusKind): string {
         case "base":
             return pgettext(
                 "Endless puzzles: how the Solution points are earned",
-                "Base of 15 points for solving the puzzle first-try. Scaled by a factor of 1.25 per 65 rating points difference.",
+                "15 points for solving the puzzle first-try, scaled by a factor of 1.25 per 65 rating points difference.",
             );
         case "run_bonus":
             return pgettext(
                 "Endless puzzles: how the Streak points are earned",
-                "Get an additional 3-7 x your current streak in points, depending on the relative puzzle difficulty",
+                "A bonus 3-7 x your current streak in points, depending on the relative puzzle difficulty",
             );
         case "speed_bonus":
             return pgettext(
                 "Endless puzzles: how the Speed points are earned",
-                "Get up to 15 extra points for solving the puzzle fast",
+                "Up to 15 extra points for solving the puzzle fast",
             );
         case "best_run_bonus":
             return pgettext(
@@ -223,12 +223,12 @@ export function bonusExplanation(kind: EndlessBonusKind): string {
         case "retry_bonus":
             return pgettext(
                 "Endless puzzles: how the Retry points are earned",
-                "10 points, once, for solving it after a rated miss without hints, the move tree, AI or Explore.",
+                "10 points for solving a puzzle after an incorrect answer without using hints",
             );
         case "stars_bonus":
             return pgettext(
                 "Endless puzzles: how the Puzzle rated points are earned",
-                "5 points for your first star rating of this puzzle, in rated play.",
+                "5 points for rating the puzzle",
             );
     }
 }
