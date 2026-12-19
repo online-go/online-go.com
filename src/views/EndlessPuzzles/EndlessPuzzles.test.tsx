@@ -1631,6 +1631,9 @@ test("Report does not treat missing root and current nodes as the starting posit
     const { engine } = lastGoban();
     Reflect.deleteProperty(engine, "move_tree");
     Reflect.deleteProperty(engine, "cur_move");
+    // Render the page without the nodes. The "update" event would also clear the hint marks.
+    act(() => data.set("user", { ...TEST_USER }));
+    expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
     openPuzzleReport();
     await submitPuzzleReport(reportContext);
 });

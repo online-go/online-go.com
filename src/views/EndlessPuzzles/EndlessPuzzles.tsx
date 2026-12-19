@@ -1160,7 +1160,7 @@ export function EndlessPuzzles(): React.ReactElement {
     const movingOn = canMoveOn(current);
     const offerNext = movingOn && (feedback !== "wrong" || exploring);
     const canRate = hasAttempt && result !== null && offerNext;
-    const atStart = !goban.engine.cur_move.parent;
+    const canReset = !!goban.engine.cur_move?.parent;
     /** A puzzle the player solved before, not answered yet this time. */
     const solvedBefore = current.solvedAt !== null && phase === "playing";
     // The AI server analyzes square boards only.
@@ -1366,7 +1366,7 @@ export function EndlessPuzzles(): React.ReactElement {
                 onClick={showHint}
             />
 
-            {!atStart && (
+            {canReset && (
                 <GobanView.Tab
                     id="puzzle-reset"
                     icon="refresh"
