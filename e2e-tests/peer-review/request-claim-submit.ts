@@ -24,7 +24,11 @@ import type { CreateContextOptions } from "@helpers";
 import { BrowserContext, expect } from "@playwright/test";
 import { load } from "@helpers";
 import { expectOGSClickableByName } from "@helpers/matchers";
-import { assertNotificationIndicatorActive, setupSeededUser } from "@helpers/user-utils";
+import {
+    assertNotificationIndicatorActive,
+    setStartingRank,
+    setupSeededUser,
+} from "@helpers/user-utils";
 import { playFinishedGame, requestPeerReview } from "@helpers/peer-review-utils";
 
 export const requestClaimSubmitTest = async ({
@@ -36,6 +40,9 @@ export const requestClaimSubmitTest = async ({
         createContext,
         "prLoop",
     );
+    // The queue shows only the first 200 requests, strongest requester first, and interrupted runs
+    // leave requests open. A stronger requester sorts before those leftovers.
+    await setStartingRank(requesterPage.context(), "intermediate");
     await requestPeerReview(requesterPage);
 
     const { userPage: reviewerPage } = await setupSeededUser(
