@@ -74,9 +74,11 @@
      */
     --z-goban-grid-layer: 5;
     --z-goban-grid-background-layer: 8;
+    --z-goban-group-highlight-fill-layer: 9;
     --z-goban-shadow-layer: 10;
     --z-goban-crosshair-layer: 15;
     --z-goban-stone-layer: 20;
+    --z-goban-group-highlight-layer: 21;
     --z-goban-pen-layer: 30;
     --z-goban-message: 40;
     --z-goban-tab-icon: 160;

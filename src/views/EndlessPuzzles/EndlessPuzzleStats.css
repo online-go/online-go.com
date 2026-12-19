@@ -1,0 +1,140 @@
+/*
+ * Copyright (C)  Online-Go.com
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+.EndlessPuzzleStats-container {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+}
+
+.EndlessPuzzleStats {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    align-self: stretch;
+    height: auto;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border: none;
+    box-shadow: none;
+    background: none;
+    color: inherit;
+    font-size: 1.15rem;
+    line-height: 1.4;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+
+    &:before {
+        display: none;
+    }
+
+    &:hover,
+    &:focus-visible {
+        filter: none;
+        color: var(--text-color);
+    }
+
+    .line {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 0.5rem;
+    }
+
+    .label {
+        font-size: 0.8em;
+    }
+
+    .value,
+    .rating {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .rating .fa-line-chart {
+        margin-right: 0.35rem;
+        font-size: 0.85em;
+        opacity: 0.7;
+    }
+
+    .delta {
+        display: inline-block;
+        font-weight: 700;
+        margin: 0 0.35rem;
+
+        &.up {
+            color: var(--success);
+        }
+
+        &.down {
+            color: var(--reject);
+        }
+
+        &.appearing {
+            animation: EndlessPuzzleStats-appear 0.3s ease-out;
+        }
+    }
+
+    .streak {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.2rem;
+        margin-left: 0.35rem;
+        font-weight: 700;
+
+        .fa-fire {
+            color: #f57c00;
+        }
+
+        .multiplier {
+            font-size: 0.8em;
+            opacity: 0.8;
+        }
+
+        &.appearing {
+            animation: EndlessPuzzleStats-appear 0.3s ease-out;
+        }
+
+        &.leaving {
+            animation: EndlessPuzzleStats-leave 0.4s ease-in forwards;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .delta,
+        .streak {
+            animation: none !important;
+        }
+    }
+}
+
+@keyframes EndlessPuzzleStats-appear {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes EndlessPuzzleStats-leave {
+    to {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+}

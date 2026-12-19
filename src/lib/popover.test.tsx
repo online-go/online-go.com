@@ -546,6 +546,34 @@ describe("popover placement", () => {
         expect(container.style.top).toBe("90px");
     });
 
+    test("with followAnchorSize, a popover above its anchor follows the anchor's new top", () => {
+        const top = { value: 700 };
+        const anchor = movableAnchor(top);
+        act(() => {
+            instance = popover({
+                elt: <div>content</div>,
+                below: anchor,
+                followAnchorSize: true,
+            });
+        });
+        const container = instance!.container;
+        setRenderedSize(container, 320, 300);
+        act(() => last_observer?.trigger());
+        expect(last_observer?.observed).toEqual([container, anchor]);
+        expect(bottomEdge(container)).toBe(700);
+
+        // The anchor gets another line, and grows up from its bottom edge.
+        top.value = 678;
+        act(() => last_observer?.trigger());
+        expect(bottomEdge(container)).toBe(678);
+        expect(container.isConnected).toBe(true);
+    });
+
+    test("without followAnchorSize, the size of the anchor is not observed", () => {
+        const container = open(movableAnchor({ value: 700 }), 320);
+        expect(last_observer?.observed).toEqual([container]);
+    });
+
     test("an `at` popover moves with the page scroll", () => {
         act(() => {
             instance = popover({ elt: <div>content</div>, at: { x: 200, y: 300 }, minWidth: 320 });

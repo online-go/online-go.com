@@ -46,7 +46,7 @@ jest.mock("@/lib/swal_config", () => ({ alert: { fire: jest.fn() } }));
 jest.mock("@/lib/toast", () => ({ toast: jest.fn() }));
 jest.mock("@/components/Notifications", () => ({ emitNotification: jest.fn() }));
 jest.mock("@/lib/ogsHistory", () => ({ browserHistory: { push: jest.fn() } }));
-jest.mock("@/lib/requests", () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock("@/components/ErrcodeModal", () => ({ errcodeAlerter: jest.fn() }));
 
 // CM user id. Kept as a literal inside the data factory too (the factory is
 // hoisted and cannot safely close over a non-`mock`-prefixed const).
@@ -69,6 +69,80 @@ jest.mock("@/lib/data", () => ({
 
 import { report_manager } from "./report_manager";
 import type { ReportNotification } from "./report_util";
+import { get } from "./requests";
+
+describe("incident detail requests", () => {
+    const originalFetch = global.fetch;
+    const respond: Array<(body: unknown, status?: number) => void> = [];
+
+    beforeEach(() => {
+        global.fetch = jest.fn(
+            () =>
+                new Promise<Response>((resolve) => {
+                    respond.push((body, status = 200) =>
+                        resolve({
+                            status,
+                            ok: status >= 200 && status < 300,
+                            json: async () => body,
+                        } as Response),
+                    );
+                }),
+        );
+    });
+
+    afterEach(() => {
+        global.fetch = originalFetch;
+        respond.length = 0;
+    });
+
+    it("reads updated detail while the previous read is still pending", async () => {
+        const first = report_manager.getReportDetails(42);
+        const refresh = report_manager.getReportDetails(42);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        for (const call of [1, 2]) {
+            expect(global.fetch).toHaveBeenNthCalledWith(
+                call,
+                "/api/v1/moderation/incident/42",
+                expect.objectContaining({ method: "GET", credentials: "include" }),
+            );
+        }
+
+        const updated = {
+            id: 42,
+            endless_puzzle_context: {
+                submission: { outcome: "solved", hint_used: false, moves: "aa" },
+            },
+        };
+        respond[1](updated);
+        await expect(refresh).resolves.toEqual(updated);
+
+        const old = { id: 42, endless_puzzle_context: { submission: null } };
+        respond[0](old);
+        await expect(first).resolves.toEqual(old);
+    });
+
+    it("rejects a failed detail read independently of a pending GET", async () => {
+        const first = get("moderation/incident/43");
+        const refresh = report_manager.getReportDetails(43);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        const error = { detail: "Forbidden" };
+        respond[1](error, 403);
+        await expect(refresh).rejects.toEqual(error);
+        respond[0]({ id: 43 });
+        await expect(first).resolves.toEqual({ id: 43 });
+    });
+
+    it("coalesces ordinary GETs separately from a pending detail read", async () => {
+        const detail = report_manager.getReportDetails(44);
+        const first = get("moderation/incident/44");
+        const second = get("moderation/incident/44");
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        respond[1]({ id: 44 });
+        await expect(Promise.all([first, second])).resolves.toEqual([{ id: 44 }, { id: 44 }]);
+        respond[0](null);
+        await expect(detail).rejects.toThrow("Report not found");
+    });
+});
 
 function escapingReport(
     id: number,

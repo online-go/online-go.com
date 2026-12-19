@@ -15,14 +15,46 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { decodeMoves, GobanRendererConfig, PuzzleConfig, PuzzlePlacementSetting } from "goban";
+import {
+    decodeMoves,
+    GobanBounds,
+    GobanRendererConfig,
+    PuzzleConfig,
+    PuzzlePlacementSetting,
+} from "goban";
 import { errorAlerter, dup } from "@/lib/misc";
-import { PuzzleTransform } from "./PuzzleTransform";
+import { labelConfig } from "@/lib/goban_labels";
+import { PuzzleTransform, randomTransformFlags } from "./PuzzleTransform";
 import * as data from "@/lib/data";
 import { post, get } from "@/lib/requests";
 import * as preferences from "@/lib/preferences";
 
 type PuzzleFetchTuple = [rest_api.PuzzleDetail, any, any];
+
+/**
+ * The goban config to play a puzzle: coordinates from the puzzle preference, play-mode
+ * placement, and the puzzle's own fields over these defaults.
+ */
+export function puzzlePlayConfig(
+    puzzle: PuzzleConfig,
+    board_div: HTMLDivElement,
+    bounds: GobanBounds | undefined,
+): GobanRendererConfig {
+    return Object.assign(
+        {
+            board_div,
+            interactive: true,
+            mode: "puzzle" as const,
+            ...labelConfig("label-positioning-puzzles"),
+            getPuzzlePlacementSetting: () => ({ mode: "play" as const }),
+            bounds,
+            player_id: 0,
+            server_socket: undefined,
+            square_size: 4,
+        },
+        puzzle,
+    );
+}
 
 export class PuzzleEditor {
     orig_puzzle_config?: PuzzleConfig;
@@ -205,23 +237,16 @@ export class PuzzleEditor {
                 const puzzle = arr[0].puzzle;
                 const collection = arr[0].collection;
 
-                let randomize_transform = preferences.get(
-                    "puzzle.randomize.transform",
-                ); /* only randomize when we are getting a new puzzle */
-                let randomize_color =
-                    preferences.get(
-                        "puzzle.randomize.color",
-                    ); /* only randomize when we are getting a new puzzle */
-
-                randomize_transform &&= collection.position_transform_enabled;
-                randomize_color &&= collection.color_transform_enabled;
-
                 this.transform.settings.zoom = preferences.get("puzzle.zoom");
 
-                this.transform.settings.transform_color = randomize_color && Math.random() > 0.5;
-                this.transform.settings.transform_h = randomize_transform && Math.random() > 0.5;
-                this.transform.settings.transform_v = randomize_transform && Math.random() > 0.5;
-                this.transform.settings.transform_x = randomize_transform && Math.random() > 0.5;
+                /* only randomize when we are getting a new puzzle */
+                Object.assign(
+                    this.transform.settings,
+                    randomTransformFlags(
+                        !!collection.position_transform_enabled,
+                        !!collection.color_transform_enabled,
+                    ),
+                );
 
                 const new_state = Object.assign(
                     {
@@ -282,30 +307,11 @@ export class PuzzleEditor {
             bounds = null;
         }
 
-        const label_position = preferences.get("label-positioning-puzzles");
-
         while (goban_div.firstChild) {
             goban_div.removeChild(goban_div.firstChild);
         }
 
-        const opts: GobanRendererConfig = Object.assign(
-            {
-                board_div: goban_div,
-                interactive: true,
-                mode: "puzzle" as const,
-                draw_top_labels: label_position === "all" || label_position.indexOf("top") >= 0,
-                draw_left_labels: label_position === "all" || label_position.indexOf("left") >= 0,
-                draw_right_labels: label_position === "all" || label_position.indexOf("right") >= 0,
-                draw_bottom_labels:
-                    label_position === "all" || label_position.indexOf("bottom") >= 0,
-                getPuzzlePlacementSetting: () => ({ mode: "play" as const }),
-                bounds: bounds || undefined,
-                player_id: 0,
-                server_socket: undefined,
-                square_size: 4,
-            },
-            puzzle,
-        );
+        const opts = puzzlePlayConfig(puzzle, goban_div, bounds || undefined);
 
         if (editing) {
             opts.getPuzzlePlacementSetting = replacementSettingsFunction;

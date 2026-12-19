@@ -24,6 +24,7 @@ import * as data from "@/lib/data";
 
 import { _, pgettext } from "@/lib/translate";
 import { PlayerIcon } from "@/components/PlayerIcon";
+import { PuzzleCollectionsIcon } from "@/components/PuzzleCollectionsIcon/PuzzleCollectionsIcon";
 import { LineText } from "@/components/misc-ui";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { GobanThemePicker } from "@/components/GobanThemePicker";
@@ -43,7 +44,8 @@ import { useUser, useData } from "@/lib/hooks";
 import { OmniSearch } from "./OmniSearch";
 import { Hamburger } from "./Hamburger";
 import { forwardRef, useId, useState } from "react";
-import { MODERATOR_POWERS } from "@/lib/moderation";
+import { canModerateEndlessPuzzles, MODERATOR_POWERS } from "@/lib/moderation";
+import { endlessPuzzlesVisible } from "@/lib/endless_puzzles_rollout";
 import { openDemoBoardModal } from "../DemoBoardModal";
 import { usePeerReviewAvailability } from "@/views/PeerReview/usePeerReviewAvailability";
 import "./NavBar.css";
@@ -78,6 +80,8 @@ export function NavBar(): React.ReactElement {
     const [force_nav_close, setForceNavClose] = React.useState(false);
     const [banned_user_id] = useData("appeals.banned_user_id");
     const peerReviewAvailable = usePeerReviewAvailability().available;
+    const showEndlessPuzzles = endlessPuzzlesVisible(user);
+    const showEndlessModeration = showEndlessPuzzles && canModerateEndlessPuzzles(user);
 
     const { registerTargetItem } = React.useContext(DynamicHelp.Api);
 
@@ -213,10 +217,23 @@ export function NavBar(): React.ReactElement {
                                 to="/supporter"
                                 icon={<i className="fa fa-star" />}
                             />
+                            {showEndlessPuzzles && (
+                                <MenuLink
+                                    title={pgettext(
+                                        "Navigation menu link to endless puzzles",
+                                        "Puzzles",
+                                    )}
+                                    to="/puzzles/endless"
+                                    icon={<i className="fa fa-puzzle-piece" />}
+                                />
+                            )}
                             <MenuLink
-                                title={_("Puzzles")}
+                                title={pgettext(
+                                    "Navigation menu link to the list of puzzle collections",
+                                    "Puzzle Collections",
+                                )}
                                 to="/puzzles"
-                                icon={<i className="fa fa-puzzle-piece" />}
+                                icon={<PuzzleCollectionsIcon />}
                             />
                             {peerReviewAvailable && (
                                 <MenuLink
@@ -423,6 +440,13 @@ export function NavBar(): React.ReactElement {
                                     title={_("Fair Play Actions")}
                                     to="/moderator/fair-play-actions"
                                     icon={<i className="fa fa-gavel" />}
+                                />
+                            )}
+                            {showEndlessModeration && (
+                                <MenuLink
+                                    title={_("Endless Puzzles")}
+                                    to="/moderator/endless-puzzles"
+                                    icon={<i className="fa fa-puzzle-piece" />}
                                 />
                             )}
                             {user.is_moderator && (

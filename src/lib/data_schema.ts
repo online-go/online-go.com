@@ -332,6 +332,7 @@ export interface DataSchema
     "announcement.last-type": string;
     "announcement.last-duration": number;
     "demo.settings": DemoSettings;
+    "endless-puzzles.taster-done": number;
 
     "preferred-game-settings": rest_api.ChallengeDetails[];
 

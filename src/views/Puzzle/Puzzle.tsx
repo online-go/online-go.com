@@ -26,6 +26,7 @@ import { rankList } from "@/lib/rank_utils";
 import {
     GobanRendererConfig,
     GobanRenderer,
+    LabelPosition,
     MoveTree,
     PuzzleConfig,
     PuzzlePlacementSetting,
@@ -33,19 +34,20 @@ import {
 import type { PlayerCacheEntry } from "@/lib/player_cache";
 import { GobanController } from "@/lib/GobanController";
 import { goban_view_mode, GobanView, GobanViewRef } from "@/components/GobanView";
-import { Markdown } from "@/components/Markdown";
-import { StarRating } from "@/components/StarRating";
 import { Resizable } from "@/components/Resizable";
 import * as preferences from "@/lib/preferences";
 import * as data from "@/lib/data";
-import { sfx } from "@/lib/sfx";
 import { TransformSettings, PuzzleTransform } from "./PuzzleTransform";
 import { PuzzleNavigation } from "./PuzzleNavigation";
 import { PuzzleEditor, getAllPuzzleCollections } from "./PuzzleEditing";
 import { alert } from "@/lib/swal_config";
+import { clearHintMarks, playPuzzleSound, showHintMarks } from "./puzzlePlay";
 import { PuzzleInfo } from "./PuzzleInfo";
 import { PuzzleLibrary } from "./PuzzleLibrary";
 import { PuzzleSettings } from "./PuzzleSettings";
+import { PuzzleControls } from "./PuzzleControls";
+import { PuzzleFeedback } from "./PuzzleFeedback";
+import { PuzzleRating } from "./PuzzleRating";
 import "./Puzzle.css";
 
 type TransformationOptions = "x" | "h" | "v" | "color" | "zoom";
@@ -104,7 +106,6 @@ interface PuzzleState {
     transform_h: boolean;
     transform_v: boolean;
     transform_x: boolean;
-    label_positioning: string;
 }
 
 const ranks = rankList(0, 38, false);
@@ -128,7 +129,6 @@ function createInitialState(): PuzzleState {
         transform_h: false,
         transform_v: false,
         transform_x: false,
-        label_positioning: preferences.get("label-positioning-puzzles"),
     };
 }
 
@@ -210,7 +210,6 @@ export function Puzzle(): React.ReactElement {
     const ref_collection = React.useRef<HTMLSelectElement>(null);
     const ref_name = React.useRef<HTMLInputElement>(null);
     const ref_puzzle_type = React.useRef<HTMLSelectElement>(null);
-    const next_link = React.useRef<HTMLAnchorElement>(null);
 
     // Refs for values needed inside goban callbacks (avoid stale closures)
     const stateRef = React.useRef(state);
@@ -223,8 +222,7 @@ export function Puzzle(): React.ReactElement {
     const removeHints = React.useCallback(() => {
         const goban = gobanRef.current;
         if (goban) {
-            const move = goban.engine.cur_move;
-            move.branches.forEach((item) => goban.deleteCustomMark(item.x, item.y, "hint", true));
+            clearHintMarks(goban);
         }
         setState({ hintsOn: false });
     }, []);
@@ -251,9 +249,7 @@ export function Puzzle(): React.ReactElement {
     }, [removeHints, syncState]);
 
     const onWrongAnswer = React.useCallback(() => {
-        if (preferences.get("puzzle.sound")) {
-            sfx.play("tutorial-fail");
-        }
+        playPuzzleSound(false);
         setState({
             show_correct: false,
             show_wrong: true,
@@ -283,9 +279,7 @@ export function Puzzle(): React.ReactElement {
             return;
         }
 
-        if (preferences.get("puzzle.sound")) {
-            sfx.play("tutorial-pass");
-        }
+        playPuzzleSound(true);
 
         post(`puzzles/${pid}/solutions`, {
             time_elapsed: Date.now() - solveTimeStartRef.current,
@@ -1081,11 +1075,7 @@ export function Puzzle(): React.ReactElement {
 
         if (stateRef.current.hintsOn) {
             removeHints();
-        } else if (!goban.engine.cur_move.correct_answer) {
-            const branches = goban.engine.cur_move.findBranchesWithCorrectAnswer();
-            branches.forEach((branch) => {
-                goban.setCustomMark(branch.x, branch.y, "hint", true);
-            });
+        } else if (showHintMarks(goban)) {
             setState({ hintsOn: true });
         }
     }, [removeHints]);
@@ -1098,23 +1088,8 @@ export function Puzzle(): React.ReactElement {
         }
     }, []);
 
-    const toggleCoordinates = React.useCallback(() => {
-        const goban = gobanRef.current;
-        if (!goban) {
-            return;
-        }
-
-        let label_position = preferences.get("label-positioning-puzzles");
-        switch (label_position) {
-            case "all":
-                label_position = "none";
-                break;
-            default:
-                label_position = "all";
-        }
-        preferences.set("label-positioning-puzzles", label_position);
-        goban.setLabelPosition(label_position);
-        setState({ label_positioning: label_position });
+    const setLabelPosition = React.useCallback((label_position: LabelPosition) => {
+        gobanRef.current?.setLabelPosition(label_position);
     }, []);
 
     const setSetupColorBlack = React.useCallback(() => setSetupColor("black"), [setSetupColor]);
@@ -1201,23 +1176,23 @@ export function Puzzle(): React.ReactElement {
                         transform_color={state.transform_color}
                         zoom={state.zoom}
                         zoomable={!!state.zoomable}
-                        position_transform_enabled={
-                            !!playState.collection.position_transform_enabled
-                        }
-                        color_transform_enabled={!!playState.collection.color_transform_enabled}
-                        label_positioning={state.label_positioning}
                         owner_id={loadedState.owner.id}
-                        is_collection_owner={is_collection_owner}
-                        collection_id={playState.collection.id}
-                        collection_private={!!playState.collection.private}
+                        collection={{
+                            id: playState.collection.id,
+                            is_owner: is_collection_owner,
+                            private: !!playState.collection.private,
+                            position_transform_enabled:
+                                !!playState.collection.position_transform_enabled,
+                            color_transform_enabled: !!playState.collection.color_transform_enabled,
+                            onToggleFlag: toggleCollectionFlag,
+                        }}
                         onToggleTransformX={toggle_transform_x}
                         onToggleTransformH={toggle_transform_h}
                         onToggleTransformV={toggle_transform_v}
                         onToggleTransformColor={toggle_transform_color}
                         onToggleZoom={toggle_transform_zoom}
-                        onToggleCoordinates={toggleCoordinates}
+                        onCoordinatesChange={setLabelPosition}
                         onRandomizeChange={onRandomizeChange}
-                        onToggleCollectionFlag={toggleCollectionFlag}
                     />
                 </GobanView.Tab>
 
@@ -1254,29 +1229,29 @@ export function Puzzle(): React.ReactElement {
                 )}
 
                 <GobanView.Tab id="puzzle-controls" type="always">
-                    <div className="puzzle-controls-top">
-                        {!show_correct && !state.show_wrong && (
-                            <div className="game-state">{turn_text}</div>
-                        )}
-                        {(have_content || null) && renderPuzzleContent(show_correct)}
-                    </div>
-                    <div className="puzzle-controls-bottom">
-                        {state.rated && (
-                            <div className="rate-puzzle rate-puzzle-compact">
-                                <StarRating
-                                    value={state.my_rating}
-                                    rated={state.rated}
-                                    onChange={ratePuzzle}
+                    <PuzzleControls
+                        heading={!show_correct && !state.show_wrong ? turn_text : undefined}
+                        bottom={
+                            <>
+                                {state.rated && (
+                                    <PuzzleRating
+                                        compact
+                                        value={state.my_rating}
+                                        rated={state.rated}
+                                        onChange={ratePuzzle}
+                                    />
+                                )}
+                                <PuzzleInfo
+                                    name={state.name}
+                                    collection_name={playState.collection.name}
+                                    owner={loadedState.owner}
+                                    rank={state.rank || 0}
                                 />
-                            </div>
-                        )}
-                        <PuzzleInfo
-                            name={state.name}
-                            collection_name={playState.collection.name}
-                            owner={loadedState.owner}
-                            rank={state.rank || 0}
-                        />
-                    </div>
+                            </>
+                        }
+                    >
+                        {(have_content || null) && renderPuzzleContent(show_correct)}
+                    </PuzzleControls>
                 </GobanView.Tab>
 
                 <GobanView.Tab
@@ -1331,52 +1306,23 @@ export function Puzzle(): React.ReactElement {
         const next_id = findSiblingPuzzleId(state.puzzle_collection_summary, state.id, 1);
 
         return (
-            <div className="puzzle-node-content">
-                {(show_correct || null) && (
-                    <Link to={next_id ? `/puzzle/${next_id}` : `#`} className="success">
-                        <i className="fa fa-check-circle-o"></i> {_("Correct!")}
-                    </Link>
-                )}
-
-                {(state.show_wrong || null) && (
-                    <>
-                        <div className="incorrect">
-                            <i className="fa fa-times-circle-o reject-text"></i> {_("Incorrect")}
-                        </div>
-                        <div className="try-again">
-                            <button className="try-again-button" onClick={doReset}>
-                                <i className="fa fa-refresh"></i> {_("Try again")}
-                            </button>
-                        </div>
-                    </>
-                )}
-
-                <div className="content">
-                    {(goban.engine.cur_move.parent == null || null) && (
-                        <Markdown source={goban.engine.puzzle_description} />
-                    )}
-                    {(goban.engine.cur_move.text || null) && (
-                        <Markdown source={goban.engine.cur_move.text} />
-                    )}
-                </div>
-
+            <PuzzleFeedback
+                goban={goban}
+                show_correct={show_correct}
+                show_wrong={state.show_wrong}
+                next_to={next_id ? `/puzzle/${next_id}` : undefined}
+                onTryAgain={doReset}
+            >
                 {(show_correct || null) && (
                     <>
-                        <div className="rate-puzzle">
-                            <div className="rate-puzzle-label">{_("Rate puzzle")}</div>
-                            <StarRating
-                                value={state.rated ? state.my_rating : (state.rating ?? 0)}
-                                rated={state.rated}
-                                onChange={ratePuzzle}
-                            />
-                        </div>
+                        <PuzzleRating
+                            value={state.rated ? state.my_rating : (state.rating ?? 0)}
+                            rated={state.rated}
+                            onChange={ratePuzzle}
+                        />
                         <div className="actions">
                             {((next_id !== 0 && next_id !== state.id) || null) && (
-                                <Link
-                                    ref={next_link}
-                                    to={`/puzzle/${next_id}`}
-                                    className="btn primary"
-                                >
+                                <Link to={`/puzzle/${next_id}`} className="btn primary">
                                     {_("Next")}
                                 </Link>
                             )}
@@ -1391,7 +1337,7 @@ export function Puzzle(): React.ReactElement {
                         </div>
                     </>
                 )}
-            </div>
+            </PuzzleFeedback>
         );
     }
 

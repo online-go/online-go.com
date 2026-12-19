@@ -103,6 +103,7 @@ header.NavBar {
 
             .MenuLink:hover {
                 background-color: var(--shade4);
+                --menu-icon-gap-color: var(--shade4);
             }
 
             &:hover,
@@ -443,7 +444,7 @@ header.NavBar {
 
         .Menu-children {
             img,
-            .fa,
+            .fa:not(.PuzzleCollectionsIcon > *),
             .ogs-goban,
             .ogs-kibitz {
                 width: 16px;
@@ -457,6 +458,12 @@ header.NavBar {
                 &.fa-graduation-cap {
                     font-size: 14px;
                 }
+            }
+
+            .PuzzleCollectionsIcon {
+                font-size: 16px;
+                margin: 0 0.5rem;
+                --puzzle-icon-gap-color: var(--menu-icon-gap-color, var(--navbar-background-color));
             }
         }
     }

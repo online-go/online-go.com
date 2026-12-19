@@ -57,7 +57,8 @@ export type ReportType =
     | "other"
     | "warning" // for moderators only
     | "troll" // system generated, for moderators only
-    | "malicious_report";
+    | "malicious_report"
+    | "endless_puzzle";
 
 export interface ReportDescription {
     type: ReportType;
@@ -73,11 +74,53 @@ export interface ReportedConversation {
     content: Array<string>;
 }
 
+export interface EndlessPuzzleReportMove {
+    x: number;
+    y: number;
+    color: "black" | "white";
+}
+
+export interface EndlessPuzzleReportContext {
+    attempt_id: number;
+    revision: number;
+    transform: {
+        transpose: boolean;
+        flip_x: boolean;
+        flip_y: boolean;
+        swap_colors: boolean;
+    };
+    viewed_moves?: EndlessPuzzleReportMove[];
+}
+
+function puzzleAttachment(context?: EndlessPuzzleReportContext): string {
+    if (!context) {
+        return pgettext(
+            "Report an endless puzzle",
+            "This report includes only the puzzle code and your note. You can describe the position below.",
+        );
+    }
+    if (!context.viewed_moves) {
+        return pgettext(
+            "Report an endless puzzle",
+            "This report includes the puzzle version and board orientation. No moves are attached. You can describe the line below.",
+        );
+    }
+    return context.viewed_moves.length === 0
+        ? pgettext("Report an endless puzzle", "This report includes the starting position.")
+        : pgettext(
+              "Report an endless puzzle",
+              "This report includes the moves shown when you opened it.",
+          );
+}
+
 interface ReportProperties {
     report_id?: number;
     reported_user_id?: number;
     reported_game_id?: number;
     reported_review_id?: number;
+    /** The puzzle code that opens the reported endless puzzle. */
+    reported_endless_puzzle_code?: string;
+    endless_puzzle_context?: EndlessPuzzleReportContext;
     report_type?: ReportType;
     reported_conversation?: ReportedConversation;
     onClose?: () => void;
@@ -165,6 +208,14 @@ export const report_categories: ReportDescription[] = [
         not_reportable: true, // Reports of this type result from the AI detector process, not from a player
     },
     {
+        type: "endless_puzzle",
+        title: pgettext("Report an endless puzzle", "Broken Puzzle"),
+        description: pgettext(
+            "Report an endless puzzle",
+            "The puzzle is wrong, unclear or does not have a single correct answer. Please describe the problem in the text box below.",
+        ),
+    },
+    {
         type: "other",
         title: pgettext("User is reporting something else", "Other"),
         description: pgettext(
@@ -202,7 +253,10 @@ export function Report(props: ReportProperties): React.ReactElement {
         reported_conversation,
         reported_game_id,
         reported_review_id,
+        reported_endless_puzzle_code,
+        endless_puzzle_context,
     } = props;
+    const attachmentId = React.useId();
 
     const [username, set_username] = React.useState<string>(
         player_cache.lookup(reported_user_id)?.username || "",
@@ -241,6 +295,13 @@ export function Report(props: ReportProperties): React.ReactElement {
         .filter((x) => has_moderator_powers || !x.cm_only)
         // malicious_report is offered only while viewing a score-cheating report
         .filter((x) => x.type !== "malicious_report" || source_report_type === "score_cheating")
+        // endless_puzzle is offered only when a puzzle is being reported, and a puzzle
+        // with no player is reported only as a puzzle
+        .filter((x) =>
+            reported_endless_puzzle_code === undefined
+                ? x.type !== "endless_puzzle"
+                : x.type === "endless_puzzle" || !!reported_user_id,
+        )
         .filter((x) => !isSandbaggingReportType(x.type) || x.type === sandbagging_type);
 
     // A type the dialog does not offer counts as no selection, whether a caller
@@ -287,6 +348,9 @@ export function Report(props: ReportProperties): React.ReactElement {
 
     React.useEffect(() => {
         const fetching_user_id = reported_user_id;
+        if (!fetching_user_id) {
+            return;
+        }
 
         player_cache
             .fetch(fetching_user_id, ["username"])
@@ -335,7 +399,7 @@ export function Report(props: ReportProperties): React.ReactElement {
             return false;
         }
 
-        if (!reported_user_id) {
+        if (!reported_user_id && category.type !== "endless_puzzle") {
             return false;
         }
 
@@ -370,7 +434,11 @@ export function Report(props: ReportProperties): React.ReactElement {
             reported_user_id: reported_user_id,
             reported_game_id: game_id,
             reported_review_id: review_id,
+            reported_endless_puzzle_code,
         };
+        if (report_type === "endless_puzzle" && endless_puzzle_context) {
+            payload.endless_puzzle_context = endless_puzzle_context;
+        }
         if (report_type === "malicious_report" && source_report_url_ref.current) {
             payload.url = source_report_url_ref.current;
         }
@@ -396,7 +464,9 @@ export function Report(props: ReportProperties): React.ReactElement {
             })
             .catch((err) => {
                 set_submitting(false);
-                onClose?.();
+                if (report_type !== "endless_puzzle") {
+                    onClose?.();
+                }
                 const server_error = getPrintableError(err);
                 const message = server_error
                     ? `${_("There was an error submitting your report")}: ${server_error}`
@@ -447,6 +517,12 @@ export function Report(props: ReportProperties): React.ReactElement {
                             {_("Player")}: {username}
                         </>
                     )}
+                    {(reported_endless_puzzle_code || null) && (
+                        <div>
+                            {pgettext("Label of the reported endless puzzle", "Puzzle")}:{" "}
+                            {reported_endless_puzzle_code}
+                        </div>
+                    )}
                     {(game_id || null) && (
                         <div>
                             {_("Game")}: {game_id}
@@ -478,7 +554,12 @@ export function Report(props: ReportProperties): React.ReactElement {
                         </option>
                     ))}
                 </select>
-                <div className="report-category-description">{category?.description}</div>
+                <div className="report-category-description">
+                    {category?.description}
+                    {category?.type === "endless_puzzle" && (
+                        <div id={attachmentId}>{puzzleAttachment(endless_puzzle_context)}</div>
+                    )}
+                </div>
             </div>
             {blocker ? (
                 <ReportChecklistBlocker result={blocker} />
@@ -489,6 +570,9 @@ export function Report(props: ReportProperties): React.ReactElement {
                     )}
                     <textarea
                         className="notes"
+                        aria-describedby={
+                            category.type === "endless_puzzle" ? attachmentId : undefined
+                        }
                         value={note}
                         onChange={(ev) => set_note(ev.target.value)}
                         placeholder={
@@ -527,7 +611,9 @@ export function Report(props: ReportProperties): React.ReactElement {
                     </button>
                 ) : (
                     <button className="primary" onClick={createReport} disabled={!canSubmit()}>
-                        {_("Report User")}
+                        {category?.type === "endless_puzzle"
+                            ? pgettext("Button to report an endless puzzle", "Report Puzzle")
+                            : _("Report User")}
                     </button>
                 )}
             </div>

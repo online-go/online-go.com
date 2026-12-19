@@ -22,8 +22,20 @@
     align-items: center;
     padding: 0 1rem;
 
+    .page-nav h2 {
+        display: flex;
+        align-items: center;
+        gap: 0.25em;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
     table {
         overflow: hidden;
+    }
+
+    .endless-puzzles-link {
+        margin-right: 1rem;
     }
 
     .puzzle-list-container {

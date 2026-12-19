@@ -84,12 +84,14 @@ import { PrizeRedemption, SponsorshipRequest } from "@/views/Prizes";
 import { PrizeBatchList, PrizeBatch, SponsorshipRequestDetail } from "@moderator-ui/Prizes";
 import { GoTV } from "@/views/GoTV";
 import { Loading } from "@/components/Loading";
+import { EndlessPuzzlesLoading } from "@/views/EndlessPuzzles/EndlessPuzzlesLoading";
 
 import * as docs from "@/views/docs";
 import { useData } from "./lib/hooks";
 import { MainSection } from "@/components/MainSection";
 import { AccessibilityMenu } from "@/components/AccessibilityMenu";
 import { RecentlyBlocked } from "@moderator-ui/RecentlyBlocked";
+import { EndlessPuzzleDetail, EndlessPuzzleList } from "@moderator-ui/EndlessPuzzles";
 import {
     FairPlay,
     FairPlayActions,
@@ -124,6 +126,18 @@ function LearningHubWithLoading() {
             }
         >
             <LearningHub />
+        </React.Suspense>
+    );
+}
+
+const EndlessPuzzles = React.lazy(() =>
+    import("@/views/EndlessPuzzles/EndlessPuzzles").then((m) => ({ default: m.EndlessPuzzles })),
+);
+
+function EndlessPuzzlesWithLoading() {
+    return (
+        <React.Suspense fallback={<EndlessPuzzlesLoading />}>
+            <EndlessPuzzles />
         </React.Suspense>
     );
 }
@@ -431,6 +445,11 @@ export const routes = (
                 />
                 <Route path="/ladders" element={<LadderList />} />
                 <Route path="/ladder/:ladder_id" element={<Ladder />} />
+                <Route path="/puzzles/endless" element={<EndlessPuzzlesWithLoading />} />
+                <Route
+                    path="/puzzles/endless/:puzzle_key"
+                    element={<EndlessPuzzlesWithLoading />}
+                />
                 <Route path="/puzzles" element={<PuzzleList />} />
                 <Route path="/puzzle/:puzzle_id" element={<Puzzle />} />
                 <Route path="/puzzle-collections/:player_id" element={<PuzzleCollectionList />} />
@@ -451,6 +470,11 @@ export const routes = (
                 <Route path="/moderator/fair-play-search" element={<FairPlaySearch />} />
                 <Route path="/moderator/fair-play-actions" element={<FairPlayActions />} />
                 <Route path="/moderator/fair-play-logic-dump" element={<FairPlayLogicDump />} />
+                <Route path="/moderator/endless-puzzles" element={<EndlessPuzzleList />} />
+                <Route
+                    path="/moderator/endless-puzzles/:puzzle_id"
+                    element={<EndlessPuzzleDetail />}
+                />
                 <Route path="/admin/firewall" element={<Firewall />} />
                 <Route path="/admin/online_leagues" element={<OnlineLeaguesAdmin />} />
                 <Route path="/whats-new" element={<WhatsNew />} />
