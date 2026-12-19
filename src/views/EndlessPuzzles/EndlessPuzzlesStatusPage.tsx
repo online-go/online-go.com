@@ -17,28 +17,28 @@
 
 import * as React from "react";
 import { Link } from "react-router-dom";
+import { useUser } from "@/lib/hooks";
+import * as preferences from "@/lib/preferences";
 import { _, pgettext } from "@/lib/translate";
 import { DIFFICULTIES, difficultyLabel, EndlessDifficulty } from "@/lib/endless_puzzles";
 import { EndlessPuzzlesLoading } from "./EndlessPuzzlesLoading";
 import "./EndlessPuzzlesStatusPage.css";
 
+/**
+ * Why no puzzle is shown. `empty`: no puzzle can be served. `missing`: there is no puzzle
+ * with the key of the link. `error`: the puzzle could not be loaded. `sign-in`: a signed-out
+ * visitor has done the signed-out puzzles.
+ */
+export type NoPuzzleStatus = "loading" | "empty" | "missing" | "error" | "sign-in";
+
 interface EndlessPuzzlesStatusPageProps {
-    /**
-     * Why no puzzle is shown. `empty`: no puzzle can be served. `missing`: there is no puzzle
-     * with the key of the link. `error`: the puzzle could not be loaded. `sign-in`: a signed-out
-     * visitor has done the signed-out puzzles.
-     */
-    status: "loading" | "empty" | "missing" | "error" | "sign-in";
-    difficulty: EndlessDifficulty;
-    onDifficultyChange: (difficulty: EndlessDifficulty) => void;
-    /** False for signed-out visitors, whose puzzles do not depend on the difficulty. */
-    showDifficulty: boolean;
+    status: NoPuzzleStatus;
     /** True while a puzzle is loading. */
     busy: boolean;
     onLoad: () => void;
 }
 
-function message(status: Exclude<EndlessPuzzlesStatusPageProps["status"], "loading">): string {
+function message(status: Exclude<NoPuzzleStatus, "loading">): string {
     switch (status) {
         case "empty":
             return pgettext(
@@ -66,12 +66,11 @@ function message(status: Exclude<EndlessPuzzlesStatusPageProps["status"], "loadi
  */
 export function EndlessPuzzlesStatusPage({
     status,
-    difficulty,
-    onDifficultyChange,
-    showDifficulty,
     busy,
     onLoad,
 }: EndlessPuzzlesStatusPageProps): React.ReactElement {
+    const user = useUser();
+    const [difficulty, setDifficulty] = preferences.usePreference("endless-puzzles.difficulty");
     if (status === "loading") {
         return <EndlessPuzzlesLoading />;
     }
@@ -79,12 +78,15 @@ export function EndlessPuzzlesStatusPage({
         <div className="EndlessPuzzlesStatusPage">
             <h2>{pgettext("Page title", "Endless puzzles")}</h2>
             <p>{message(status)}</p>
-            {showDifficulty && status !== "sign-in" && (
-                <label className="difficulty">
+            {!user.anonymous && status !== "sign-in" && (
+                <label>
                     {pgettext("Endless puzzle difficulty setting", "Difficulty")}{" "}
                     <select
                         value={difficulty}
-                        onChange={(ev) => onDifficultyChange(ev.target.value as EndlessDifficulty)}
+                        onChange={(ev) => {
+                            setDifficulty(ev.target.value as EndlessDifficulty);
+                            onLoad();
+                        }}
                     >
                         {DIFFICULTIES.map((d) => (
                             <option key={d} value={d}>

@@ -17,7 +17,7 @@
 
 import * as React from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { GobanBounds, GroupHighlightStyle, LabelPosition, MoveTree } from "goban";
+import { GobanRenderer, LabelPosition, MoveTree } from "goban";
 import { _, interpolate, moment, pgettext } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import * as preferences from "@/lib/preferences";
@@ -30,15 +30,8 @@ import { KBShortcut } from "@/components/KBShortcut";
 import { Resizable } from "@/components/Resizable";
 import { openReport } from "@/components/Report";
 import {
-    AttemptFinish,
     BonusResponse,
-    DIFFICULTIES,
-    difficultyLabel,
-    EndlessBoard,
-    EndlessCasualReason,
-    EndlessDifficulty,
     EndlessModerationDetail,
-    EndlessPuzzle,
     fetchModerationDetail,
     fetchNext,
     fetchPuzzle,
@@ -48,20 +41,20 @@ import {
     postRetry,
     ResultResponse,
     retryPosition,
-    RetrySolve,
 } from "@/lib/endless_puzzles";
 import { randomTransformFlags, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import { clearHintMarks, playPuzzleSound, showHintMarks } from "@/views/Puzzle/puzzlePlay";
 import { PuzzleControls } from "@/views/Puzzle/PuzzleControls";
 import { PuzzleFeedback } from "@/views/Puzzle/PuzzleFeedback";
 import { PuzzleRating } from "@/views/Puzzle/PuzzleRating";
-import { PuzzleSettings, PuzzleSettingsChoice, ToggleRow } from "@/views/Puzzle/PuzzleSettings";
+import { Attempt, newAttempt } from "./attempt";
 import { EndlessExplore } from "./EndlessExplore";
 import { EndlessPuzzleGoal } from "./EndlessPuzzleGoal";
 import { EndlessModPanel } from "./EndlessModPanel";
 import { EndlessPuzzleResult, Feedback } from "./EndlessPuzzleResult";
+import { EndlessPuzzleSettings, Transformation } from "./EndlessPuzzleSettings";
 import { EndlessPuzzleStats } from "./EndlessPuzzleStats";
-import { EndlessPuzzlesStatusPage } from "./EndlessPuzzlesStatusPage";
+import { EndlessPuzzlesStatusPage, NoPuzzleStatus } from "./EndlessPuzzlesStatusPage";
 import {
     gobanConfig,
     groupHighlights,
@@ -76,103 +69,11 @@ import { useExploreMode } from "./useExploreMode";
 import { usePlayerStats } from "./usePlayerStats";
 import "./EndlessPuzzles.css";
 
-/** An attempt at a puzzle. */
-interface Attempt {
-    puzzle: EndlessPuzzle;
-    /** Null for anonymous players and in review mode. */
-    attemptId: number | null;
-    /** The code that opens the puzzle; null for a taster puzzle and in review mode. */
-    code: string | null;
-    /** The code or id in the address; null for a taster puzzle, which stays at the page's. */
-    pathKey: string | null;
-    /** A moderator opened the puzzle from the moderator panel, so nothing is posted. */
-    review: boolean;
-    /** Why the attempt is not rated; null when it is. */
-    casual: EndlessCasualReason | null;
-    /** When the player last solved this puzzle before, as an ISO time; null when never. */
-    solvedAt: string | null;
-    /** When the attempt was first served, as a `Date.now()` time. */
-    startedAt: number;
-    transform: TransformSettings;
-    /** The puzzle, marks and crop as shown, with the transform applied. */
-    board: EndlessBoard;
-    /** The first answer. It is kept to send again when the server did not record it. */
-    answer: AttemptFinish | null;
-    /** The player reached a correct answer, at the first or a later try. */
-    solved: boolean;
-    /** The player saw a hint, the move tree or the AI analysis. */
-    hintShown: boolean;
-    /** The server recorded the attempt as a rated miss. */
-    missed: boolean;
-    /** The first correct line after a miss without help, until it is sent. */
-    retry: RetrySolve | null;
-    /** Cleared when sending the retry fails, so that a later solve can send again. */
-    retrySent: boolean;
-    /** The AI analysis zoomed the board out. It stays so until the player tries again. */
-    zoomedOut: boolean;
-}
-
-type Transformation = "transform_x" | "transform_h" | "transform_v" | "transform_color";
-
-/**
- * `missing`: there is no puzzle with the key of the link. `sign-in`: a signed-out visitor has
- * done the signed-out puzzles. `unsent`: the server did not record the answer; it can be
- * sent again.
- */
-type Phase =
-    | "loading"
-    | "empty"
-    | "missing"
-    | "sign-in"
-    | "error"
-    | "playing"
-    | "submitting"
-    | "unsent"
-    | "finished";
-
-function newAttempt(
-    puzzle: EndlessPuzzle,
-    transform: TransformSettings,
-    fields: Pick<
-        Attempt,
-        "attemptId" | "code" | "pathKey" | "review" | "casual" | "solvedAt" | "startedAt"
-    >,
-): Attempt {
-    return {
-        puzzle,
-        transform,
-        board: transformedBoard(puzzle, transform),
-        answer: null,
-        solved: false,
-        hintShown: false,
-        missed: false,
-        retry: null,
-        retrySent: false,
-        zoomedOut: false,
-        ...fields,
-    };
-}
-
-/** A correct line played now can earn the retry bonus, once the server records the miss. */
-function canRetryForPoints(cur: Attempt): boolean {
-    return (
-        cur.attemptId !== null &&
-        !cur.review &&
-        cur.casual === null &&
-        cur.answer !== null &&
-        !cur.answer.solved &&
-        !cur.answer.hintUsed &&
-        !cur.hintShown &&
-        !cur.retrySent
-    );
-}
+/** `unsent`: the server did not record the answer; it can be sent again. */
+type Phase = NoPuzzleStatus | "playing" | "submitting" | "unsent" | "finished";
 
 function hasErrorCode(err: unknown, code: string): boolean {
-    return (
-        typeof err === "object" &&
-        err !== null &&
-        (err as { error_code?: unknown }).error_code === code
-    );
+    return (err as { error_code?: unknown } | null)?.error_code === code;
 }
 
 function createGobanDiv(): HTMLDivElement {
@@ -181,25 +82,22 @@ function createGobanDiv(): HTMLDivElement {
     return div;
 }
 
+/**
+ * The endless puzzles page. Goban events, requests and effects keep the functions of the render
+ * they came from, so the functions they call read refs, not state.
+ */
 export function EndlessPuzzles(): React.ReactElement | null {
     const user = useUser();
     const touchOnly = useIsTouchOnlyDevice();
     /** The code or id in the address, when the page was opened from a link to a puzzle. */
     const { puzzle_key } = useParams();
     const navigate = useNavigate();
-    const navigateRef = React.useRef(navigate);
-    navigateRef.current = navigate;
-    const pathnameRef = React.useRef("");
-    pathnameRef.current = useLocation().pathname;
-    const canModerate = canModerateEndlessPuzzles(user);
-    const [difficulty, setDifficulty] = preferences.usePreference("endless-puzzles.difficulty");
+    const { pathname } = useLocation();
+    const routerRef = React.useRef({ navigate, pathname });
+    routerRef.current = { navigate, pathname };
     const [zoom, setZoom] = preferences.usePreference("puzzle.zoom");
-    const [highlightStyle, setHighlightStyle] = preferences.usePreference(
-        "endless-puzzles.highlight-style",
-    );
-    const [highlightAlways, setHighlightAlways] = preferences.usePreference(
-        "endless-puzzles.highlight-always",
-    );
+    const [highlightStyle] = preferences.usePreference("endless-puzzles.highlight-style");
+    const [highlightAlways] = preferences.usePreference("endless-puzzles.highlight-always");
     /** With highlightAlways off: the player asked to see the marked stones, from the goal. */
     const [goalRevealed, setGoalRevealed] = React.useState(false);
     const [phase, setPhase] = React.useState<Phase>("loading");
@@ -214,400 +112,323 @@ export function EndlessPuzzles(): React.ReactElement | null {
     const [modOpen, setModOpen] = React.useState(false);
     const [modDetail, setModDetail] = React.useState<EndlessModerationDetail | null>(null);
     const [treeShown, setTreeShown] = React.useState(false);
-    const {
-        ref: exploreRef,
-        exploring,
-        state: exploreState,
-        start: startExploring,
-        stop: stopExploring,
-    } = useExploreMode();
-    const {
-        rating,
-        stats,
-        change: statsChange,
-        setFromPuzzle,
-        setFromResult,
-        addBonus,
-        setTotals,
-        clearChange,
-    } = usePlayerStats();
+    const explore = useExploreMode();
+    const { exploring } = explore;
+    const playerStats = usePlayerStats();
     const [, forceRender] = React.useReducer((x: number) => x + 1, 0);
 
-    const gobanDivRef = React.useRef<HTMLDivElement | null>(null);
-    if (!gobanDivRef.current) {
-        gobanDivRef.current = createGobanDiv();
-    }
+    const [gobanDiv] = React.useState(createGobanDiv);
     const controllerRef = React.useRef<GobanController | null>(null);
     const currentRef = React.useRef<Attempt | null>(null);
     /** Bumped by every load and on unmount, so that late responses are dropped. */
     const loadTokenRef = React.useRef(0);
     const lastMoveNumberRef = React.useRef(0);
-    const loadNextRef = React.useRef<(replace?: boolean) => void>(() => undefined);
     /** The ids of the puzzles shown, the current one last, for the moderator panel's Back. */
     const historyRef = React.useRef<number[]>([]);
     /** The sign-in page at the end of the taster is shown, at the address of the page. */
     const tasterEndRef = React.useRef(false);
     const moveTreeContainerRef = React.useRef<HTMLElement | undefined>(undefined);
 
-    const destroyBoard = React.useCallback(() => {
-        stopExploring();
+    /** Puts the puzzle with the key `pathKey` in the address, or the page itself for null. */
+    const showAddress = (pathKey: string | null, replace: boolean) => {
+        const path = puzzlePath(pathKey);
+        if (routerRef.current.pathname !== path) {
+            void routerRef.current.navigate(path, { replace });
+        }
+    };
+
+    const destroyBoard = () => {
+        explore.stop();
         controllerRef.current?.destroy();
         controllerRef.current = null;
-    }, [stopExploring]);
+    };
+
+    const removePuzzle = () => {
+        destroyBoard();
+        currentRef.current = null;
+    };
 
     /** When another puzzle is shown by now, only the totals change. */
-    const receiveBonus = React.useCallback(
-        (cur: Attempt, response: BonusResponse) => {
-            if (currentRef.current === cur) {
-                addBonus(response);
-            } else if (response.stats) {
-                setTotals(response.stats);
-            }
-        },
-        [addBonus, setTotals],
-    );
+    const receiveBonus = (cur: Attempt, response: BonusResponse) => {
+        if (currentRef.current === cur) {
+            playerStats.addBonus(response);
+        } else if (response.stats) {
+            playerStats.setTotals(response.stats);
+        }
+    };
 
-    /** The player did not ask to send a retry, so a failure shows nothing. */
-    const sendRetry = React.useCallback(
-        (cur: Attempt) => {
-            const { retry } = cur;
-            if (!retry || !cur.missed || !canRetryForPoints(cur)) {
-                return;
-            }
-            cur.retry = null;
-            cur.retrySent = true;
-            postRetry(retry)
-                .then((response) => receiveBonus(cur, response))
-                .catch((err: unknown) => {
-                    cur.retrySent = hasErrorCode(err, "not_missed");
-                });
-        },
-        [receiveBonus],
-    );
+    /**
+     * Sends the line that waits for the retry bonus, once the server has recorded the miss. The
+     * player did not ask to send it, so a failure shows nothing.
+     */
+    const sendRetry = (cur: Attempt) => {
+        const { retry } = cur;
+        if (!retry || retry === "sent" || !cur.missed || cur.hintShown) {
+            return;
+        }
+        cur.retry = "sent";
+        postRetry(retry)
+            .then((response) => receiveBonus(cur, response))
+            .catch((err: unknown) => {
+                if (!hasErrorCode(err, "not_missed")) {
+                    cur.retry = null;
+                }
+            });
+    };
 
-    const sendAnswer = React.useCallback(
-        (cur: Attempt) => {
-            if (!cur.answer) {
-                return;
-            }
-            setPhase("submitting");
-            finishAttempt(cur.answer)
-                .then((response) => {
-                    cur.missed = response.outcome === "failed" && !response.casual;
-                    sendRetry(cur);
-                    if (currentRef.current !== cur) {
-                        if (response.stats) {
-                            setTotals(response.stats);
-                        }
-                        return;
+    const sendAnswer = (cur: Attempt) => {
+        if (!cur.answer) {
+            return;
+        }
+        setPhase("submitting");
+        finishAttempt(cur.answer)
+            .then((response) => {
+                cur.missed = response.outcome === "failed" && !response.casual;
+                sendRetry(cur);
+                if (currentRef.current !== cur) {
+                    if (response.stats) {
+                        playerStats.setTotals(response.stats);
                     }
-                    if (response.outcome === "void") {
-                        toast(
-                            <div>
-                                {pgettext(
-                                    "Endless puzzles: the puzzle changed while the player solved it",
-                                    "This puzzle was changed or removed, so it does not count. Here is a new one.",
-                                )}
-                            </div>,
-                            5000,
-                        );
-                        setResult(response);
-                        setPhase("finished");
-                        loadNextRef.current(true);
-                        return;
-                    }
-                    if (cur.casual === null) {
-                        setFromResult(response);
-                    }
-                    setResult(response);
+                    return;
+                }
+                setResult(response);
+                setPhase("finished");
+                if (response.outcome === "void") {
+                    toast(
+                        <div>
+                            {pgettext(
+                                "Endless puzzles: the puzzle changed while the player solved it",
+                                "This puzzle was changed or removed, so it does not count. Here is a new one.",
+                            )}
+                        </div>,
+                        5000,
+                    );
+                    loadNext(true);
+                } else {
+                    playerStats.setFromResult(response);
+                }
+            })
+            .catch((err: unknown) => {
+                if (currentRef.current !== cur) {
+                    return;
+                }
+                // The reply to an earlier send was lost, so the result is not known.
+                if (hasErrorCode(err, "already_finished")) {
+                    setResult(null);
                     setPhase("finished");
-                })
-                .catch((err: unknown) => {
-                    if (currentRef.current !== cur) {
-                        return;
-                    }
-                    // The reply to an earlier send was lost, so the result is not known.
-                    if (hasErrorCode(err, "already_finished")) {
-                        setResult(null);
-                        setPhase("finished");
-                        return;
-                    }
-                    errorAlerter(err);
-                    setPhase("unsent");
-                });
-        },
-        [sendRetry, setFromResult, setTotals],
-    );
+                    return;
+                }
+                errorAlerter(err);
+                setPhase("unsent");
+            });
+    };
 
-    const finish = React.useCallback(
-        (solved: boolean, hintUsed: boolean) => {
-            const cur = currentRef.current;
-            const goban = controllerRef.current?.goban;
-            if (!cur || cur.answer || !goban) {
-                return;
-            }
-            cur.answer = {
+    /** Keeps the first answer, and sends it unless the puzzle is in review mode. */
+    const finish = (cur: Attempt, goban: GobanRenderer, solved: boolean, hintUsed: boolean) => {
+        if (cur.answer) {
+            return;
+        }
+        cur.answer = {
+            attemptId: cur.attemptId,
+            puzzle: cur.puzzle,
+            moves: goban.engine.cur_move.getMoveStringToThisPoint(),
+            transform: cur.transform,
+            solved,
+            hintUsed,
+            casual: cur.casual !== null,
+            elapsedMs: Math.max(0, Date.now() - cur.startedAt),
+        };
+        if (cur.review) {
+            setPhase("finished");
+        } else {
+            sendAnswer(cur);
+        }
+    };
+
+    const removeHints = (goban: GobanRenderer) => {
+        clearHintMarks(goban);
+        setHintsOn(false);
+    };
+
+    const onCorrectAnswer = (cur: Attempt, goban: GobanRenderer) => {
+        playPuzzleSound(true);
+        cur.solved = true;
+        setFeedback("correct");
+        if (!cur.answer) {
+            finish(cur, goban, true, false);
+        } else if (
+            cur.attemptId !== null &&
+            !cur.answer.solved &&
+            !cur.hintShown &&
+            cur.retry === null
+        ) {
+            cur.retry = {
                 attemptId: cur.attemptId,
                 puzzle: cur.puzzle,
                 moves: goban.engine.cur_move.getMoveStringToThisPoint(),
                 transform: cur.transform,
-                solved,
-                hintUsed,
-                casual: cur.casual !== null,
-                elapsedMs: Math.max(0, Date.now() - cur.startedAt),
             };
-            if (cur.review) {
-                setResult(null);
-                setPhase("finished");
-                return;
-            }
-            sendAnswer(cur);
-        },
-        [sendAnswer],
-    );
-
-    const removeHints = React.useCallback(() => {
-        const goban = controllerRef.current?.goban;
-        if (goban) {
-            clearHintMarks(goban);
-        }
-        setHintsOn(false);
-    }, []);
-
-    const onUpdate = React.useCallback(() => {
-        removeHints();
-        forceRender();
-    }, [removeHints]);
-
-    const onCorrectAnswer = React.useCallback(() => {
-        playPuzzleSound(true);
-        const cur = currentRef.current;
-        const goban = controllerRef.current?.goban;
-        if (cur) {
-            cur.solved = true;
-        }
-        setFeedback("correct");
-        if (cur?.answer && cur.attemptId !== null && goban) {
-            if (!cur.retry && canRetryForPoints(cur)) {
-                cur.retry = {
-                    attemptId: cur.attemptId,
-                    puzzle: cur.puzzle,
-                    moves: goban.engine.cur_move.getMoveStringToThisPoint(),
-                    transform: cur.transform,
-                };
-            }
             sendRetry(cur);
-            return;
         }
-        finish(true, false);
-    }, [finish, sendRetry]);
+    };
 
-    const onWrongAnswer = React.useCallback(() => {
+    const onWrongAnswer = (cur: Attempt, goban: GobanRenderer) => {
         playPuzzleSound(false);
         setFeedback("wrong");
-        finish(false, false);
-    }, [finish]);
+        finish(cur, goban, false, false);
+    };
 
-    const onCurMove = React.useCallback((move: MoveTree) => {
+    const onCurMove = (move: MoveTree) => {
         if (move.move_number < lastMoveNumberRef.current) {
             setFeedback(null);
         }
         lastMoveNumberRef.current = move.move_number;
-    }, []);
+    };
 
-    const buildBoard = React.useCallback(
-        (cur: Attempt) => {
-            destroyBoard();
-            const div = gobanDivRef.current!;
-            while (div.firstChild) {
-                div.removeChild(div.firstChild);
-            }
-            const controller = new GobanController(
-                gobanConfig(cur.board, div, moveTreeContainerRef.current, cur.zoomedOut),
-            );
-            controllerRef.current = controller;
-            const goban = controller.goban;
-            goban.setMode("puzzle");
-            goban.on("update", onUpdate);
-            goban.on("puzzle-correct-answer", onCorrectAnswer);
-            goban.on("puzzle-wrong-answer", onWrongAnswer);
-            lastMoveNumberRef.current = goban.engine.cur_move.move_number;
-            goban.on("cur_move", onCurMove);
-        },
-        [destroyBoard, onUpdate, onCorrectAnswer, onWrongAnswer, onCurMove],
-    );
-
-    const resetPuzzleState = React.useCallback(() => {
-        setLoadingNext(false);
-        setResult(null);
+    /** Shows `cur` on a new board, at the start. This leaves explore mode. */
+    const buildBoard = (cur: Attempt): GobanRenderer => {
+        destroyBoard();
+        gobanDiv.replaceChildren();
+        const controller = new GobanController(
+            gobanConfig(cur.board, gobanDiv, moveTreeContainerRef.current, cur.zoomedOut),
+        );
+        controllerRef.current = controller;
+        const goban = controller.goban;
+        goban.setMode("puzzle");
+        goban.on("update", () => {
+            removeHints(goban);
+            forceRender();
+        });
+        goban.on("puzzle-correct-answer", () => onCorrectAnswer(cur, goban));
+        goban.on("puzzle-wrong-answer", () => onWrongAnswer(cur, goban));
+        lastMoveNumberRef.current = goban.engine.cur_move.move_number;
+        goban.on("cur_move", onCurMove);
         setHintsOn(false);
-        setFeedback(null);
-        setStars(0);
-        setGoalRevealed(false);
-        clearChange();
-    }, [clearChange]);
+        forceRender();
+        return goban;
+    };
 
     /**
      * Shows a puzzle, and puts its key in the address. This adds a history entry, except for
      * the first puzzle shown and with `replace`.
      */
-    const startPuzzle = React.useCallback(
-        (cur: Attempt, replace = false) => {
-            const shown = currentRef.current !== null;
-            currentRef.current = cur;
-            const path = puzzlePath(cur.pathKey);
-            if (pathnameRef.current !== path) {
-                void navigateRef.current(path, { replace: replace || !shown });
-            }
-            const history = historyRef.current;
-            if (cur.puzzle.id !== undefined && history[history.length - 1] !== cur.puzzle.id) {
-                history.push(cur.puzzle.id);
-            }
-            buildBoard(cur);
-            setPhase("playing");
-        },
-        [buildBoard],
-    );
+    const startPuzzle = (cur: Attempt, replace = false) => {
+        showAddress(cur.pathKey, replace || currentRef.current === null);
+        currentRef.current = cur;
+        const history = historyRef.current;
+        if (cur.puzzle.id !== undefined && history[history.length - 1] !== cur.puzzle.id) {
+            history.push(cur.puzzle.id);
+        }
+        setResult(null);
+        setFeedback(null);
+        setStars(0);
+        setGoalRevealed(false);
+        playerStats.clearChange();
+        buildBoard(cur);
+        setPhase("playing");
+    };
+
+    /** Waits for `request`, and drops its response when another load starts first. */
+    const load = <T,>(
+        request: Promise<T>,
+        onLoaded: (response: T) => void,
+        onError: (err: unknown) => void,
+    ) => {
+        const token = ++loadTokenRef.current;
+        setLoadingNext(true);
+        request
+            .then((response) => {
+                if (token === loadTokenRef.current) {
+                    setLoadingNext(false);
+                    onLoaded(response);
+                }
+            })
+            .catch((err: unknown) => {
+                if (token === loadTokenRef.current) {
+                    setLoadingNext(false);
+                    onError(err);
+                }
+            });
+    };
 
     /**
      * Shows the puzzle of a `next` response, or says why there is none. A puzzle opened from
      * the address keeps its `routeKey` there; else the address gets the puzzle code.
      */
-    const load = React.useCallback(
-        (request: () => Promise<NextResponse>, replace = false, routeKey?: string) => {
-            const token = ++loadTokenRef.current;
-            setLoadingNext(true);
-            request()
-                .then((response) => {
-                    if (token !== loadTokenRef.current) {
-                        return;
-                    }
-                    resetPuzzleState();
-                    tasterEndRef.current = false;
-                    // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
-                    setTreeShown(false);
-                    if (!response.puzzle) {
-                        destroyBoard();
-                        currentRef.current = null;
-                        if (response.sign_in_required) {
-                            tasterEndRef.current = true;
-                            const path = puzzlePath(null);
-                            if (pathnameRef.current !== path) {
-                                void navigateRef.current(path, { replace: true });
-                            }
-                            setPhase("sign-in");
-                        } else {
-                            setPhase("empty");
-                        }
-                        return;
-                    }
-                    setFromPuzzle(response);
-                    const transform = Object.assign(
-                        new TransformSettings(),
-                        randomTransformFlags(),
-                    );
-                    startPuzzle(
-                        newAttempt(response.puzzle, transform, {
-                            attemptId: response.attempt_id,
-                            code: response.code,
-                            pathKey: routeKey ?? response.code,
-                            review: false,
-                            casual: response.casual,
-                            solvedAt: response.solved_at ?? null,
-                            startedAt: Date.now() - (response.elapsed_ms ?? 0),
-                        }),
-                        replace,
-                    );
-                })
-                .catch((err: unknown) => {
-                    if (token !== loadTokenRef.current) {
-                        return;
-                    }
-                    setLoadingNext(false);
-                    if (hasErrorCode(err, "not_found")) {
-                        destroyBoard();
-                        currentRef.current = null;
-                        setPhase("missing");
-                        return;
-                    }
-                    errorAlerter(err);
-                    if (!currentRef.current) {
-                        setPhase("error");
+    const loadAttempt = (request: Promise<NextResponse>, replace: boolean, routeKey?: string) =>
+        load(
+            request,
+            (response) => {
+                tasterEndRef.current = false;
+                // Seeing the tree of a rated attempt counts as a hint, so it starts hidden.
+                setTreeShown(false);
+                if (!response.puzzle) {
+                    removePuzzle();
+                    if (response.sign_in_required) {
+                        tasterEndRef.current = true;
+                        showAddress(null, true);
+                        setPhase("sign-in");
                     } else {
-                        // The old board is still up: put its key back in the address.
-                        const path = puzzlePath(currentRef.current.pathKey);
-                        if (pathnameRef.current !== path) {
-                            void navigateRef.current(path, { replace: true });
-                        }
+                        setPhase("empty");
                     }
-                });
-        },
-        [resetPuzzleState, setFromPuzzle, startPuzzle, destroyBoard],
-    );
+                    return;
+                }
+                playerStats.setFromPuzzle(response);
+                startPuzzle(
+                    newAttempt({
+                        puzzle: response.puzzle,
+                        attemptId: response.attempt_id,
+                        code: response.code,
+                        pathKey: routeKey ?? response.code,
+                        casual: response.casual,
+                        solvedAt: response.solved_at ?? null,
+                        startedAt: Date.now() - (response.elapsed_ms ?? 0),
+                        transform: Object.assign(new TransformSettings(), randomTransformFlags()),
+                    }),
+                    replace,
+                );
+            },
+            (err) => {
+                if (hasErrorCode(err, "not_found")) {
+                    removePuzzle();
+                    setPhase("missing");
+                    return;
+                }
+                errorAlerter(err);
+                if (currentRef.current) {
+                    // The old board is still up: put its key back in the address.
+                    showAddress(currentRef.current.pathKey, true);
+                } else {
+                    setPhase("error");
+                }
+            },
+        );
 
-    const loadNext = React.useCallback(
-        (replace = false) =>
-            load(() => fetchNext(preferences.get("endless-puzzles.difficulty")), replace),
-        [load],
-    );
-    loadNextRef.current = loadNext;
-
-    const loadPuzzle = React.useCallback(
-        (key: string) => load(() => fetchPuzzle(key), false, key),
-        [load],
-    );
+    const loadNext = (replace = false) =>
+        loadAttempt(fetchNext(preferences.get("endless-puzzles.difficulty")), replace);
 
     /** Opens a puzzle in review mode. `back` drops the current puzzle from the history. */
-    const openReview = React.useCallback(
-        (puzzleId: number, back = false) => {
-            const token = ++loadTokenRef.current;
-            setLoadingNext(true);
-            fetchModerationDetail(puzzleId)
-                .then((detail) => {
-                    if (token !== loadTokenRef.current) {
-                        return;
-                    }
-                    resetPuzzleState();
-                    setModDetail(detail);
-                    if (back) {
-                        historyRef.current.pop();
-                    }
-                    const puzzle: EndlessPuzzle = {
-                        id: detail.id,
-                        revision: 0,
-                        content: detail.content,
-                        stars_average: detail.stars_average,
-                    };
-                    // Shown as stored, the same as on the moderator page.
-                    startPuzzle(
-                        newAttempt(puzzle, new TransformSettings(), {
-                            attemptId: null,
-                            code: null,
-                            pathKey: String(detail.id),
-                            review: true,
-                            casual: null,
-                            solvedAt: null,
-                            startedAt: Date.now(),
-                        }),
-                    );
-                })
-                .catch((err: unknown) => {
-                    if (token !== loadTokenRef.current) {
-                        return;
-                    }
-                    setLoadingNext(false);
-                    errorAlerter(err);
-                });
-        },
-        [resetPuzzleState, startPuzzle],
-    );
-
-    const reviewPrevious = () => {
-        const history = historyRef.current;
-        if (history.length >= 2) {
-            openReview(history[history.length - 2], true);
-        }
-    };
+    const openReview = (puzzleId: number, back = false) =>
+        load(
+            fetchModerationDetail(puzzleId),
+            (detail) => {
+                setModDetail(detail);
+                if (back) {
+                    historyRef.current.pop();
+                }
+                const { id, content, stars_average } = detail;
+                startPuzzle(
+                    newAttempt({
+                        puzzle: { id, revision: 0, content, stars_average },
+                        pathKey: String(id),
+                        review: true,
+                        // Shown as stored, the same as on the moderator page.
+                        transform: new TransformSettings(),
+                    }),
+                );
+            },
+            errorAlerter,
+        );
 
     const shownPuzzleId = currentRef.current?.puzzle.id;
     React.useEffect(() => {
@@ -649,14 +470,13 @@ export function EndlessPuzzles(): React.ReactElement | null {
     /** After a wrong answer the board takes no moves until the player goes back or explores. */
     const boardLocked = feedback === "wrong" && !exploring;
     React.useEffect(() => {
-        const div = gobanDivRef.current;
-        if (!boardLocked || !shownController || !div) {
+        if (!boardLocked || !shownController) {
             return;
         }
-        div.classList.add("locked");
+        gobanDiv.classList.add("locked");
         shownController.goban.disableStonePlacement();
         return () => {
-            div.classList.remove("locked");
+            gobanDiv.classList.remove("locked");
             if (controllerRef.current === shownController) {
                 shownController.goban.updateTitleAndStonePlacement();
             }
@@ -667,10 +487,9 @@ export function EndlessPuzzles(): React.ReactElement | null {
         window.document.title = pgettext("Page title", "Endless puzzles");
         return () => {
             loadTokenRef.current++;
-            currentRef.current = null;
-            destroyBoard();
+            removePuzzle();
         };
-    }, [destroyBoard]);
+    }, []);
 
     /**
      * Loads the puzzle of the address, until the address changes again: Back then Forward keeps
@@ -680,9 +499,9 @@ export function EndlessPuzzles(): React.ReactElement | null {
     React.useEffect(() => {
         const shown = currentRef.current;
         if (puzzle_key === undefined) {
-            if (shown?.pathKey) {
-                void navigate(puzzlePath(shown.pathKey), { replace: true });
-            } else if (!shown && !tasterEndRef.current) {
+            if (shown) {
+                showAddress(shown.pathKey, true);
+            } else if (!tasterEndRef.current) {
                 loadNext();
             }
             return;
@@ -690,7 +509,7 @@ export function EndlessPuzzles(): React.ReactElement | null {
         if (puzzle_key === shown?.pathKey) {
             return;
         }
-        loadPuzzle(puzzle_key);
+        loadAttempt(fetchPuzzle(puzzle_key), false, puzzle_key);
         const token = loadTokenRef.current;
         return () => {
             if (token === loadTokenRef.current) {
@@ -698,269 +517,28 @@ export function EndlessPuzzles(): React.ReactElement | null {
                 setLoadingNext(false);
             }
         };
-    }, [puzzle_key, loadNext, loadPuzzle, navigate]);
+    }, [puzzle_key]);
 
-    const showHint = React.useCallback(() => {
-        const goban = controllerRef.current?.goban;
-        if (!goban) {
-            return;
-        }
-        if (hintsOn) {
-            removeHints();
-        } else if (showHintMarks(goban)) {
-            if (currentRef.current) {
-                currentRef.current.hintShown = true;
-            }
-            setHintsOn(true);
-            finish(false, true);
-        }
-    }, [hintsOn, removeHints, finish]);
-
-    const resetBoard = React.useCallback(() => {
+    const resetBoard = () => {
         if (currentRef.current) {
             currentRef.current.zoomedOut = false;
             buildBoard(currentRef.current);
-            setHintsOn(false);
             setFeedback(null);
-            forceRender();
         }
-    }, [buildBoard]);
+    };
 
     /**
-     * Goes back to the position and banner that explore mode started from. The board is built
-     * again, because the puzzle could play the moves added while exploring as replies.
+     * Goes back to the start; explore mode stays on. It does not change between renders, as a
+     * new Escape shortcut would come before the one of a menu that is open.
      */
-    const leaveExploring = React.useCallback(() => {
-        const exploringFrom = exploreRef.current;
-        const cur = currentRef.current;
-        if (!exploringFrom || !cur || !controllerRef.current) {
-            stopExploring();
-            return;
-        }
-        const from = exploringFrom.from.getMoveStringToThisPoint();
-        buildBoard(cur);
-        const goban = controllerRef.current?.goban;
-        if (goban) {
-            playMoves(goban, from);
-        }
-        setHintsOn(false);
-        setFeedback(exploringFrom.feedback);
-        forceRender();
-    }, [exploreRef, stopExploring, buildBoard]);
-
-    /** Goes back to just before the wrong move, or to the start when there is none. */
-    const tryAgain = React.useCallback(() => {
-        const cur = currentRef.current;
-        const zoomedOut = !!cur?.zoomedOut;
-        if (cur) {
-            cur.zoomedOut = false;
-        }
-        if (exploreRef.current) {
-            leaveExploring();
-        } else if (zoomedOut && zoom && cur?.board.bounds) {
-            controllerRef.current?.goban.setBounds(cur.board.bounds);
-        }
-        const goban = controllerRef.current?.goban;
-        const target = goban ? retryPosition(goban.engine.cur_move) : null;
-        if (!goban || !target) {
-            resetBoard();
-            return;
-        }
-        removeHints();
-        setFeedback(null);
-        while (goban.engine.cur_move !== target && goban.engine.cur_move.parent) {
-            goban.showPrevious();
-        }
-        forceRender();
-    }, [exploreRef, resetBoard, removeHints, leaveExploring, zoom]);
-
-    /** Goes back to the start; explore mode stays on. */
     const resetPosition = React.useCallback(() => {
-        if (exploreRef.current) {
+        if (explore.ref.current) {
             setFeedback(null);
             controllerRef.current?.goban.showFirst();
         } else {
             resetBoard();
         }
-    }, [exploreRef, resetBoard]);
-
-    const undo = React.useCallback(() => {
-        setFeedback(null);
-        controllerRef.current?.goban.showPrevious();
     }, []);
-
-    const toggleTree = (shown: boolean) => {
-        setTreeShown(shown);
-        const cur = currentRef.current;
-        if (shown && cur && cur.attemptId !== null && !cur.review) {
-            cur.hintShown = true;
-            finish(false, true);
-            forceRender();
-        }
-    };
-
-    const toggleModPanel = (open: boolean) => {
-        setModOpen(open);
-        if (!open) {
-            setTreeShown(false);
-        }
-    };
-
-    const canMoveOn = (cur: Attempt | null): boolean =>
-        phase === "finished" && !!cur && (cur.solved || cur.hintShown || result === null);
-
-    /** A puzzle that is not rated can be left at any time. */
-    const canLeave = (cur: Attempt | null): boolean =>
-        canMoveOn(cur) || !!cur?.review || (!!cur && cur.casual !== null);
-
-    const next = () => {
-        if (canLeave(currentRef.current) && !loadingNext) {
-            loadNext();
-        }
-    };
-
-    /** The zoomed area the AI analysis can zoom out of, or undefined when the board shows all of it. */
-    const exploreBounds = (cur: Attempt): GobanBounds | undefined =>
-        zoom && !cur.zoomedOut ? cur.board.bounds : undefined;
-
-    const explore = () => {
-        const cur = currentRef.current;
-        const goban = controllerRef.current?.goban;
-        if (!cur || !goban || exploreRef.current) {
-            return;
-        }
-        cur.hintShown = true;
-        removeHints();
-        const from = goban.engine.cur_move;
-        goban.setMode("analyze", true);
-        startExploring(goban, cur.pathKey ?? "", exploreBounds(cur), from, feedback, () => {
-            cur.zoomedOut = true;
-        });
-    };
-
-    const rate = (value: number) => {
-        const cur = currentRef.current;
-        if (!cur || cur.attemptId === null) {
-            return;
-        }
-        postRating(cur.attemptId, value)
-            .then((response) => receiveBonus(cur, response))
-            .catch(errorAlerter);
-        setStars(value);
-    };
-
-    /**
-     * Builds the board again for a changed transform, and plays the moves, mapped by `remap`.
-     * The new board does not play a reply that still waits, so the move before it is left out.
-     */
-    const rebuildKeepingPlace = (cur: Attempt, remap: (moves: string) => string) => {
-        const goban = controllerRef.current?.goban;
-        if (!goban) {
-            resetBoard();
-            return;
-        }
-        const exploring = exploreRef.current;
-        let moves = goban.engine.cur_move.getMoveStringToThisPoint();
-        if (!exploring && goban.waiting_for_puzzle_reply) {
-            moves = moves.slice(0, -2);
-        }
-        const from = exploring?.from.getMoveStringToThisPoint() ?? "";
-        const shownFeedback = feedback;
-
-        buildBoard(cur);
-        removeHints();
-        const next = controllerRef.current?.goban;
-        if (!next) {
-            return;
-        }
-        if (exploring) {
-            next.setMode("analyze", true);
-            const fromMove = playMoves(next, remap(from));
-            playMoves(next, remap(moves));
-            startExploring(
-                next,
-                cur.pathKey ?? "",
-                exploreBounds(cur),
-                fromMove,
-                exploring.feedback,
-                () => {
-                    cur.zoomedOut = true;
-                },
-            );
-        } else {
-            playMoves(next, remap(moves));
-        }
-        setFeedback(shownFeedback);
-        forceRender();
-    };
-
-    const toggleTransform = (what: Transformation) => {
-        const cur = currentRef.current;
-        if (!cur) {
-            return;
-        }
-        const before = cur.transform;
-        const after = Object.assign(new TransformSettings(), before, { [what]: !before[what] });
-        const shown = cur.board;
-        cur.transform = after;
-        cur.board = transformedBoard(cur.puzzle, after);
-        rebuildKeepingPlace(cur, (moves) => retransformMoves(moves, shown, before, after));
-    };
-
-    const toggleZoom = () => {
-        const goban = controllerRef.current?.goban;
-        const bounds = zoom ? undefined : currentRef.current?.board.bounds;
-        if (currentRef.current) {
-            currentRef.current.zoomedOut = false;
-        }
-        setZoom(!zoom);
-        if (goban) {
-            goban.setBounds(bounds ?? wholeBoard(goban.engine));
-            exploreRef.current?.analysis.setZoomArea(bounds);
-        }
-    };
-
-    const setLabelPosition = (label_position: LabelPosition) => {
-        controllerRef.current?.goban.setLabelPosition(label_position);
-    };
-
-    const difficultyChoice: PuzzleSettingsChoice<EndlessDifficulty> = {
-        key: "difficulty",
-        icon: "fa fa-signal",
-        label: pgettext("Endless puzzle difficulty setting", "Difficulty"),
-        value: difficulty,
-        options: DIFFICULTIES.map((d) => ({ value: d, label: difficultyLabel(d) })),
-        onChange: setDifficulty,
-    };
-
-    const highlightChoice: PuzzleSettingsChoice<GroupHighlightStyle> = {
-        key: "marked_stones_style",
-        icon: "fa fa-paint-brush",
-        label: pgettext("How the stones a puzzle is about are marked", "Marked stones"),
-        value: highlightStyle,
-        options: [
-            {
-                value: "outline",
-                label: pgettext("How the stones a puzzle is about are marked", "Outline"),
-            },
-            {
-                value: "fill",
-                label: pgettext("How the stones a puzzle is about are marked", "Highlight"),
-            },
-        ],
-        onChange: setHighlightStyle,
-    };
-
-    const highlightToggle: ToggleRow = {
-        key: "marked_stones_always",
-        icon: "fa fa-eye",
-        label: pgettext(
-            "Show the marks on the stones a puzzle is about all the time, not only on hover",
-            "Always show marked stones",
-        ),
-        checked: highlightAlways,
-        onChange: setHighlightAlways,
-    };
 
     if (
         phase === "loading" ||
@@ -970,17 +548,7 @@ export function EndlessPuzzles(): React.ReactElement | null {
         phase === "error"
     ) {
         return (
-            <EndlessPuzzlesStatusPage
-                status={phase}
-                difficulty={difficulty}
-                onDifficultyChange={(value) => {
-                    setDifficulty(value);
-                    loadNext();
-                }}
-                showDifficulty={!user.anonymous}
-                busy={loadingNext}
-                onLoad={() => loadNext()}
-            />
+            <EndlessPuzzlesStatusPage status={phase} busy={loadingNext} onLoad={() => loadNext()} />
         );
     }
 
@@ -994,14 +562,160 @@ export function EndlessPuzzles(): React.ReactElement | null {
     const { attemptId, code } = current;
     const finished = phase === "finished";
     const firstAnswer = current.review ? null : current.answer;
-    const movingOn = canMoveOn(current);
-    const offerNext = movingOn && (feedback !== "wrong" || exploring);
+    const canMoveOn = finished && (current.solved || current.hintShown || result === null);
+    /** A puzzle that is not rated can be left at any time. */
+    const canLeave = canMoveOn || current.review || current.casual !== null;
+    const offerNext = canMoveOn && (feedback !== "wrong" || exploring);
     const canRate = attemptId !== null && result !== null && offerNext;
-    const canReset = !!goban.engine.cur_move?.parent;
-    /** A puzzle the player solved before, not answered yet this time. */
-    const solvedBefore = current.solvedAt !== null && phase === "playing";
+    /** For a puzzle the player solved before and has not answered yet this time: when. */
+    const solvedBefore = phase === "playing" ? current.solvedAt : null;
     const showExplore =
         !user.anonymous && ((finished && (feedback !== null || exploring)) || solvedBefore);
+
+    const next = () => {
+        if (canLeave && !loadingNext) {
+            loadNext();
+        }
+    };
+
+    const undo = () => {
+        setFeedback(null);
+        goban.showPrevious();
+    };
+
+    const showHint = () => {
+        if (hintsOn) {
+            removeHints(goban);
+        } else if (showHintMarks(goban)) {
+            current.hintShown = true;
+            setHintsOn(true);
+            finish(current, goban, false, true);
+        }
+    };
+
+    /** Explores on `board`, in analyze mode. Leaving goes back to `from` and `banner`. */
+    const exploreOn = (board: GobanRenderer, from: MoveTree, banner: Feedback) =>
+        explore.start(
+            board,
+            current.pathKey ?? "",
+            zoom && !current.zoomedOut ? current.board.bounds : undefined,
+            from,
+            banner,
+            () => {
+                current.zoomedOut = true;
+            },
+        );
+
+    const startExploring = () => {
+        current.hintShown = true;
+        removeHints(goban);
+        const from = goban.engine.cur_move;
+        goban.setMode("analyze", true);
+        exploreOn(goban, from, feedback);
+    };
+
+    /**
+     * Goes back to the position and banner that explore mode started from. The board is built
+     * again, because the puzzle could play the moves added while exploring as replies. Returns
+     * the board shown now.
+     */
+    const leaveExploring = (): GobanRenderer => {
+        const left = explore.ref.current;
+        if (!left) {
+            return goban;
+        }
+        const board = buildBoard(current);
+        playMoves(board, left.from.getMoveStringToThisPoint());
+        setFeedback(left.feedback);
+        return board;
+    };
+
+    /** Goes back to just before the wrong move, or to the start when there is none. */
+    const tryAgain = () => {
+        const { bounds } = current.board;
+        if (current.zoomedOut && zoom && bounds && !exploring) {
+            goban.setBounds(bounds);
+        }
+        current.zoomedOut = false;
+        const board = leaveExploring();
+        const target = retryPosition(board.engine.cur_move);
+        if (!target) {
+            resetBoard();
+            return;
+        }
+        removeHints(board);
+        setFeedback(null);
+        while (board.engine.cur_move !== target && board.engine.cur_move.parent) {
+            board.showPrevious();
+        }
+        forceRender();
+    };
+
+    const toggleTree = (shown: boolean) => {
+        setTreeShown(shown);
+        if (shown && attemptId !== null) {
+            current.hintShown = true;
+            finish(current, goban, false, true);
+            forceRender();
+        }
+    };
+
+    const toggleModPanel = (open: boolean) => {
+        setModOpen(open);
+        if (!open) {
+            setTreeShown(false);
+        }
+    };
+
+    const rate = (value: number) => {
+        if (attemptId === null) {
+            return;
+        }
+        postRating(attemptId, value)
+            .then((response) => receiveBonus(current, response))
+            .catch(errorAlerter);
+        setStars(value);
+    };
+
+    /**
+     * Flips the board or swaps its colors, and plays the moves again. The new board does not
+     * play a reply that still waits, so the move before it is left out.
+     */
+    const toggleTransform = (what: Transformation) => {
+        const explored = explore.ref.current;
+        let moves = goban.engine.cur_move.getMoveStringToThisPoint();
+        if (!explored && goban.waiting_for_puzzle_reply) {
+            moves = moves.slice(0, -2);
+        }
+        const { board: shown, transform: before } = current;
+        const after = Object.assign(new TransformSettings(), before, { [what]: !before[what] });
+        current.transform = after;
+        current.board = transformedBoard(current.puzzle, after);
+
+        const board = buildBoard(current);
+        const replay = (line: string) =>
+            playMoves(board, retransformMoves(line, shown, before, after));
+        if (explored) {
+            board.setMode("analyze", true);
+            const from = replay(explored.from.getMoveStringToThisPoint());
+            replay(moves);
+            exploreOn(board, from, explored.feedback);
+        } else {
+            replay(moves);
+        }
+        setFeedback(feedback);
+    };
+
+    const toggleZoom = () => {
+        const bounds = zoom ? undefined : current.board.bounds;
+        current.zoomedOut = false;
+        setZoom(!zoom);
+        goban.setBounds(bounds ?? wholeBoard(goban.engine));
+        explore.ref.current?.analysis.setZoomArea(bounds);
+    };
+
+    const setLabelPosition = (label_position: LabelPosition) =>
+        goban.setLabelPosition(label_position);
 
     return (
         <GobanView controller={controller} className="EndlessPuzzles" hideSlider={!finished}>
@@ -1014,23 +728,13 @@ export function EndlessPuzzles(): React.ReactElement | null {
                 type="takeover"
                 title={_("Puzzle settings")}
             >
-                <PuzzleSettings
-                    transform_x={current.transform.transform_x}
-                    transform_h={current.transform.transform_h}
-                    transform_v={current.transform.transform_v}
-                    transform_color={current.transform.transform_color}
+                <EndlessPuzzleSettings
+                    transform={current.transform}
                     zoom={zoom}
                     zoomable={!!current.board.bounds}
-                    onToggleTransformX={() => toggleTransform("transform_x")}
-                    onToggleTransformH={() => toggleTransform("transform_h")}
-                    onToggleTransformV={() => toggleTransform("transform_v")}
-                    onToggleTransformColor={() => toggleTransform("transform_color")}
+                    onToggleTransform={toggleTransform}
                     onToggleZoom={toggleZoom}
                     onCoordinatesChange={setLabelPosition}
-                    choices={
-                        user.anonymous ? [highlightChoice] : [difficultyChoice, highlightChoice]
-                    }
-                    toggles={[highlightToggle]}
                 />
             </GobanView.Tab>
 
@@ -1075,13 +779,12 @@ export function EndlessPuzzles(): React.ReactElement | null {
                                         )}
                                     </div>
                                 ) : (
-                                    rating &&
-                                    stats && (
+                                    playerStats.rating &&
+                                    playerStats.stats && (
                                         <EndlessPuzzleStats
-                                            stats={stats}
-                                            rating={rating.rating}
-                                            deviation={rating.deviation}
-                                            change={statsChange}
+                                            {...playerStats.rating}
+                                            stats={playerStats.stats}
+                                            change={playerStats.change}
                                         />
                                     )
                                 )}
@@ -1097,14 +800,14 @@ export function EndlessPuzzles(): React.ReactElement | null {
                             onNext={next}
                             onTryAgain={tryAgain}
                         >
-                            {solvedBefore && current.solvedAt && (
+                            {solvedBefore && (
                                 <div className="solved-before">
                                     {interpolate(
                                         pgettext(
                                             "Endless puzzles: the player solved this puzzle before, on a date",
                                             "You solved this puzzle on %s.",
                                         ),
-                                        [moment(current.solvedAt).format("LL")],
+                                        [moment(solvedBefore).format("LL")],
                                     )}
                                 </div>
                             )}
@@ -1133,8 +836,8 @@ export function EndlessPuzzles(): React.ReactElement | null {
                                 <EndlessExplore
                                     supporter={user.supporter_level > 0}
                                     exploring={exploring}
-                                    state={exploreState}
-                                    onExplore={explore}
+                                    status={explore.status}
+                                    onExplore={startExploring}
                                     onLeave={leaveExploring}
                                 />
                             )}
@@ -1154,7 +857,7 @@ export function EndlessPuzzles(): React.ReactElement | null {
                 </PuzzleControls>
             </GobanView.Tab>
 
-            {canModerate && (
+            {canModerateEndlessPuzzles(user) && (
                 <GobanView.Tab
                     id="endless-moderator"
                     icon="gavel"
@@ -1171,7 +874,7 @@ export function EndlessPuzzles(): React.ReactElement | null {
                             canGoBack={historyRef.current.length >= 2}
                             busy={loadingNext}
                             onOpen={openReview}
-                            onBack={reviewPrevious}
+                            onBack={() => openReview(historyRef.current.slice(-2)[0], true)}
                             onDetail={setModDetail}
                             treeShown={treeShown}
                             onToggleTree={toggleTree}
@@ -1198,7 +901,7 @@ export function EndlessPuzzles(): React.ReactElement | null {
                 onClick={showHint}
             />
 
-            {canReset && (
+            {goban.engine.cur_move.parent && (
                 <GobanView.Tab
                     id="puzzle-reset"
                     icon="refresh"
@@ -1215,7 +918,7 @@ export function EndlessPuzzles(): React.ReactElement | null {
                 type="action"
                 align="right"
                 title={_("Next")}
-                disabled={!canLeave(current) || loadingNext}
+                disabled={!canLeave || loadingNext}
                 onClick={next}
             />
 

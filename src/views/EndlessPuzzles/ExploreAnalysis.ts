@@ -27,16 +27,13 @@ import {
 } from "@/components/AIReview/positionAnalysis";
 
 /**
+ * The state of the analysis of the position on the board.
  * - `analyzing`: no analysis of the position on the board has arrived yet.
  * - `ready`: the analysis of the position is drawn.
  * - `disconnected`: the AI server is not connected.
  * - `failed`: the AI server did not analyze the position.
  */
 export type ExploreStatus = "analyzing" | "ready" | "disconnected" | "failed";
-
-export interface ExploreState {
-    status: ExploreStatus;
-}
 
 type ChannelListener = (data: PositionAnalysisData | null) => void;
 
@@ -66,7 +63,7 @@ function outside(bounds: GobanBounds, { x, y }: JGOFMove): boolean {
 export class ExploreAnalysis {
     private readonly channel_id: string;
     private readonly cache = new Map<string, PositionAnalysisData>();
-    /** The newest request, until it settles. Replies to older ones do not change the state. */
+    /** The newest request, until it settles. Replies to older ones do not change the status. */
     private live: { board_string: string } | null = null;
     /** The AI server did not analyze the position on the board. */
     private failed = false;
@@ -80,14 +77,14 @@ export class ExploreAnalysis {
      * @param bounds The area shown when the board is zoomed, or undefined. When the AI's
      *   final choice (the blue move) for a position is outside this area, the board shows
      *   all of the board, and stays so for later positions.
-     * @param onState Called each time the state changes.
+     * @param onStatus Called each time the status is reported; it may be the same as before.
      * @param onZoomOut Called when the board zooms out to all of the board.
      */
     constructor(
         private readonly goban: GobanRenderer,
         channelKey: string,
         private bounds: GobanBounds | undefined,
-        private readonly onState: (state: ExploreState) => void,
+        private readonly onStatus: (status: ExploreStatus) => void,
         private readonly onZoomOut: () => void = () => {},
     ) {
         this.channel_id = `ai-position-analysis-stream-endless-${channelKey}-${uuid()}`;
@@ -254,7 +251,7 @@ export class ExploreAnalysis {
             });
     }
 
-    /** Draws what is known about the position on the board and reports the state. */
+    /** Draws what is known about the position on the board and reports the status. */
     private show(): void {
         const goban = this.goban;
         const cur_move = goban.engine.cur_move;
@@ -264,13 +261,9 @@ export class ExploreAnalysis {
         clearAnalysis(goban);
         if (!data) {
             goban.redraw(true);
-            this.onState({
-                status: !ai_socket.connected
-                    ? "disconnected"
-                    : this.failed
-                      ? "failed"
-                      : "analyzing",
-            });
+            this.onStatus(
+                !ai_socket.connected ? "disconnected" : this.failed ? "failed" : "analyzing",
+            );
             return;
         }
 
@@ -283,6 +276,6 @@ export class ExploreAnalysis {
             }
         }
         drawAnalysis(goban, data, cur_move.state.player);
-        this.onState({ status: "ready" });
+        this.onStatus("ready");
     }
 }

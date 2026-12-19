@@ -18,21 +18,21 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { _, pgettext } from "@/lib/translate";
-import { ExploreState } from "./ExploreAnalysis";
+import { ExploreStatus } from "./ExploreAnalysis";
 import "./EndlessExplore.css";
 
 interface EndlessExploreProps {
     /** A site supporter; the AI server analyzes positions only for them. */
     supporter: boolean;
     exploring: boolean;
-    /** The state of the analysis while exploring. */
-    state: ExploreState;
+    /** The status of the analysis while exploring. */
+    status: ExploreStatus;
     onExplore: () => void;
     onLeave: () => void;
 }
 
 /** The line that says what the analysis is waiting for; null when it is drawn. */
-function statusText({ status }: ExploreState): string | null {
+function statusText(status: ExploreStatus): string | null {
     switch (status) {
         case "analyzing":
             return pgettext("Endless puzzles: waiting for the AI analysis", "Analyzing...");
@@ -55,17 +55,17 @@ function statusText({ status }: ExploreState): string | null {
 export function EndlessExplore({
     supporter,
     exploring,
-    state,
+    status,
     onExplore,
     onLeave,
 }: EndlessExploreProps): React.ReactElement {
     const [offerShown, setOfferShown] = React.useState(false);
 
     if (exploring) {
-        const status = statusText(state);
+        const text = statusText(status);
         return (
             <div className="EndlessExplore">
-                {status && <div className="status">{status}</div>}
+                {text && <div className="status">{text}</div>}
                 <button onClick={onLeave}>
                     {pgettext(
                         "Endless puzzles: leave the AI analysis and go back to the puzzle",

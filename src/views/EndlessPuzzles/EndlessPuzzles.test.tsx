@@ -16,7 +16,7 @@
  */
 
 import * as React from "react";
-import { GobanConfig, GobanRendererConfig, MoveTreeJson, TestGoban } from "goban";
+import { GobanBounds, GobanConfig, GobanRendererConfig, MoveTreeJson, TestGoban } from "goban";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
     MemoryRouter,
@@ -28,7 +28,10 @@ import {
 } from "react-router-dom";
 
 import {
+    AttemptFinish,
     EndlessModerationDetail,
+    EndlessPuzzle,
+    EndlessPuzzleContent,
     fetchNext,
     fetchPuzzle,
     getTasterDone,
@@ -49,7 +52,6 @@ import { toast } from "@/lib/toast";
 import { moment } from "@/lib/translate";
 import { TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import type { EndlessPuzzleReportContext } from "@/components/Report";
-import * as endlessBoard from "./endlessBoard";
 import { EndlessPuzzles } from "./EndlessPuzzles";
 
 jest.mock("@/lib/endless_puzzles", () => ({
@@ -158,6 +160,10 @@ class MockRealGoban extends TestGoban {
     click(x: number, y: number) {
         this.tapAtImpl(x, y, false, false, false, 0);
     }
+
+    get shownArea(): GobanBounds {
+        return this.bounds;
+    }
 }
 
 const mockGobans: MockGoban[] = [];
@@ -227,30 +233,66 @@ const mockPost = post as unknown as jest.Mock;
 const mockAiSend = ai_socket.send as unknown as jest.Mock;
 const mockAiSendPromise = ai_socket.sendPromise as unknown as jest.Mock;
 
+const PUZZLE = {
+    id: 9,
+    revision: 1,
+    stars_average: 3.5,
+    content: {
+        width: 9,
+        height: 9,
+        initial_player: "black",
+        initial_state: { black: "cc", white: "dd" },
+        move_tree: { x: -1, y: -1 },
+        goal: "kill",
+        target: "dd",
+    },
+} satisfies EndlessPuzzle;
+
+const STATS = { points: 1284, run: 4 };
+
+/** A rated attempt of a signed-in player. */
 const SIGNED_IN_NEXT = {
     attempt_id: 5,
     code: "aBcD2345",
     casual: null,
     rating: 1500.4,
     deviation: 99.75,
-    stats: { points: 0, run: 0 },
-    puzzle: {
-        id: 9,
-        revision: 1,
-        stars_average: 3.5,
-        content: {
-            width: 9,
-            height: 9,
-            initial_player: "black",
-            initial_state: { black: "cc", white: "dd" },
-            move_tree: { x: -1, y: -1 },
-            goal: "kill",
-            target: "dd",
-        },
-    },
+    stats: STATS,
+    puzzle: PUZZLE,
 } satisfies NextResponse;
 
-const ANONYMOUS_USER = { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 };
+/** A rated attempt at another puzzle. */
+const OTHER_NEXT = {
+    ...SIGNED_IN_NEXT,
+    attempt_id: 6,
+    code: "eFgH6789",
+    puzzle: { ...PUZZLE, id: 10 },
+} satisfies NextResponse;
+
+/** A taster puzzle as a signed-out visitor gets it: no attempt, no code, no id and no totals. */
+const TASTER_NEXT = {
+    ...SIGNED_IN_NEXT,
+    attempt_id: null,
+    code: null,
+    stats: undefined,
+    puzzle: { ...PUZZLE, id: undefined },
+} satisfies NextResponse;
+
+/** The rated attempt, with `content` added to its puzzle. */
+const nextWith = (content: Partial<EndlessPuzzleContent>): NextResponse => ({
+    ...SIGNED_IN_NEXT,
+    puzzle: { ...PUZZLE, content: { ...PUZZLE.content, ...content } },
+});
+
+const NO_POINTS = {
+    base: 0,
+    run_bonus: 0,
+    speed_bonus: 0,
+    best_run_bonus: 0,
+    calibration_bonus: 0,
+    daily_bonus: 0,
+    total: 0,
+};
 
 /** A rated miss that costs 50 rating points. */
 const RATED_MISS = {
@@ -258,31 +300,46 @@ const RATED_MISS = {
     rating_before: SIGNED_IN_NEXT.rating,
     rating_after: 1450.4,
     deviation_after: 89.25,
+    points: NO_POINTS,
+    stats: { ...STATS, run: 0 },
 } satisfies ResultResponse;
+
+/** A miss on a puzzle whose rating is not settled yet, which pays the calibration bonus. */
+const CALIBRATION_MISS = {
+    ...RATED_MISS,
+    points: { ...NO_POINTS, calibration_bonus: 20, total: 20 },
+    stats: { points: 1304, run: 0 },
+} satisfies ResultResponse;
+
+/** A rated solve that earns 21 points and 12 rating points. */
+const RATED_SOLVE = {
+    outcome: "solved",
+    rating_before: SIGNED_IN_NEXT.rating,
+    rating_after: 1511.6,
+    deviation_after: 59.625,
+    points: { ...NO_POINTS, base: 15, run_bonus: 6, total: 21 },
+    stats: { points: 1305, run: 5 },
+} satisfies ResultResponse;
+
+const RETRY_REPLY = {
+    points: { retry_bonus: 10, total: 10 },
+    stats: { points: 1294, run: 0 },
+};
+
+const ANONYMOUS_USER = { ...TEST_USER, anonymous: true, supporter: false, supporter_level: 0 };
+const MODERATOR = { ...TEST_USER, is_moderator: true };
+
+const LINK = "/puzzles/endless/aBcD2345";
+const BOUNDS = { left: 0, top: 0, right: 4, bottom: 3 };
+const WHOLE_BOARD = { left: 0, top: 0, right: 8, bottom: 8 };
+const HINT = "Hint (counts as not solved)";
+const KEEP_PLAYING = "You can keep playing, or step through the moves to see the solution.";
+const SIGN_IN = "Sign in or create an account to get more puzzles at your strength.";
 
 const realFinishAttempt =
     jest.requireActual<typeof import("@/lib/endless_puzzles")>(
         "@/lib/endless_puzzles",
     ).finishAttempt;
-
-/** Holds back the result of the attempt until the returned function is called with it. */
-function deferFinish(): (value: { outcome: string }) => void {
-    let resolveFinish: (value: { outcome: string }) => void = () => undefined;
-    mockFinishAttempt.mockReturnValue(
-        new Promise((resolve) => {
-            resolveFinish = resolve;
-        }),
-    );
-    return (value) => resolveFinish(value);
-}
-
-/** A rated attempt at another puzzle. */
-const OTHER_NEXT = {
-    ...SIGNED_IN_NEXT,
-    attempt_id: 6,
-    code: "eFgH6789",
-    puzzle: { ...SIGNED_IN_NEXT.puzzle, id: 10 },
-} satisfies NextResponse;
 
 /** Shows the address and how the last navigation changed the history, with the browser's Back. */
 function LocationProbe() {
@@ -317,31 +374,145 @@ async function showPuzzle(path?: string) {
     return result;
 }
 
+/** Opens the puzzle from a link, which makes it casual unless `fields` says otherwise. */
+async function openLink(fields: Partial<NextResponse> = {}, path = LINK) {
+    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link", ...fields });
+    return showPuzzle(path);
+}
+
 /** Waits for the address the router shows. The router commits a navigation in its own render. */
 async function expectLocation(text: string | RegExp) {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(text));
 }
 
-/** Sends a goban event from the board shown. */
-function emit(event: string, ...args: unknown[]) {
-    act(() => {
-        lastGoban().emit(event, ...args);
-    });
+/** Lets the replies that are in reach the page. */
+const settle = () => act(async () => undefined);
+
+/** Checks what was sent for an answer. */
+const expectSent = (answer: Partial<AttemptFinish>) =>
+    expect(mockFinishAttempt).toHaveBeenCalledWith(expect.objectContaining(answer));
+
+/** Holds back the replies of `mock`; the returned function gives the reply to one of its calls. */
+function defer(mock: jest.Mock) {
+    const replies: Array<(value: unknown) => void> = [];
+    mock.mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
+    return (value: unknown, call = 0) => act(async () => replies[call](value));
 }
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const queryButton = (name: string) => screen.queryByRole("button", { name });
+const click = (name: string) => fireEvent.click(button(name));
+const toggle = (name: string) => fireEvent.click(screen.getByRole("switch", { name }));
 
 function enabledNextButtons(): HTMLElement[] {
     return screen
         .queryAllByRole("button", { name: "Next" })
-        .filter((button) => !button.hasAttribute("disabled"));
+        .filter((next) => !next.hasAttribute("disabled"));
 }
 
-function panel(): HTMLElement {
-    return document.querySelector(".EndlessModPanel") as HTMLElement;
+/** Goes to OTHER_NEXT with the Next button. */
+async function goToOther() {
+    mockFetchNext.mockResolvedValue(OTHER_NEXT);
+    fireEvent.click(enabledNextButtons()[0]);
+    await expectLocation("PUSH /puzzles/endless/eFgH6789");
+}
+
+function flipHorizontally() {
+    if (!screen.queryByRole("switch", { name: "Flip horizontally" })) {
+        toggle("Debug");
+    }
+    toggle("Flip horizontally");
 }
 
 function lastGoban(): MockGoban {
     return mockGobans[mockGobans.length - 1];
 }
+
+function lastConfig(): GobanRendererConfig {
+    return mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
+}
+
+/** The div the last board was drawn in. */
+const boardDiv = () => lastConfig().board_div as HTMLElement;
+
+/** Sends a goban event from the board shown. */
+function emit(event: string, ...args: unknown[]) {
+    act(() => lastGoban().emit(event, ...args));
+}
+
+/** Goes back from the position that the banner is about. */
+const stepBack = () => emit("cur_move", { move_number: -1 });
+
+/** Plays a wrong answer, and waits for the reply to it. */
+async function miss() {
+    emit("puzzle-wrong-answer");
+    await settle();
+}
+
+/** Plays a correct answer, with the line `moves`, and waits for the reply to it. */
+async function solve(moves = "aabbcc") {
+    lastGoban().engine.cur_move.getMoveStringToThisPoint = () => moves;
+    emit("puzzle-correct-answer");
+    await settle();
+}
+
+/** The whole text of the line that says how the attempt stands. */
+function statusText(): string | null {
+    return document.querySelector(".EndlessPuzzleResult [role=status]")!.textContent;
+}
+
+function expectPracticeSolve() {
+    expect(screen.getByRole("link", { name: "Correct!" })).toBeInTheDocument();
+    expect(statusText()).toBe("You solved it in practice.");
+}
+
+/** The row of points and rating at the bottom of the panel. */
+function statsRow(): HTMLElement {
+    return document.querySelector(".EndlessPuzzleStats") as HTMLElement;
+}
+
+const texts = (selector: string) =>
+    Array.from(document.querySelectorAll(selector)).map((element) => element.textContent);
+
+/** The changes shown in the points and the rating. */
+const deltas = () => texts(".EndlessPuzzleStats .delta");
+
+/** The numbers of the stats row and the bonuses. `streak` is undefined when there is no run. */
+const shownStats = () => ({
+    points: within(statsRow()).getByTitle("Points").firstChild?.textContent,
+    streak: statsRow().querySelector(".streak")?.textContent,
+    deltas: deltas(),
+    bonuses: texts(".EndlessPuzzleBonuses li"),
+});
+
+/** The commands sent to the AI server. */
+function aiMessages(): string[] {
+    return [...mockAiSend.mock.calls, ...mockAiSendPromise.mock.calls]
+        .map((call) => call[0] as string)
+        .filter((command) => command.startsWith("ai-analyze"));
+}
+
+/** The channels of the AI analysis that `command` was sent for. */
+const channelIds = (command: string) =>
+    mockAiSend.mock.calls
+        .filter(([sent]) => sent === command)
+        .map(([, { channel_id }]) => channel_id as string);
+
+/** Sends the AI's analysis of the board on screen, with its blue move at `x`, `y`. */
+function analysis(x: number, y: number, intermediate = false) {
+    const channels = ai_socket as unknown as { emit(channel: string, data: unknown): void };
+    const branches = [{ moves: [{ x, y }], visits: 10, score: 0, win_rate: 0.5 }];
+    act(() =>
+        channels.emit(channelIds("ai-analyze-subscribe")[0], {
+            board_string: lastGoban().engine.cur_move.state.board.flat().join(""),
+            intermediate,
+            final: !intermediate,
+            analysis: { score: 0, win_rate: 0.5, branches },
+        }),
+    );
+}
+
+const panel = () => document.querySelector(".EndlessModPanel") as HTMLElement;
 
 function moderationDetail(id: number, state = "active"): EndlessModerationDetail {
     return {
@@ -356,14 +527,11 @@ function moderationDetail(id: number, state = "active"): EndlessModerationDetail
         stars_count: 0,
         open_reports: 0,
         created: "2026-12-01T00:00:00Z",
-        content: SIGNED_IN_NEXT.puzzle.content,
+        content: PUZZLE.content,
     };
 }
 
-/**
- * Serves the moderation endpoints: the detail of any id, and for the list `nextId` as the
- * puzzle after the current one.
- */
+/** Serves the moderation detail of any id, and `nextId` as the puzzle after the current one. */
 function serveModeration(nextId: number | null = null) {
     mockGet.mockImplementation((url: string) => {
         const match = url.match(/moderate\/puzzles\/(\d+)$/);
@@ -378,20 +546,36 @@ function serveModeration(nextId: number | null = null) {
 }
 
 async function openModPanel() {
-    data.set("user", { ...TEST_USER, is_moderator: true });
+    data.set("user", MODERATOR);
     await showPuzzle();
-    fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
+    click("Moderator");
     await screen.findByText("Puzzle #9");
 }
 
 async function openByNumber(id: number) {
     fireEvent.change(screen.getByLabelText("Puzzle number"), { target: { value: String(id) } });
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    click("Open");
     await screen.findByText(`Puzzle #${id}`);
+}
+
+/** jsdom has no matchMedia; this one matches only `query`. */
+function setMatchMedia(query: string | undefined) {
+    Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value:
+            query &&
+            ((asked: string) => ({
+                matches: asked === query,
+                addEventListener: jest.fn(),
+                removeEventListener: jest.fn(),
+            })),
+    });
 }
 
 beforeEach(() => {
     mockGobans.length = 0;
+    mockConfigs.length = 0;
     mockRealGoban = false;
     // Requests the tests do not serve, such as the user config refresh, never answer.
     mockGet.mockReset().mockReturnValue(new Promise(() => undefined));
@@ -400,14 +584,15 @@ beforeEach(() => {
     data.remove("endless-puzzles.taster-done");
     mockFetchNext.mockReset().mockResolvedValue(SIGNED_IN_NEXT);
     mockFetchPuzzle.mockReset();
-    mockFinishAttempt.mockReset();
+    mockFinishAttempt.mockReset().mockResolvedValue(RATED_MISS);
     mockPostRating.mockReset().mockResolvedValue({});
-    mockPostRetry.mockReset().mockResolvedValue({});
+    mockPostRetry.mockReset().mockResolvedValue(RETRY_REPLY);
     (toast as jest.Mock).mockReset();
     mockAiSend.mockReset();
     // The AI server never answers unless a test says otherwise.
     mockAiSendPromise.mockReset().mockReturnValue(new Promise(() => undefined));
     (errorAlerter as jest.Mock).mockReset();
+    preferences.set("puzzle.zoom", true);
     preferences.set("puzzle.randomize.color", true);
     preferences.set("puzzle.randomize.transform", true);
     preferences.set("endless-puzzles.highlight-style", "outline");
@@ -416,6 +601,8 @@ beforeEach(() => {
     preferences.set("endless-puzzles.difficulty", "normal");
     // Below one half, so no transform applies unless a test says otherwise.
     jest.spyOn(Math, "random").mockReturnValue(0.1);
+    // The stats row shows new numbers at once.
+    setMatchMedia("(prefers-reduced-motion: reduce)");
 });
 
 afterEach(() => {
@@ -424,1513 +611,279 @@ afterEach(() => {
         fireEvent.click(dialog);
     }
     jest.restoreAllMocks();
-    setReducedMotion(undefined);
+    setMatchMedia(undefined);
 });
 
-/** jsdom has no matchMedia; with `reduce` set, the stats row shows new numbers at once. */
-function setReducedMotion(reduce: boolean | undefined) {
-    Object.defineProperty(window, "matchMedia", {
-        configurable: true,
-        writable: true,
-        value:
-            reduce === undefined
-                ? undefined
-                : (query: string) => ({
-                      matches: reduce && query === "(prefers-reduced-motion: reduce)",
-                      addEventListener: jest.fn(),
-                      removeEventListener: jest.fn(),
-                  }),
-    });
-}
+describe("loading", () => {
+    test("the loading indicator clears when the first puzzle arrives", async () => {
+        renderPage();
 
-test("the loading indicator clears when the first puzzle arrives", async () => {
-    renderPage();
-
-    const loading = screen.getByRole("status", { name: "Loading puzzle" });
-    expect(loading.querySelector(".loading-spinner")).toBeInTheDocument();
-    await screen.findByText("Capture the stones");
-    expect(loading).not.toBeInTheDocument();
-});
-
-test("an empty pool shows a message and no error", async () => {
-    mockFetchNext.mockResolvedValue({ puzzle: null });
-
-    renderPage();
-
-    expect(await screen.findByText("No puzzles available right now")).toBeInTheDocument();
-    expect(errorAlerter).not.toHaveBeenCalled();
-});
-
-/** The whole text of the line that says how the attempt stands. */
-function statusText(): string | null {
-    return document.querySelector(".EndlessPuzzleResult [role=status]")!.textContent;
-}
-
-function expectPracticeSolve() {
-    expect(screen.getByRole("link", { name: "Correct!" })).toBeInTheDocument();
-    expect(statusText()).toBe("You solved it in practice.");
-}
-
-test("a late result applies to the first answer even after a practice solve", async () => {
-    const resolveFinish = deferFinish();
-    await showPuzzle();
-    act(() => {
-        lastGoban().emit("puzzle-wrong-answer");
-        lastGoban().emit("puzzle-correct-answer");
+        const loading = screen.getByRole("status", { name: "Loading puzzle" });
+        expect(loading.querySelector(".loading-spinner")).toBeInTheDocument();
+        await screen.findByText("Capture the stones");
+        expect(loading).not.toBeInTheDocument();
     });
 
-    expect(statusText()).toBe("You solved it in practice.Sending your first answer...");
-    expect(deltas()).toEqual([]);
+    test.each([
+        [
+            "an empty pool",
+            () => Promise.resolve({ puzzle: null }),
+            "No puzzles available right now",
+            0,
+        ],
+        [
+            "a failed load",
+            () => Promise.reject(new Error("down")),
+            "The puzzle could not be loaded.",
+            1,
+        ],
+    ])("%s says so, and the page can ask again", async (_what, reply, text, errors) => {
+        mockFetchNext.mockImplementationOnce(reply).mockImplementationOnce(reply);
+        renderPage();
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(errorAlerter).toHaveBeenCalledTimes(errors);
 
-    await act(async () => resolveFinish(RATED_MISS));
-
-    expectPracticeSolve();
-    expect(deltas()).toEqual(["\u221250"]);
-    expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
-    expect(mockFinishAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({ attemptId: 5, moves: "aa", solved: false, hintUsed: false }),
-    );
-});
-
-test("a hint counts as a miss even when the player solves the puzzle afterward", async () => {
-    mockFinishAttempt.mockResolvedValue(RATED_MISS);
-    await showPuzzle();
-
-    fireEvent.click(screen.getByText("Hint (counts as not solved)"));
-
-    await waitFor(() => expect(statusText()).toBe("Give it a try"));
-    emit("puzzle-correct-answer");
-    expectPracticeSolve();
-    expect(deltas()).toEqual(["\u221250"]);
-    expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
-    expect(mockFinishAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
-    );
-});
-
-test("a wrong answer offers Try again, not Next, until the player sees a hint", async () => {
-    await answer("puzzle-wrong-answer");
-
-    expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
-    expect(enabledNextButtons()).toHaveLength(0);
-    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Hint" }));
-
-    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
-});
-
-/**
- * Builds the line B1, W1 from the start, with a correct B2 and a wrong move after W1, and puts
- * the board on the wrong move.
- */
-function wrongMoveTree(goban: MockGoban) {
-    const node = (player: number, parent: object | null, correct_answer = false) => ({
-        ...goban.engine.cur_move,
-        player,
-        parent,
-        correct_answer,
-        branches: [] as object[],
+        click("Try again");
+        await settle();
+        fireEvent.change(screen.getByRole("combobox"), { target: { value: "harder" } });
+        await screen.findByText("Capture the stones");
+        expect(mockFetchNext.mock.calls).toEqual([["normal"], ["normal"], ["harder"]]);
     });
-    const root = node(0, null);
-    const b1 = node(1, root);
-    const w1 = node(2, b1);
-    const b2 = node(1, w1, true);
-    const wrong = node(1, w1);
-    root.branches.push(b1);
-    b1.branches.push(w1);
-    w1.branches.push(b2, wrong);
-    b1.findBranchesWithCorrectAnswer = () => [w1] as never[];
-    (goban.engine as { cur_move: unknown }).cur_move = wrong;
-    return { node, w1, wrong };
-}
 
-test.each(["Try again", "Incorrect"])(
-    "a click on %s goes back to just before the wrong move, not to the start",
-    async (name) => {
-        mockFinishAttempt.mockResolvedValue(RATED_MISS);
+    test("the address of a puzzle that does not exist says so and offers Next", async () => {
+        mockFetchPuzzle.mockRejectedValue({ error_code: "not_found", error: "Puzzle not found" });
+        renderPage("/puzzles/endless/12345");
+
+        expect(await screen.findByText("This puzzle does not exist.")).toBeInTheDocument();
+        expect(mockFetchPuzzle).toHaveBeenCalledWith("12345");
+        expect(errorAlerter).not.toHaveBeenCalled();
+
+        click("Next");
+        await screen.findByText("Capture the stones");
+        await expectLocation("REPLACE /puzzles/endless/aBcD2345");
+    });
+});
+
+describe("the first answer", () => {
+    test("a miss is sent once, and the retry waits for its result with the line of the solve", async () => {
+        data.set("user", MODERATOR);
+        const replyToFinish = defer(mockFinishAttempt);
+        await showPuzzle();
+        await miss();
+        await solve();
+
+        expect(statusText()).toBe("You solved it in practice.Sending your first answer...");
+        expect(deltas()).toEqual([]);
+
+        flipHorizontally();
+        await solve("ddee");
+        expect(mockPostRetry).not.toHaveBeenCalled();
+
+        await replyToFinish(RATED_MISS);
+
+        expectPracticeSolve();
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
+        expectSent({ attemptId: 5, moves: "aa", solved: false, hintUsed: false });
+        expect(mockPostRetry).toHaveBeenCalledTimes(1);
+        expect(mockPostRetry).toHaveBeenCalledWith({
+            attemptId: 5,
+            puzzle: PUZZLE,
+            moves: "aabbcc",
+            transform: new TransformSettings(false, false, false, false),
+        });
+        expect(deltas()).toEqual(["+10", "\u221250"]);
+    });
+
+    test("a hint is a miss that a later solve does not change, and that earns no retry points", async () => {
+        mockFinishAttempt.mockResolvedValue(CALIBRATION_MISS);
+        await showPuzzle();
+
+        click(HINT);
+        await settle();
+        expect(statusText()).toBe("Give it a try");
+        await solve();
+
+        expectPracticeSolve();
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
+        expectSent({ attemptId: 5, solved: false, hintUsed: true });
+        expect(mockPostRetry).not.toHaveBeenCalled();
+        expect(shownStats()).toEqual({
+            points: "1,304",
+            streak: undefined,
+            deltas: ["+20", "\u221250"],
+            bonuses: ["Calibration +20"],
+        });
+    });
+
+    test("after a wrong answer the board is locked until Try again or Explore answer", async () => {
         await showPuzzle();
         const goban = lastGoban();
-        const gobansBefore = mockGobans.length;
-        const { w1 } = wrongMoveTree(goban);
+        const board = boardDiv();
+        expect(board).not.toHaveClass("locked");
 
-        emit("puzzle-wrong-answer");
-        fireEvent.click(await screen.findByRole("button", { name: new RegExp(name) }));
+        await miss();
+        expect(board).toHaveClass("locked");
+        expect(goban.disableStonePlacement).toHaveBeenCalled();
+        expect(button("Try again")).toBeInTheDocument();
+        expect(enabledNextButtons()).toHaveLength(0);
+        expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+        expect(statusText()).toBe("");
 
-        expect(goban.engine.cur_move).toBe(w1);
-        expect(mockGobans).toHaveLength(gobansBefore);
-        expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument();
-    },
-);
+        click("Explore answer");
+        expect(board).not.toHaveClass("locked");
+        expect(goban.updateTitleAndStonePlacement).toHaveBeenCalled();
+        stepBack();
+        expect(screen.queryByText("Incorrect")).not.toBeInTheDocument();
+        expect(statusText()).toBe("");
 
-/** The div the last board was drawn in. */
-function boardDiv(): HTMLElement {
-    return (mockConfigs[mockConfigs.length - 1] as GobanRendererConfig).board_div as HTMLElement;
-}
+        click("Stop exploring");
+        expect(board).toHaveClass("locked");
 
-test("after a wrong answer the board takes no moves, until Explore answer or Try again", async () => {
-    mockFinishAttempt.mockResolvedValue(RATED_MISS);
-    await showPuzzle();
-    const goban = lastGoban();
-    const board = boardDiv();
-    expect(board).not.toHaveClass("locked");
+        click("Try again");
+        expect(boardDiv()).not.toHaveClass("locked");
+        expect(statusText()).toBe("Keep going!");
+        expect(document.querySelector(".EndlessPuzzleResult i")).not.toBeInTheDocument();
 
-    emit("puzzle-wrong-answer");
+        await solve();
+        expectPracticeSolve();
+        stepBack();
+        expect(statusText()).toBe("You solved it in practice.");
+    });
 
-    expect(board).toHaveClass("locked");
-    expect(goban.disableStonePlacement).toHaveBeenCalled();
+    test("a hint after a wrong answer lets the player go on to the next puzzle", async () => {
+        await showPuzzle();
+        await miss();
+        click("Hint");
+        expect(enabledNextButtons()).not.toHaveLength(0);
+    });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
-    expect(board).not.toHaveClass("locked");
-    expect(goban.updateTitleAndStonePlacement).toHaveBeenCalled();
+    test("a correct answer offers Explore answer and Next once the result is in", async () => {
+        const replyToFinish = defer(mockFinishAttempt);
+        await showPuzzle();
+        expect(queryButton("Explore answer")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-    expect(board).toHaveClass("locked");
+        await solve();
+        expect(screen.getByText("Sending your first answer...")).toBeInTheDocument();
+        expect(queryButton("Explore answer")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByText("Correct!"));
+        expect(mockFetchNext).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
-    expect(boardDiv()).not.toHaveClass("locked");
-});
+        await replyToFinish(RATED_SOLVE);
+        expect(statusText()).toBe(KEEP_PLAYING);
+        expect(button("Explore answer")).toBeInTheDocument();
+        expect(boardDiv()).not.toHaveClass("locked");
+        expect(lastGoban().disableStonePlacement).not.toHaveBeenCalled();
 
-test("a correct answer leaves the board open", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
+        // The outcome line shows when the board has left the position the banner is about.
+        stepBack();
+        expect(screen.getByText("Solved on the first try")).toBeInTheDocument();
 
-    emit("puzzle-correct-answer");
+        await solve();
+        expect(mockPostRetry).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByText("Correct!"));
+        expect(mockFetchNext).toHaveBeenCalledTimes(2);
+    });
 
-    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
-    expect(boardDiv()).not.toHaveClass("locked");
-    expect(lastGoban().disableStonePlacement).not.toHaveBeenCalled();
-});
+    test("a transformed board shows the colour to play on a touch device, and reports the transform", async () => {
+        setMatchMedia("(any-hover: none) and (any-pointer: coarse)");
+        (Math.random as jest.Mock).mockReturnValue(0.9);
+        await showPuzzle();
+        expect(screen.getByText("White to play")).toBeInTheDocument();
 
-test("a void result says so and loads the next puzzle in place of it in the history", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "void" });
-    await showPuzzle();
-    mockFetchNext.mockResolvedValue(OTHER_NEXT);
-
-    emit("puzzle-correct-answer");
-
-    await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent(
-            "REPLACE /puzzles/endless/eFgH6789",
-        ),
-    );
-    expect(toast).toHaveBeenCalledTimes(1);
-    expect(document.querySelector(".EndlessPuzzleResult")).not.toBeInTheDocument();
-    expect(deltas()).toEqual([]);
-});
-
-test("on a transformed board the result reports the transform", async () => {
-    (Math.random as jest.Mock).mockReturnValue(0.9);
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-
-    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
-    expect(mockFinishAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({
+        await solve();
+        expectSent({
             solved: true,
             transform: new TransformSettings(true, true, true, true),
-        }),
-    );
-});
-
-test("if loading fails after a void result, Next is offered again", async () => {
-    mockFetchNext.mockResolvedValueOnce(SIGNED_IN_NEXT).mockRejectedValueOnce(new Error("down"));
-    mockFinishAttempt.mockResolvedValue({ outcome: "void" });
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-
-    expect(await screen.findByText("This puzzle does not count.")).toBeInTheDocument();
-    expect(enabledNextButtons()).not.toHaveLength(0);
-    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
-    expect(deltas()).toEqual([]);
-    expect(errorAlerter).toHaveBeenCalledTimes(1);
-});
-
-test("Send again resends the original miss after a practice solve", async () => {
-    mockFinishAttempt.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(RATED_MISS);
-    await showPuzzle();
-
-    emit("puzzle-wrong-answer");
-
-    await screen.findByText(/Could not confirm your result/);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(statusText()).not.toMatch(/Keep going!/);
-    emit("puzzle-correct-answer");
-    const resend = screen.getByRole("button", { name: "Send again" });
-    expect(resend).toHaveAccessibleDescription(
-        /practice.*Your first answer was incorrect.*Send your first answer again/,
-    );
-    expect(deltas()).toEqual([]);
-    expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
-    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
-    expect(enabledNextButtons()).toHaveLength(0);
-    lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "aabb";
-
-    fireEvent.click(resend);
-
-    expect(await screen.findByText("\u221250")).toBeInTheDocument();
-    expectPracticeSolve();
-    expect(mockFinishAttempt).toHaveBeenCalledTimes(2);
-    expect(mockFinishAttempt.mock.calls[1][0]).toEqual(mockFinishAttempt.mock.calls[0][0]);
-    expect(mockFinishAttempt.mock.calls[1][0]).toMatchObject({ moves: "aa", solved: false });
-    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
-});
-
-test("Send again after a hint says that the hint was the first answer", async () => {
-    mockFinishAttempt.mockRejectedValue(new Error("down"));
-    await showPuzzle();
-
-    fireEvent.click(screen.getByText("Hint (counts as not solved)"));
-
-    expect(await screen.findByRole("button", { name: "Send again" })).toHaveAccessibleDescription(
-        /You used a hint on your first try.*Send your first answer again/,
-    );
-});
-
-test("when Send again finds the result already recorded, the player goes on", async () => {
-    mockFinishAttempt
-        .mockRejectedValueOnce(new Error("down"))
-        .mockRejectedValueOnce({ error_code: "already_finished" });
-    await showPuzzle();
-    emit("puzzle-wrong-answer");
-    await screen.findByText(/Could not confirm your result/);
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    emit("puzzle-correct-answer");
-
-    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
-
-    await screen.findByText(/Result details are unavailable/);
-    expect(statusText()).toMatch(/^You solved it in practice\./);
-    expect(statusText()).not.toMatch(/first/);
-    expect(deltas()).toEqual([]);
-    expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
-    expect(enabledNextButtons()).not.toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
-    expect(errorAlerter).toHaveBeenCalledTimes(1);
-});
-
-test("a signed-in player rates the puzzle of the attempt with stars", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    const { container } = await showPuzzle();
-
-    emit("puzzle-correct-answer");
-    await screen.findByText("Rate puzzle");
-    const rating = () =>
-        container.querySelector(".rate-puzzle:not(.rate-puzzle-compact) .StarRating")!;
-    expect(rating()).toHaveClass("unrated");
-    expect(rating().querySelectorAll(".fa-star")).toHaveLength(3);
-    fireEvent.click(rating().querySelectorAll("i")[3]);
-
-    expect(mockPostRating).toHaveBeenCalledWith(5, 4);
-    expect(rating()).toHaveClass("rated");
-    expect(rating().querySelectorAll(".fa-star")).toHaveLength(4);
-});
-
-test("Correct! loads the next puzzle only once the result is in", async () => {
-    const resolveFinish = deferFinish();
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-    fireEvent.click(screen.getByText("Correct!"));
-    expect(mockFetchNext).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-        resolveFinish({ outcome: "solved" });
-    });
-    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
-    fireEvent.click(screen.getByText("Correct!"));
-
-    await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(2));
-});
-
-test("after a miss, the page only encourages the player, until the player solves it", async () => {
-    await answer("puzzle-wrong-answer");
-    expect(statusText()).toBe("");
-
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(statusText()).toBe("Keep going!");
-    expect(document.querySelector(".EndlessPuzzleResult i")).not.toBeInTheDocument();
-
-    emit("puzzle-correct-answer");
-    expectPracticeSolve();
-    emit("cur_move", { move_number: -1 });
-    expect(statusText()).toBe("You solved it in practice.");
-});
-
-test("exploring after a miss shows no encouragement", async () => {
-    await answer("puzzle-wrong-answer");
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-    emit("cur_move", { move_number: -1 });
-
-    expect(screen.queryByText("Incorrect")).not.toBeInTheDocument();
-    expect(statusText()).toBe("");
-});
-
-test("the outcome line is shown only when the banner does not already say it", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
-    expect(screen.queryByText(/first try|practice/i)).not.toBeInTheDocument();
-
-    // Stepping back leaves the position the banner was about.
-    emit("cur_move", { move_number: -1 });
-    expect(screen.getByText("Solved on the first try")).toBeInTheDocument();
-});
-
-test("the target and rival stones are outlined as whole chains", async () => {
-    const puzzle = SIGNED_IN_NEXT.puzzle;
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        puzzle: { ...puzzle, content: { ...puzzle.content, goal: "race", rival: "cc" } },
-    });
-    renderPage();
-    await screen.findByText("Win the capturing race");
-
-    const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
-    expect(config.group_highlights).toEqual([
-        { stones: "dd", kind: "target", expand: "chain", style: "outline" },
-        { stones: "cc", kind: "rival", expand: "chain", style: "outline" },
-    ]);
-    expect(lastGoban().setCustomMark).not.toHaveBeenCalled();
-});
-
-/** The group highlights the page last gave the board. */
-function shownHighlights(): unknown[] {
-    const calls = lastGoban().setGroupHighlights.mock.calls;
-    return calls[calls.length - 1][0];
-}
-
-test("the highlight style setting reaches the board, and a change updates the same board", async () => {
-    preferences.set("endless-puzzles.highlight-style", "fill");
-    await showPuzzle();
-
-    const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
-    expect(config.group_highlights).toEqual([
-        { stones: "dd", kind: "target", expand: "chain", style: "fill" },
-    ]);
-
-    const boards = mockGobans.length;
-    fireEvent.click(screen.getByRole("button", { name: "Outline" }));
-    expect(shownHighlights()).toEqual([
-        { stones: "dd", kind: "target", expand: "chain", style: "outline" },
-    ]);
-    expect(preferences.get("endless-puzzles.highlight-style")).toBe("outline");
-    expect(mockGobans.length).toBe(boards);
-});
-
-/** jsdom has no PointerEvent; its fallback, a plain Event, has no pointerType. */
-class TestPointerEvent extends MouseEvent {
-    readonly pointerType: string;
-
-    constructor(type: string, pointerType: string) {
-        super(type, { bubbles: true });
-        this.pointerType = pointerType;
-    }
-}
-
-function pointer(element: HTMLElement, type: string, pointerType: string): void {
-    fireEvent(element, new TestPointerEvent(type, pointerType));
-}
-
-test("with Always show marked stones off, the goal shows them on hover, focus or tap", async () => {
-    preferences.set("endless-puzzles.highlight-always", false);
-    renderPage();
-    const goal = await screen.findByText("Capture the stones");
-    const marked = [{ stones: "dd", kind: "target", expand: "chain", style: "outline" }];
-
-    const config = mockConfigs[mockConfigs.length - 1] as GobanRendererConfig;
-    expect(config.group_highlights).toEqual([]);
-    expect(shownHighlights()).toEqual([]);
-    expect(goal).toHaveAttribute("tabindex", "0");
-    expect(goal).toHaveAttribute("title", "Hover to show the marked stones");
-
-    pointer(goal, "pointerover", "mouse");
-    expect(shownHighlights()).toEqual(marked);
-    pointer(goal, "pointerout", "mouse");
-    expect(shownHighlights()).toEqual([]);
-
-    act(() => goal.focus());
-    expect(shownHighlights()).toEqual(marked);
-    act(() => goal.blur());
-    expect(shownHighlights()).toEqual([]);
-
-    pointer(goal, "pointerdown", "touch");
-    expect(shownHighlights()).toEqual(marked);
-    pointer(goal, "pointerdown", "touch");
-    expect(shownHighlights()).toEqual([]);
-
-    fireEvent.click(screen.getByLabelText("Always show marked stones"));
-    expect(shownHighlights()).toEqual(marked);
-    expect(preferences.get("endless-puzzles.highlight-always")).toBe(true);
-    expect(goal).not.toHaveAttribute("tabindex");
-});
-
-/** jsdom has no matchMedia; this one matches the touch-only device query. */
-function emulateTouchOnlyDevice() {
-    Object.defineProperty(window, "matchMedia", {
-        configurable: true,
-        writable: true,
-        value: (query: string) => ({
-            matches: query === "(any-hover: none) and (any-pointer: coarse)",
-            addEventListener: jest.fn(),
-            removeEventListener: jest.fn(),
-        }),
-    });
-}
-
-test("on a touch device the goal shows the colour to play, after any colour swap", async () => {
-    emulateTouchOnlyDevice();
-    (Math.random as jest.Mock).mockReturnValue(0.9);
-    await showPuzzle();
-
-    expect(screen.getByText("White to play")).toBeInTheDocument();
-});
-
-test("with a mouse the goal leaves the colour to play to the board", async () => {
-    await showPuzzle();
-
-    expect(screen.queryByText("Black to play")).not.toBeInTheDocument();
-    expect(screen.queryByText("White to play")).not.toBeInTheDocument();
-});
-
-test("a moderator with the endless puzzles power sees the gavel, a plain player does not", async () => {
-    const { unmount } = await showPuzzle();
-    expect(screen.queryByRole("button", { name: "Moderator" })).not.toBeInTheDocument();
-    unmount();
-
-    data.set("user", {
-        ...TEST_USER,
-        moderator_powers: MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES,
-    });
-    renderPage();
-    expect(await screen.findByRole("button", { name: "Moderator" })).toBeInTheDocument();
-});
-
-test("a puzzle opened from the panel posts no result and changes no rating", async () => {
-    serveModeration();
-    await openModPanel();
-
-    const transform = jest.spyOn(endlessBoard, "transformedBoard");
-    await openByNumber(42);
-    expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
-    expect(within(panel()).getByText("Rating").nextElementSibling).toHaveTextContent(/^1877 ± 80$/);
-    expect(transform).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 42 }),
-        expect.any(TransformSettings),
-    );
-    emit("puzzle-correct-answer");
-
-    await screen.findByText("Correct!");
-    expect(document.querySelector(".EndlessPuzzleResult")).not.toBeInTheDocument();
-    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
-    expect(mockFinishAttempt).not.toHaveBeenCalled();
-    expect(mockPost).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
-});
-
-test("the panel's Next asks for the first puzzle above the current id", async () => {
-    serveModeration(15);
-    await openModPanel();
-
-    fireEvent.click(within(panel()).getByRole("button", { name: "Next" }));
-
-    await screen.findByText("Puzzle #15");
-    expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles", {
-        min_id: 10,
-        ordering: "id",
-        page_size: 1,
-    });
-});
-
-test("Back opens the puzzle seen before", async () => {
-    serveModeration();
-    await openModPanel();
-    const back = () => within(panel()).getByRole("button", { name: "Back" });
-    expect(back()).toBeDisabled();
-
-    await openByNumber(30);
-    await openByNumber(31);
-    fireEvent.click(back());
-    await screen.findByText("Puzzle #30");
-    fireEvent.click(back());
-    await screen.findByText("Puzzle #9");
-
-    expect(back()).toBeDisabled();
-});
-
-test("retire posts the reason of the button and stays on the puzzle", async () => {
-    serveModeration();
-    mockPost.mockResolvedValue(moderationDetail(9, "retired"));
-    await openModPanel();
-    const retireWrong = await screen.findByRole("button", { name: "Retire: wrong" });
-    await waitFor(() => expect(retireWrong).toBeEnabled());
-
-    fireEvent.click(retireWrong);
-
-    await screen.findByText("Retired");
-    expect(mockPost).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/9/action", {
-        action: "retire",
-        reason: "wrong",
-    });
-    expect(screen.getByText("Puzzle #9")).toBeInTheDocument();
-    expect(retireWrong).toBeDisabled();
-});
-
-test("showing the move tree during a rated attempt counts as a hint", async () => {
-    serveModeration();
-    mockFinishAttempt.mockResolvedValue({ outcome: "failed" });
-    await openModPanel();
-
-    fireEvent.click(within(panel()).getByRole("switch"));
-
-    await screen.findByText("Give it a try");
-    expect(mockFinishAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({ attemptId: 5, solved: false, hintUsed: true }),
-    );
-});
-
-/** Plays a puzzle to a wrong (or correct) answer and waits for the result to be recorded. */
-async function answer(
-    how: "puzzle-wrong-answer" | "puzzle-correct-answer",
-    next: NextResponse = SIGNED_IN_NEXT,
-) {
-    mockFetchNext.mockResolvedValue(next);
-    mockFinishAttempt.mockResolvedValue({
-        ...RATED_MISS,
-        outcome: how === "puzzle-wrong-answer" ? "failed" : "solved",
-    });
-    await showPuzzle();
-    emit(how);
-    await screen.findByText(how === "puzzle-wrong-answer" ? "\u221250" : "Rate puzzle");
-}
-
-function aiMessages(): string[] {
-    return [...mockAiSend.mock.calls, ...mockAiSendPromise.mock.calls]
-        .map((call) => call[0] as string)
-        .filter((command) => command.startsWith("ai-analyze"));
-}
-
-test("an anonymous visitor can neither rate, report nor explore the answer", async () => {
-    data.set("user", ANONYMOUS_USER);
-    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null });
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-
-    await screen.findByText("You can keep playing, or step through the moves to see the solution.");
-    expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Report" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
-});
-
-test("a signed-in player who is not a supporter is told so, and nothing goes to the AI", async () => {
-    data.set("user", { ...TEST_USER, supporter: false, supporter_level: 0 });
-    await answer("puzzle-wrong-answer");
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-
-    expect(
-        screen.getByText("Exploring the answer with the AI is a feature for site supporters."),
-    ).toBeInTheDocument();
-    expect(
-        screen.getByRole("link", {
-            name: "Become a site supporter today for in-depth interactive AI reviews",
-        }),
-    ).toHaveAttribute("href", "/supporter");
-    expect(aiMessages()).toEqual([]);
-    expect(lastGoban().setMode).not.toHaveBeenCalledWith("analyze", true);
-});
-
-test("a supporter is offered Explore answer only once the answer is marked and recorded", async () => {
-    const resolveFinish = deferFinish();
-    await showPuzzle();
-    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
-
-    emit("puzzle-correct-answer");
-    expect(screen.getByText("Sending your first answer...")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
-
-    await act(async () => {
-        resolveFinish({ outcome: "solved" });
-    });
-    expect(await screen.findByRole("button", { name: "Explore answer" })).toBeInTheDocument();
-});
-
-test("Explore answer subscribes, then sends the board on screen for analysis", async () => {
-    await answer("puzzle-wrong-answer");
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-
-    expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
-    expect(aiMessages()).toEqual(["ai-analyze-subscribe", "ai-analyze-position"]);
-    const channel_id = mockAiSend.mock.calls[0][1].channel_id;
-    expect(channel_id).toMatch(/^ai-position-analysis-stream-endless-aBcD2345-/);
-    expect(mockAiSendPromise).toHaveBeenCalledWith(
-        "ai-analyze-position",
-        expect.objectContaining({
-            channel_id,
-            board: BOARD,
-            player: 1,
-            black_prisoners: 0,
-            white_prisoners: 0,
-            moves: [],
-        }),
-    );
-    expect(mockAiSend.mock.invocationCallOrder[0]).toBeLessThan(
-        mockAiSendPromise.mock.invocationCallOrder[0],
-    );
-    expect(screen.getByText("Analyzing...")).toBeInTheDocument();
-});
-
-describe("changing the layout keeps the position on the board", () => {
-    const BOUNDS = { left: 0, top: 0, right: 4, bottom: 3 };
-
-    /** Shows the puzzle, cropped to BOUNDS, with the moves C3 (black) then B2 (white) played. */
-    async function playing() {
-        data.set("user", { ...TEST_USER, is_moderator: true });
-        preferences.set("puzzle.zoom", true);
-        const puzzle = SIGNED_IN_NEXT.puzzle;
-        mockFetchNext.mockResolvedValue({
-            ...SIGNED_IN_NEXT,
-            puzzle: { ...puzzle, content: { ...puzzle.content, bounds: BOUNDS } },
         });
+    });
+
+    test("a void result says so and loads the next puzzle in place of it in the history", async () => {
+        mockFinishAttempt.mockResolvedValue({ outcome: "void" });
         await showPuzzle();
-        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "ccbb";
-    }
+        mockFetchNext.mockResolvedValue(OTHER_NEXT);
 
-    function flipHorizontally() {
-        fireEvent.click(screen.getByRole("switch", { name: "Debug" }));
-        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
-    }
+        await solve();
 
-    test("zooming changes the area shown on the same board", async () => {
-        await playing();
-        const boards = mockGobans.length;
-
-        fireEvent.click(screen.getByRole("switch", { name: "Zoom" }));
-        expect(lastGoban().setBounds).toHaveBeenLastCalledWith({
-            top: 0,
-            left: 0,
-            bottom: 8,
-            right: 8,
-        });
-        fireEvent.click(screen.getByRole("switch", { name: "Zoom" }));
-        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
-        expect(mockGobans.length).toBe(boards);
+        await expectLocation("REPLACE /puzzles/endless/eFgH6789");
+        expect(mockFetchNext).toHaveBeenCalledTimes(2);
+        expect(toast).toHaveBeenCalledTimes(1);
+        expect(document.querySelector(".EndlessPuzzleResult")).not.toBeInTheDocument();
+        expect(deltas()).toEqual([]);
     });
 
-    test("a flipped board plays the moves again, flipped", async () => {
-        await playing();
-        const boards = mockGobans.length;
+    test("if loading fails after a void result, Next is offered again, and no retry is sent", async () => {
+        mockFetchNext
+            .mockResolvedValueOnce(SIGNED_IN_NEXT)
+            .mockRejectedValueOnce(new Error("down"));
+        const replyToFinish = defer(mockFinishAttempt);
+        await showPuzzle();
+        await miss();
+        await solve();
+        await replyToFinish({ outcome: "void" });
 
-        flipHorizontally();
-        expect(mockGobans.length).toBe(boards + 1);
-        expect(lastGoban().engine.place.mock.calls.map(([x, y]) => [x, y])).toEqual([
-            [6, 2],
-            [7, 1],
-        ]);
+        expect(statusText()).toBe("This puzzle does not count.");
+        expect(enabledNextButtons()).not.toHaveLength(0);
+        expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+        expect(deltas()).toEqual([]);
+        expect(errorAlerter).toHaveBeenCalledTimes(1);
+        expect(mockPostRetry).not.toHaveBeenCalled();
     });
 
-    test("a move that waits for the puzzle's reply is not played again", async () => {
-        await playing();
-        lastGoban().waiting_for_puzzle_reply = true;
+    test("Send again resends the original miss after a practice solve, then sends the retry", async () => {
+        mockFinishAttempt.mockRejectedValueOnce(new Error("down"));
+        await showPuzzle();
+        await miss();
 
-        flipHorizontally();
-        expect(lastGoban().engine.place.mock.calls.map(([x, y]) => [x, y])).toEqual([[6, 2]]);
+        expect(statusText()).toMatch(/Could not confirm your result/);
+        click("Try again");
+        expect(statusText()).not.toMatch(/Keep going!/);
+        await solve();
+        expect(button("Send again")).toHaveAccessibleDescription(
+            /practice.*Your first answer was incorrect.*Send your first answer again/,
+        );
+        expect(deltas()).toEqual([]);
+        expect(button("Report")).toBeInTheDocument();
+        expect(screen.queryByText("Rate puzzle")).not.toBeInTheDocument();
+        expect(queryButton("Explore answer")).not.toBeInTheDocument();
+        expect(enabledNextButtons()).toHaveLength(0);
+        expect(mockPostRetry).not.toHaveBeenCalled();
+
+        click("Send again");
+        await settle();
+
+        expectPracticeSolve();
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(2);
+        expect(mockFinishAttempt.mock.calls[1][0]).toEqual(mockFinishAttempt.mock.calls[0][0]);
+        expect(mockFinishAttempt.mock.calls[1][0]).toMatchObject({ moves: "aa", solved: false });
+        expect(mockPostRetry).toHaveBeenCalledTimes(1);
+        expect(deltas()).toEqual(["+10", "\u221250"]);
+        expect(queryButton("Send again")).not.toBeInTheDocument();
+        expect(button("Explore answer")).toBeInTheDocument();
     });
 
-    test("exploring continues on the flipped board", async () => {
-        data.set("user", { ...TEST_USER, is_moderator: true });
-        await answer("puzzle-wrong-answer");
-        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "cc";
-        mockAiSend.mockClear();
+    test("when Send again finds the result already recorded, the player goes on", async () => {
+        mockFinishAttempt
+            .mockRejectedValueOnce(new Error("down"))
+            .mockRejectedValueOnce({ error_code: "already_finished" });
+        await showPuzzle();
+        await miss();
+        click("Try again");
+        await solve();
 
-        flipHorizontally();
-        expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
-        expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
-        expect(aiMessages()).toContain("ai-analyze-subscribe");
+        click("Send again");
+        await settle();
+
+        expect(statusText()).toBe(
+            "You solved it in practice.Attempt already finished. Result details are unavailable.",
+        );
+        expect(deltas()).toEqual([]);
+        expect(button("Explore answer")).toBeInTheDocument();
+        expect(enabledNextButtons()).not.toHaveLength(0);
+        expect(queryButton("Send again")).not.toBeInTheDocument();
+        expect(errorAlerter).toHaveBeenCalledTimes(1);
+        await solve();
+        expect(mockPostRetry).not.toHaveBeenCalled();
     });
-});
-
-describe("exploring a zoomed board", () => {
-    const BOUNDS = { left: 0, top: 0, right: 4, bottom: 3 };
-
-    async function exploreZoomed() {
-        preferences.set("puzzle.zoom", true);
-        preferences.set("puzzle.randomize.transform", false);
-        const puzzle = SIGNED_IN_NEXT.puzzle;
-        await answer("puzzle-wrong-answer", {
-            ...SIGNED_IN_NEXT,
-            puzzle: { ...puzzle, content: { ...puzzle.content, bounds: BOUNDS } },
-        });
-        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-    }
-
-    /** Sends the AI's analysis of the board on screen, with its blue move at `x`, `y`. */
-    function analysis(x: number, y: number, intermediate = false) {
-        const channel_id = mockAiSend.mock.calls[0][1].channel_id as string;
-        const channels = ai_socket as unknown as { emit(channel: string, data: unknown): void };
-        act(() => {
-            channels.emit(channel_id, {
-                board_string: BOARD.flat().join(""),
-                intermediate,
-                final: !intermediate,
-                analysis: {
-                    score: 0,
-                    win_rate: 0.5,
-                    branches: [{ moves: [{ x, y }], visits: 10, score: 0, win_rate: 0.5 }],
-                },
-            });
-        });
-    }
-
-    test("the board stays zoomed while the blue move is in the area shown", async () => {
-        await exploreZoomed();
-        analysis(4, 3);
-        expect(lastGoban().setBounds).not.toHaveBeenCalled();
-    });
-
-    test("the board zooms out for a blue move outside the area shown, and stays zoomed out", async () => {
-        await exploreZoomed();
-        analysis(5, 3);
-        expect(lastGoban().setBounds).toHaveBeenCalledWith({
-            top: 0,
-            left: 0,
-            bottom: 8,
-            right: 8,
-        });
-
-        analysis(2, 2);
-        expect(lastGoban().setBounds).toHaveBeenCalledTimes(1);
-    });
-
-    test("the zoom does not change until the AI's search is final", async () => {
-        await exploreZoomed();
-        analysis(8, 8, true);
-        expect(lastGoban().setBounds).not.toHaveBeenCalled();
-
-        analysis(8, 8);
-        expect(lastGoban().setBounds).toHaveBeenCalledTimes(1);
-    });
-
-    test("leaving explore keeps the board zoomed in when the AI did not zoom out", async () => {
-        await exploreZoomed();
-        analysis(4, 3);
-        const boards = mockConfigs.length;
-        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-        expect(mockConfigs).toHaveLength(boards + 1);
-        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
-    });
-
-    test("leaving explore after the AI zoomed out keeps all of the board shown", async () => {
-        await exploreZoomed();
-        analysis(8, 8);
-        const boards = mockConfigs.length;
-        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-        expect(mockConfigs).toHaveLength(boards + 1);
-        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toBeUndefined();
-    });
-
-    test("trying again while exploring zooms back in", async () => {
-        await exploreZoomed();
-        analysis(8, 8);
-        const boards = mockConfigs.length;
-        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
-    });
-
-    test("trying again after leaving explore zooms back in", async () => {
-        await exploreZoomed();
-        analysis(8, 8);
-        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-        const boards = mockConfigs.length;
-        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-        expect(mockConfigs).toHaveLength(boards + 1);
-        expect((mockConfigs[boards] as GobanRendererConfig).bounds).toEqual(BOUNDS);
-    });
-});
-
-test("exploring posts no result", async () => {
-    await answer("puzzle-correct-answer");
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-    act(() => {
-        lastGoban().emit("cur_move", { move_number: 2 });
-        lastGoban().emit("cur_move", { move_number: 1 });
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-
-    expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
-    expect(mockPost).not.toHaveBeenCalled();
-    expect(mockPostRating).not.toHaveBeenCalled();
-});
-
-test("exploring after a wrong answer offers Next", async () => {
-    await answer("puzzle-wrong-answer");
-    expect(enabledNextButtons()).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-
-    // The action bar's Next and the Next in the feedback box.
-    expect(enabledNextButtons()).toHaveLength(2);
-});
-
-test("leaving explore mode, and Next, unsubscribe from the analysis", async () => {
-    await answer("puzzle-wrong-answer");
-    const unsubscribed = () =>
-        mockAiSend.mock.calls.filter(([command]) => command === "ai-analyze-unsubscribe");
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-    const first = mockAiSend.mock.calls[0][1].channel_id;
-    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-
-    expect(unsubscribed()).toEqual([["ai-analyze-unsubscribe", { channel_id: first }]]);
-    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle");
-    expect(screen.getByText("Incorrect")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-    const second = mockAiSend.mock.calls[mockAiSend.mock.calls.length - 1][1].channel_id;
-    fireEvent.click(enabledNextButtons()[0]);
-
-    await waitFor(() =>
-        expect(unsubscribed()).toEqual([
-            ["ai-analyze-unsubscribe", { channel_id: first }],
-            ["ai-analyze-unsubscribe", { channel_id: second }],
-        ]),
-    );
-    expect(mockFetchNext).toHaveBeenCalledTimes(2);
-});
-
-test("if Next fails while exploring, exploring goes on", async () => {
-    await answer("puzzle-wrong-answer");
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-    mockFetchNext.mockRejectedValue(new Error("down"));
-
-    fireEvent.click(enabledNextButtons()[0]);
-
-    await waitFor(() => expect(errorAlerter).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
-    expect(aiMessages()).not.toContain("ai-analyze-unsubscribe");
-    expect(enabledNextButtons()).not.toHaveLength(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
-    expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle");
-});
-
-test("the address gets the code of a rated puzzle, with no new history entry", async () => {
-    data.set("user", { ...TEST_USER, is_moderator: true });
-    await showPuzzle();
-
-    await expectLocation("REPLACE /puzzles/endless/aBcD2345");
-    expect(mockFetchNext).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).not.toHaveBeenCalled();
-});
-
-test("Next adds a history entry, and the browser's Back opens the puzzle before it", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
-    emit("puzzle-correct-answer");
-    mockFetchNext.mockResolvedValue(OTHER_NEXT);
-    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
-
-    fireEvent.click(enabledNextButtons()[0]);
-    await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("PUSH /puzzles/endless/eFgH6789"),
-    );
-
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
-    const boardsBefore = mockConfigs.length;
-    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
-    await expectLocation("POP /puzzles/endless/aBcD2345");
-    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
-    await waitFor(() => expect(mockConfigs.length).toBeGreaterThan(boardsBefore));
-    await expectLocation("POP /puzzles/endless/aBcD2345");
-});
-
-test("Forward before the puzzle of Back loads keeps the puzzle shown", async () => {
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
-    emit("puzzle-correct-answer");
-    mockFetchNext.mockResolvedValue(OTHER_NEXT);
-    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
-    fireEvent.click(enabledNextButtons()[0]);
-    await expectLocation("PUSH /puzzles/endless/eFgH6789");
-    emit("puzzle-correct-answer");
-    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
-    let resolveBack: (value: NextResponse) => void = () => undefined;
-    mockFetchPuzzle.mockReturnValue(new Promise((resolve) => (resolveBack = resolve)));
-    const boardsBefore = mockConfigs.length;
-
-    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
-    await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
-    fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
-    await expectLocation("POP /puzzles/endless/eFgH6789");
-    await act(async () => {
-        resolveBack({ ...SIGNED_IN_NEXT, casual: "played" });
-    });
-
-    await expectLocation("POP /puzzles/endless/eFgH6789");
-    expect(mockConfigs.length).toBe(boardsBefore);
-    expect(enabledNextButtons()).not.toHaveLength(0);
-});
-
-test("a puzzle opened from the panel puts its id in the address", async () => {
-    serveModeration();
-    await openModPanel();
-
-    await openByNumber(42);
-
-    await expectLocation("PUSH /puzzles/endless/42");
-    expect(mockFetchPuzzle).not.toHaveBeenCalled();
-});
-
-test("the code in the address opens that puzzle and stays, and Next goes back to normal play", async () => {
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345");
-    expect(mockFetchNext).not.toHaveBeenCalled();
-    await expectLocation("POP /puzzles/endless/aBcD2345");
-
-    mockFetchNext.mockResolvedValue(OTHER_NEXT);
-    // A casual attempt can be left before it is answered.
-    fireEvent.click(enabledNextButtons()[0]);
-
-    await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/eFgH6789"),
-    );
-    expect(mockFetchNext).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-});
-
-test("the result of a puzzle left for Next does not finish the next attempt", async () => {
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-    let resolveNext: (value: NextResponse) => void = () => undefined;
-    mockFetchNext.mockReturnValue(new Promise((resolve) => (resolveNext = resolve)));
-    const resolveFinish = deferFinish();
-
-    fireEvent.click(enabledNextButtons()[0]);
-    emit("puzzle-wrong-answer");
-    await act(async () => {
-        resolveNext(OTHER_NEXT);
-    });
-    await expectLocation(/eFgH6789/);
-    await act(async () => {
-        resolveFinish({ outcome: "failed" });
-    });
-
-    expect(screen.getByRole("button", { name: "Hint (counts as not solved)" })).toBeInTheDocument();
-    expect(enabledNextButtons()).toHaveLength(0);
-
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    emit("puzzle-correct-answer");
-    await waitFor(() => expect(mockFinishAttempt).toHaveBeenCalledTimes(2));
-    expect(mockFinishAttempt).toHaveBeenLastCalledWith(expect.objectContaining({ attemptId: 6 }));
-});
-
-test("a puzzle solved before says when, offers Explore answer at once, and can be solved again", async () => {
-    mockFetchPuzzle.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        casual: "played",
-        solved_at: "2026-03-04T05:06:00+00:00",
-    });
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    expect(
-        screen.getByText(
-            `You solved this puzzle on ${moment("2026-03-04T05:06:00+00:00").format("LL")}.`,
-        ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Explore answer" })).toBeInTheDocument();
-    expect(enabledNextButtons()).not.toHaveLength(0);
-    expect(document.querySelector(".actions .btn.primary")).toHaveTextContent("Next");
-    expect(boardDiv()).not.toHaveClass("locked");
-
-    emit("puzzle-correct-answer");
-
-    expect(await screen.findByText("Not rated: played before")).toBeInTheDocument();
-    expect(mockFinishAttempt).toHaveBeenCalledWith(expect.objectContaining({ solved: true }));
-    expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
-});
-
-test("Explore answer on a puzzle solved before explores from the start", async () => {
-    mockFetchPuzzle.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        casual: "played",
-        solved_at: "2026-03-04T05:06:00+00:00",
-    });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-
-    expect(lastGoban().setMode).toHaveBeenLastCalledWith("analyze", true);
-    expect(screen.getByRole("button", { name: "Stop exploring" })).toBeInTheDocument();
-    expect(mockFinishAttempt).not.toHaveBeenCalled();
-
-    mockFetchNext.mockResolvedValue(OTHER_NEXT);
-    fireEvent.click(document.querySelector(".actions .btn.primary") as HTMLElement);
-    await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/eFgH6789"),
-    );
-});
-
-test("a puzzle played but not solved before offers no Explore answer until it is answered", async () => {
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Explore answer" })).not.toBeInTheDocument();
-    expect(document.querySelector(".actions .btn.primary")).toBeNull();
-});
-
-test("a casual result says why it is not rated and shows no rating change", async () => {
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "played" });
-    mockFinishAttempt.mockResolvedValue({ outcome: "failed", casual: true });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    emit("puzzle-wrong-answer");
-
-    await screen.findByText("Not rated: played before");
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(statusText()).toBe("Keep going!Not rated: played before");
-    emit("puzzle-correct-answer");
-    expect(statusText()).toBe("You solved it in practice.Not rated: played before");
-    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
-    expect(deltas()).toEqual([]);
-    expect(mockFinishAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({ attemptId: 5, casual: true }),
-    );
-});
-
-test("an anonymous visitor's link open does not count toward the taster", async () => {
-    data.set("user", ANONYMOUS_USER);
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null, casual: "link" });
-    mockFinishAttempt.mockImplementation(realFinishAttempt);
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    emit("puzzle-correct-answer");
-
-    expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
-    expect(getTasterDone()).toBe(0);
-    expect(mockPost).not.toHaveBeenCalled();
-});
-
-test("the address of a puzzle that does not exist says so and offers Next", async () => {
-    mockFetchPuzzle.mockRejectedValue({ error_code: "not_found", error: "Puzzle not found" });
-    renderPage("/puzzles/endless/12345");
-
-    expect(await screen.findByText("This puzzle does not exist.")).toBeInTheDocument();
-    expect(mockFetchPuzzle).toHaveBeenCalledWith("12345");
-    expect(errorAlerter).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-
-    await screen.findByText("Capture the stones");
-    await expectLocation("REPLACE /puzzles/endless/aBcD2345");
-});
-
-test("a retired puzzle opened from a link says so", async () => {
-    mockFetchPuzzle.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        casual: "link",
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, retired: true },
-    });
-    renderPage("/puzzles/endless/aBcD2345");
-
-    expect(
-        await screen.findByText("This puzzle is retired and is no longer served."),
-    ).toBeInTheDocument();
-});
-
-test("a moderator's numeric address stays, and the panel's Back goes through the ids", async () => {
-    data.set("user", { ...TEST_USER, is_moderator: true });
-    serveModeration();
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    await showPuzzle("/puzzles/endless/9");
-
-    await expectLocation("POP /puzzles/endless/9");
-    fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
-    await screen.findByText("Puzzle #9");
-    await openByNumber(30);
-    await expectLocation("PUSH /puzzles/endless/30");
-
-    fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
-
-    await screen.findByText("Puzzle #9");
-    await expectLocation("PUSH /puzzles/endless/9");
-    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).toHaveBeenCalledWith("9");
-});
-
-test("a moderator's code address stays, and the puzzle loads once", async () => {
-    data.set("user", { ...TEST_USER, is_moderator: true });
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-    await act(async () => undefined);
-
-    await expectLocation("POP /puzzles/endless/aBcD2345");
-    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-    expect(mockGobans).toHaveLength(1);
-});
-
-const reportContext = {
-    attempt_id: 5,
-    revision: 1,
-    transform: { transpose: false, flip_x: false, flip_y: false, swap_colors: false },
-    viewed_moves: [],
-};
-
-function openPuzzleReport() {
-    fireEvent.click(screen.getByRole("button", { name: "Report" }));
-}
-
-async function submitPuzzleReport(context: EndlessPuzzleReportContext) {
-    const note = "Please check this position.";
-    mockPost.mockResolvedValueOnce({});
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: note } });
-    const button = screen.getByRole("button", { name: "Report Puzzle" });
-    await waitFor(() => expect(button).toBeEnabled());
-    fireEvent.click(button);
-    await waitFor(() => expect(button).not.toBeInTheDocument());
-    const [url, payload] = mockPost.mock.calls[mockPost.mock.calls.length - 1];
-    expect(url).toBe("moderation/incident");
-    expect(JSON.parse(JSON.stringify(payload))).toStrictEqual({
-        reported_endless_puzzle_code: SIGNED_IN_NEXT.code,
-        report_type: "endless_puzzle",
-        note,
-        endless_puzzle_context: context,
-    });
-}
-
-test("Report sends the puzzle code for a puzzle opened by id", async () => {
-    data.set("user", { ...TEST_USER, is_moderator: true });
-    mockFetchPuzzle.mockResolvedValue({ ...SIGNED_IN_NEXT, casual: "link" });
-    await showPuzzle("/puzzles/endless/9");
-
-    openPuzzleReport();
-    await submitPuzzleReport(reportContext);
-});
-
-test("Report at the root of a shared link uses the viewer's attempt, revision and code", async () => {
-    mockRealGoban = true;
-    mockFetchPuzzle.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        casual: "link",
-        attempt_id: 27,
-        puzzle: { ...SIGNED_IN_NEXT.puzzle, revision: 4 },
-    });
-    await showPuzzle("/puzzles/endless/sHaReD23");
-    openPuzzleReport();
-    mockFetchNext.mockResolvedValue(OTHER_NEXT);
-    fireEvent.click(enabledNextButtons()[0]);
-    await expectLocation("PUSH /puzzles/endless/eFgH6789");
-    await submitPuzzleReport({ ...reportContext, attempt_id: 27, revision: 4 });
-});
-
-/** A taster puzzle as a signed-out visitor gets it: no attempt, no code and no id. */
-const TASTER_NEXT = {
-    ...SIGNED_IN_NEXT,
-    attempt_id: null,
-    code: null,
-    puzzle: { ...SIGNED_IN_NEXT.puzzle, id: undefined },
-} satisfies NextResponse;
-
-test("a taster puzzle stays at the address of the page", async () => {
-    data.set("user", ANONYMOUS_USER);
-    mockFetchNext.mockResolvedValue(TASTER_NEXT);
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved" });
-    await showPuzzle();
-    emit("puzzle-correct-answer");
-    await waitFor(() => expect(enabledNextButtons()).not.toHaveLength(0));
-
-    fireEvent.click(enabledNextButtons()[0]);
-
-    await waitFor(() => expect(mockGobans).toHaveLength(2));
-    await expectLocation("POP /puzzles/endless");
-    expect(screen.getByTestId("location")).not.toHaveTextContent("/puzzles/endless/");
-    expect(mockFetchNext).toHaveBeenCalledTimes(2);
-});
-
-test("Next from a code link to a taster puzzle goes to the address of the page, and loads once", async () => {
-    data.set("user", ANONYMOUS_USER);
-    mockFetchPuzzle.mockResolvedValue({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
-    mockFetchNext.mockResolvedValue(TASTER_NEXT);
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    fireEvent.click(enabledNextButtons()[0]);
-
-    await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent(/^PUSH \/puzzles\/endless$/),
-    );
-    await act(async () => undefined);
-    expect(mockFetchNext).toHaveBeenCalledTimes(1);
-    expect(mockGobans).toHaveLength(2);
-});
-
-test("at the end of the taster, a signed-out visitor is asked to sign in or register", async () => {
-    data.set("user", ANONYMOUS_USER);
-    mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
-    renderPage();
-
-    expect(
-        await screen.findByText(
-            "Sign in or create an account to get more puzzles at your strength.",
-        ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign In" })).toHaveAttribute(
-        "href",
-        "/sign-in#/puzzles/endless",
-    );
-    expect(screen.getByRole("link", { name: "Register" })).toHaveAttribute(
-        "href",
-        "/register#/puzzles/endless",
-    );
-    expect(screen.queryByText("No puzzles available right now")).not.toBeInTheDocument();
-    expect(errorAlerter).not.toHaveBeenCalled();
-});
-
-test("the end of the taster after a code link takes the address of the page", async () => {
-    data.set("user", ANONYMOUS_USER);
-    mockFetchPuzzle.mockResolvedValue({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
-    mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    fireEvent.click(enabledNextButtons()[0]);
-
-    expect(
-        await screen.findByText(
-            "Sign in or create an account to get more puzzles at your strength.",
-        ),
-    ).toBeInTheDocument();
-    await expectLocation(/^REPLACE \/puzzles\/endless$/);
-    await act(async () => undefined);
-    expect(mockFetchNext).toHaveBeenCalledTimes(1);
-    expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
-});
-
-const STATS = { points: 1284, run: 4 };
-
-const STATS_NEXT = { ...SIGNED_IN_NEXT, stats: STATS } satisfies NextResponse;
-
-/** The row of points and rating at the bottom of the panel. */
-function statsRow(): HTMLElement {
-    return document.querySelector(".EndlessPuzzleStats") as HTMLElement;
-}
-
-/** The flame and the run next to the points; null when there is no run. */
-function streak(): HTMLElement | null {
-    return statsRow().querySelector(".streak");
-}
-
-function deltas(): string[] {
-    return Array.from(statsRow().querySelectorAll(".delta")).map((d) => d.textContent ?? "");
-}
-
-const NO_POINTS = {
-    base: 0,
-    run_bonus: 0,
-    speed_bonus: 0,
-    best_run_bonus: 0,
-    calibration_bonus: 0,
-    daily_bonus: 0,
-    total: 0,
-};
-
-/** A rated solve that earns 21 points and 12 rating points. */
-const RATED_SOLVE = {
-    outcome: "solved",
-    rating_before: SIGNED_IN_NEXT.rating,
-    rating_after: 1511.6,
-    deviation_after: 59.625,
-    points: { ...NO_POINTS, base: 15, run_bonus: 6, total: 21 },
-    stats: { points: 1305, run: 5 },
-} satisfies ResultResponse;
-
-test("the stats row shows the points, the run and the rating", async () => {
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    await showPuzzle();
-
-    expect(statsRow()).toHaveAttribute("aria-expanded", "false");
-    expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,284/);
-    expect(statsRow()).not.toHaveTextContent(/points/i);
-    expect(streak()).toHaveTextContent("4");
-    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
-    expect(deltas()).toEqual([]);
-});
-
-test("the difficulty is in the settings", async () => {
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    await showPuzzle();
-
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    const settings = within(document.querySelector(".PuzzleSettings") as HTMLElement);
-    expect(settings.getByText("Difficulty")).toBeInTheDocument();
-    expect(settings.getByRole("button", { name: "Normal" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-    );
-
-    fireEvent.click(settings.getByRole("button", { name: "Harder" }));
-
-    expect(preferences.get("endless-puzzles.difficulty")).toBe("harder");
-    expect(settings.getByRole("button", { name: "Harder" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-    );
-});
-
-test("a click on the stats row shows each number on its own line, and is remembered", async () => {
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    const { unmount } = await showPuzzle();
-
-    fireEvent.click(statsRow());
-
-    expect(statsRow()).toHaveAttribute("aria-expanded", "true");
-    expect(preferences.get("endless-puzzles.stats-expanded")).toBe(true);
-    const row = within(statsRow());
-    expect(row.getByText("Points")).toBeInTheDocument();
-    expect(row.getByText("1,284")).toBeInTheDocument();
-    expect(row.getByText("1500 ± 100")).toBeInTheDocument();
-    expect(row.getByText("Streak")).toBeInTheDocument();
-    expect(streak()).toHaveTextContent("4");
-    expect(statsRow()).not.toHaveTextContent(/in a row|Daily bonus/);
-    unmount();
-
-    await showPuzzle();
-    expect(statsRow()).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(statsRow());
-    expect(preferences.get("endless-puzzles.stats-expanded")).toBe(false);
-});
-
-test("a signed-out visitor sees no rating, only the prompt to sign in to earn points", async () => {
-    preferences.set("endless-puzzles.stats-expanded", true);
-    data.set("user", ANONYMOUS_USER);
-    mockFetchNext.mockResolvedValue(TASTER_NEXT);
-    await showPuzzle();
-
-    expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
-    expect(statsRow()).toBeNull();
-    expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Puzzle Rating")).not.toBeInTheDocument();
-});
-
-test("a rated result shows the new totals with the changes, and the next puzzle clears them", async () => {
-    setReducedMotion(true);
-    preferences.set("endless-puzzles.stats-expanded", true);
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-
-    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
-    const row = within(statsRow());
-    expect(row.getByText("1,305")).toBeInTheDocument();
-    expect(row.getByText("1512 ± 60")).toBeInTheDocument();
-    expect(streak()).toHaveTextContent("5");
-
-    mockFetchNext.mockResolvedValue({
-        ...SIGNED_IN_NEXT,
-        rating: RATED_SOLVE.rating_after,
-        deviation: RATED_SOLVE.deviation_after,
-        code: OTHER_NEXT.code,
-        puzzle: OTHER_NEXT.puzzle,
-        stats: RATED_SOLVE.stats,
-    });
-    fireEvent.click(enabledNextButtons()[0]);
-
-    await waitFor(() =>
-        expect(screen.getByTestId("location")).toHaveTextContent("/puzzles/endless/eFgH6789"),
-    );
-    expect(deltas()).toEqual([]);
-    expect(within(statsRow()).getByText("1,305")).toBeInTheDocument();
-});
-
-test("a rated solve shows the run from before it first, then the run after it", async () => {
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-
-    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
-    expect(streak()).toHaveTextContent("4");
-    await waitFor(() => expect(streak()).toHaveTextContent("5"), { timeout: 3000 });
-});
-
-test("a rated miss shows only the rating change, and the run goes away", async () => {
-    setReducedMotion(true);
-    mockFetchNext.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue({
-        ...RATED_MISS,
-        rating_after: 1488.4,
-        points: NO_POINTS,
-        stats: { ...STATS, run: 0 },
-    });
-    await showPuzzle();
-
-    emit("puzzle-wrong-answer");
-
-    await waitFor(() => expect(deltas()).toEqual(["\u221212"]));
-    expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
-    expect(streak()).toBeNull();
-});
-
-test("a link to the player's open attempt keeps it rated", async () => {
-    setReducedMotion(true);
-    mockFetchPuzzle.mockResolvedValue(STATS_NEXT);
-    mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    emit("puzzle-correct-answer");
-
-    await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
-    expect(mockFinishAttempt).toHaveBeenCalledWith(
-        expect.objectContaining({ attemptId: 5, casual: false, puzzle: STATS_NEXT.puzzle }),
-    );
-});
-
-test("a casual result changes nothing in the stats row", async () => {
-    mockFetchPuzzle.mockResolvedValue({ ...STATS_NEXT, casual: "link" });
-    mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
-    await showPuzzle("/puzzles/endless/aBcD2345");
-
-    emit("puzzle-correct-answer");
-
-    expect(await screen.findByText("Not rated: opened from a link")).toBeInTheDocument();
-    expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
-    expect(deltas()).toEqual([]);
-    expect(within(statsRow()).getByText("1,284")).toBeInTheDocument();
-});
-
-test("a signed-out visitor's rated result shows no rating change and posts nothing", async () => {
-    setReducedMotion(true);
-    data.set("user", ANONYMOUS_USER);
-    mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, attempt_id: null, code: null });
-    mockFinishAttempt.mockImplementation(realFinishAttempt);
-    await showPuzzle();
-
-    emit("puzzle-correct-answer");
-
-    await waitFor(() => expect(getTasterDone()).toBe(1));
-    expect(statsRow()).toBeNull();
-    expect(screen.queryByText(/Sending your first answer/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/1500/)).not.toBeInTheDocument();
-    expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
-    expect(mockPost).not.toHaveBeenCalled();
 });
 
 describe("the solving time", () => {
@@ -1941,245 +894,100 @@ describe("the solving time", () => {
         now = jest.spyOn(Date, "now").mockReturnValue(START);
     });
 
-    /** Shows `next`, answers after `wait` ms, and returns the time sent with the result. */
-    async function timeSent(next: NextResponse, wait: number): Promise<number | undefined> {
-        mockFetchNext.mockResolvedValue(next);
-        mockFinishAttempt.mockResolvedValue(RATED_MISS);
-        await showPuzzle();
-        now.mockReturnValue(START + wait);
-        emit("puzzle-wrong-answer");
-        await screen.findByRole("button", { name: "Explore answer" });
-        return mockFinishAttempt.mock.calls[0][0].elapsedMs;
-    }
-
     test.each([
-        { what: "a new attempt", elapsed_ms: 3, sent: 4503 },
-        { what: "a resumed attempt", elapsed_ms: 90_000, sent: 94_500 },
-    ])("$what adds the time on the page to the time served", async ({ elapsed_ms, sent }) => {
-        expect(await timeSent({ ...SIGNED_IN_NEXT, elapsed_ms }, 4500)).toBe(sent);
+        { what: "a new attempt", elapsed_ms: undefined, wait: 4500, sent: 4500 },
+        { what: "a resumed attempt", elapsed_ms: 90_000, wait: 4500, sent: 94_500 },
+        { what: "a clock moved back", elapsed_ms: 70, wait: -60_000, sent: 0 },
+    ])("of $what is the time served and the time on the page", async (attempt) => {
+        mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, elapsed_ms: attempt.elapsed_ms });
+        await showPuzzle();
+        now.mockReturnValue(START + attempt.wait);
+        await miss();
+
+        expect(mockFinishAttempt.mock.calls[0][0].elapsedMs).toBe(attempt.sent);
     });
 
-    test("the clock moved back does not give a negative time", async () => {
-        expect(await timeSent({ ...SIGNED_IN_NEXT, elapsed_ms: 70 }, -60_000)).toBe(0);
-    });
-
-    test("a hidden tab, a reset and a flip do not stop the clock, and Send again sends the same", async () => {
-        data.set("user", { ...TEST_USER, is_moderator: true });
+    test("goes on in a hidden tab and over a reset and a flip, and Send again sends the same", async () => {
+        data.set("user", MODERATOR);
         mockFetchNext.mockResolvedValue({ ...SIGNED_IN_NEXT, elapsed_ms: 10 });
-        mockFinishAttempt
-            .mockRejectedValueOnce(new Error("down"))
-            .mockResolvedValueOnce(RATED_MISS);
+        mockFinishAttempt.mockRejectedValueOnce(new Error("down"));
         await showPuzzle();
         const hidden = jest.spyOn(document, "hidden", "get").mockReturnValue(true);
         fireEvent(document, new Event("visibilitychange"));
         now.mockReturnValue(START + 60_000);
         hidden.mockReturnValue(false);
         fireEvent(document, new Event("visibilitychange"));
-        act(() => {
-            fireEvent.keyDown(document.body, { keyCode: 27 });
-        });
-        fireEvent.click(screen.getByRole("switch", { name: "Debug" }));
-        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
+        fireEvent.keyDown(document.body, { keyCode: 27 });
+        flipHorizontally();
         now.mockReturnValue(START + 61_000);
 
-        fireEvent.click(screen.getByText("Hint (counts as not solved)"));
-        const resend = await screen.findByRole("button", { name: "Send again" });
+        click(HINT);
+        await settle();
+        expect(button("Send again")).toHaveAccessibleDescription(
+            /You used a hint on your first try.*Send your first answer again/,
+        );
         const sent = { ...mockFinishAttempt.mock.calls[0][0] };
         expect(sent).toMatchObject({ elapsedMs: 61_010, hintUsed: true });
 
         now.mockReturnValue(START + 500_000);
-        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
+        flipHorizontally();
         lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "aabb";
-        fireEvent.click(resend);
+        click("Send again");
 
-        await waitFor(() => expect(mockFinishAttempt).toHaveBeenCalledTimes(2));
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(2);
         expect(mockFinishAttempt.mock.calls[1][0]).toEqual(sent);
+        await settle();
     });
 });
 
-const MISS_WITH_POINTS = {
-    ...RATED_MISS,
-    points: NO_POINTS,
-    stats: { ...STATS, run: 0 },
-} satisfies ResultResponse;
-
-/** A miss on a puzzle whose rating is not settled yet, which pays the calibration bonus. */
-const CALIBRATION_MISS = {
-    ...MISS_WITH_POINTS,
-    points: { ...MISS_WITH_POINTS.points, calibration_bonus: 20, total: 20 },
-    stats: { ...MISS_WITH_POINTS.stats, points: 1304 },
-} satisfies ResultResponse;
-
-const RETRY_REPLY = {
-    points: { retry_bonus: 10, total: 10 },
-    stats: { ...STATS, run: 0, points: 1294 },
-};
-
-function bonuses(): string[] {
-    return Array.from(document.querySelectorAll(".EndlessPuzzleBonuses li")).map(
-        (item) => item.textContent ?? "",
-    );
-}
-
-/** Holds back the replies of `mock`; the returned functions give each reply, in order. */
-function deferReplies(mock: jest.Mock): Array<(value: unknown) => void> {
-    const replies: Array<(value: unknown) => void> = [];
-    mock.mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
-    return replies;
-}
-
 describe("a retry after a miss", () => {
-    beforeEach(() => {
-        setReducedMotion(true);
-        mockFetchNext.mockResolvedValue(STATS_NEXT);
-        mockFinishAttempt.mockResolvedValue(MISS_WITH_POINTS);
-        mockPostRetry.mockResolvedValue(RETRY_REPLY);
-    });
-
-    async function miss() {
+    test("pays once, adds to the calibration points, and the result stays a miss", async () => {
+        mockFinishAttempt.mockResolvedValue(CALIBRATION_MISS);
+        mockPostRetry.mockResolvedValue({ ...RETRY_REPLY, stats: { points: 1314, run: 0 } });
         await showPuzzle();
-        emit("puzzle-wrong-answer");
-        await screen.findByRole("button", { name: "Explore answer" });
-    }
-
-    /** Solves the puzzle on the board, with the line `moves`. */
-    async function solve(moves = "aabbcc") {
-        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => moves;
-        emit("puzzle-correct-answer");
-        await act(async () => undefined);
-    }
-
-    test("pays once, in the points only, and the result stays a miss", async () => {
         await miss();
-        await solve();
+        expect(shownStats()).toMatchObject({ points: "1,304", bonuses: ["Calibration +20"] });
 
-        expect(mockPostRetry).toHaveBeenCalledTimes(1);
+        await solve();
         expect(mockPostRetry).toHaveBeenCalledWith(
             expect.objectContaining({ attemptId: 5, moves: "aabbcc" }),
         );
-        expect(deltas()).toEqual(["+10", "\u221250"]);
-        expect(bonuses()).toEqual(["Retry +10"]);
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,294/);
-        expect(streak()).toBeNull();
-        expectPracticeSolve();
-
-        fireEvent.click(screen.getByRole("button", { name: "Hint" }));
-        await solve();
-        expect(mockPostRetry).toHaveBeenCalledTimes(1);
-    });
-
-    test("adds to the calibration points of the miss", async () => {
-        mockFinishAttempt.mockResolvedValue(CALIBRATION_MISS);
-        mockPostRetry.mockResolvedValue({
-            ...RETRY_REPLY,
-            stats: { ...CALIBRATION_MISS.stats, points: 1314 },
+        expect(shownStats()).toEqual({
+            points: "1,314",
+            streak: undefined,
+            deltas: ["+30", "\u221250"],
+            bonuses: ["Calibration +20", "Retry +10"],
         });
-        await miss();
-
-        expect(bonuses()).toEqual(["Calibration +20"]);
-        expect(deltas()).toEqual(["+20", "\u221250"]);
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,304/);
-        expect(streak()).toBeNull();
-
-        await solve();
-
-        expect(mockPostRetry).toHaveBeenCalledTimes(1);
-        expect(bonuses()).toEqual(["Calibration +20", "Retry +10"]);
-        expect(deltas()).toEqual(["+30", "\u221250"]);
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,314/);
         expect(statsRow().querySelector(".rating")).toHaveTextContent(/1450$/);
-        expect(streak()).toBeNull();
         expectPracticeSolve();
-    });
 
-    test("is not sent after a hint, which can still earn the calibration points", async () => {
-        mockFinishAttempt.mockResolvedValue(CALIBRATION_MISS);
-        await showPuzzle();
-        fireEvent.click(screen.getByText("Hint (counts as not solved)"));
-        await screen.findByText("Give it a try");
         await solve();
-
-        expect(mockFinishAttempt).toHaveBeenCalledWith(
-            expect.objectContaining({ solved: false, hintUsed: true }),
-        );
-        expect(mockPostRetry).not.toHaveBeenCalled();
-        expect(bonuses()).toEqual(["Calibration +20"]);
-        expect(deltas()).toEqual(["+20", "\u221250"]);
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,304/);
-        expect(streak()).toBeNull();
-    });
-
-    test("waits for the result, with the line and the transform of the solve", async () => {
-        data.set("user", { ...TEST_USER, is_moderator: true });
-        const resolveFinish = deferFinish();
-        await showPuzzle();
-        emit("puzzle-wrong-answer");
+        click("Hint");
         await solve();
-        fireEvent.click(screen.getByRole("switch", { name: "Debug" }));
-        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
-        await solve("ddee");
-        expect(mockPostRetry).not.toHaveBeenCalled();
-
-        await act(async () => resolveFinish(MISS_WITH_POINTS));
-
         expect(mockPostRetry).toHaveBeenCalledTimes(1);
-        expect(mockPostRetry).toHaveBeenCalledWith({
-            attemptId: 5,
-            puzzle: STATS_NEXT.puzzle,
-            moves: "aabbcc",
-            transform: new TransformSettings(false, false, false, false),
-        });
-        expect(deltas()).toEqual(["+10", "\u221250"]);
-    });
-
-    test("is sent after Send again records the miss", async () => {
-        mockFinishAttempt
-            .mockRejectedValueOnce(new Error("down"))
-            .mockResolvedValueOnce(MISS_WITH_POINTS);
-        await showPuzzle();
-        emit("puzzle-wrong-answer");
-        const resend = await screen.findByRole("button", { name: "Send again" });
-        await solve();
-        expect(mockPostRetry).not.toHaveBeenCalled();
-
-        fireEvent.click(resend);
-
-        await waitFor(() => expect(bonuses()).toEqual(["Retry +10"]));
-        expect(mockFinishAttempt.mock.calls[1][0]).toMatchObject({ moves: "aa", solved: false });
-        expect(mockPostRetry).toHaveBeenCalledTimes(1);
-    });
-
-    test("is not sent when the server already had a result it does not tell", async () => {
-        mockFinishAttempt.mockRejectedValue({ error_code: "already_finished" });
-        await showPuzzle();
-        emit("puzzle-wrong-answer");
-        await screen.findByText(/Result details are unavailable/);
-        await solve();
-
-        expect(mockPostRetry).not.toHaveBeenCalled();
     });
 
     test.each<[string, () => void]>([
-        ["a hint", () => fireEvent.click(screen.getByRole("button", { name: "Hint" }))],
+        ["a hint", () => click("Hint")],
         [
             "Explore answer",
             () => {
-                fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
-                fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+                click("Explore answer");
+                click("Stop exploring");
             },
         ],
         [
             "the move tree",
             () => {
-                const tree = () => within(panel()).getByRole("switch");
-                fireEvent.click(screen.getByRole("button", { name: "Moderator" }));
-                fireEvent.click(tree());
-                fireEvent.click(tree());
+                click("Moderator");
+                fireEvent.click(within(panel()).getByRole("switch"));
+                fireEvent.click(within(panel()).getByRole("switch"));
             },
         ],
     ])("is not sent once %s was shown", async (_what, help) => {
-        data.set("user", { ...TEST_USER, is_moderator: true });
+        data.set("user", MODERATOR);
         serveModeration();
+        await showPuzzle();
         await miss();
         help();
         await solve();
@@ -2187,63 +995,28 @@ describe("a retry after a miss", () => {
     });
 
     test("is dropped when a hint is shown while it waits for the result", async () => {
-        const resolveFinish = deferFinish();
+        const replyToFinish = defer(mockFinishAttempt);
         await showPuzzle();
-        emit("puzzle-wrong-answer");
+        await miss();
         await solve();
-        fireEvent.click(screen.getByRole("button", { name: "Hint" }));
-        await act(async () => resolveFinish(MISS_WITH_POINTS));
+        click("Hint");
+        await replyToFinish(RATED_MISS);
 
         expect(deltas()).toEqual(["\u221250"]);
         expect(mockPostRetry).not.toHaveBeenCalled();
     });
 
     test.each<[string, NextResponse, ResultResponse]>([
-        [
-            "a casual attempt",
-            { ...STATS_NEXT, casual: "played" },
-            { outcome: "failed", casual: true },
-        ],
-        ["a signed-out visitor", { ...SIGNED_IN_NEXT, attempt_id: null }, { outcome: "failed" }],
-        ["a result the server graded as solved", STATS_NEXT, RATED_SOLVE],
-    ])("is not sent for %s", async (_what, next, response) => {
-        mockFetchNext.mockResolvedValue(next);
+        ["a signed-out visitor", TASTER_NEXT, { outcome: "failed" }],
+        ["a result the server graded as solved", SIGNED_IN_NEXT, RATED_SOLVE],
+    ])("is not sent for %s", async (_what, served, response) => {
+        mockFetchNext.mockResolvedValue(served);
         mockFinishAttempt.mockResolvedValue(response);
         await showPuzzle();
-        emit("puzzle-wrong-answer");
+        await miss();
         await solve();
 
         expect(screen.getByText("Correct!")).toBeInTheDocument();
-        expect(mockPostRetry).not.toHaveBeenCalled();
-    });
-
-    test("is not sent when the first answer is a hint or is correct", async () => {
-        const { unmount } = await showPuzzle();
-        fireEvent.click(screen.getByText("Hint (counts as not solved)"));
-        await screen.findByText("Give it a try");
-        await solve();
-        unmount();
-
-        mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
-        await showPuzzle();
-        await solve();
-        await solve();
-        expect(mockPostRetry).not.toHaveBeenCalled();
-    });
-
-    test("is not sent in review mode or for a void attempt", async () => {
-        serveModeration();
-        await openModPanel();
-        await openByNumber(42);
-        emit("puzzle-wrong-answer");
-        await solve();
-        fireEvent.click(enabledNextButtons()[0]);
-        await expectLocation(/aBcD2345/);
-
-        const resolveFinish = deferFinish();
-        emit("puzzle-wrong-answer");
-        await solve();
-        await act(async () => resolveFinish({ outcome: "void" }));
         expect(mockPostRetry).not.toHaveBeenCalled();
     });
 
@@ -2255,11 +1028,12 @@ describe("a retry after a miss", () => {
         "that fails with $error shows nothing, and $sends in all are sent",
         async ({ error, sends }) => {
             mockPostRetry.mockRejectedValueOnce(error);
+            await showPuzzle();
             await miss();
             await solve();
 
             expect(errorAlerter).not.toHaveBeenCalled();
-            expect(bonuses()).toEqual([]);
+            expect(shownStats().bonuses).toEqual([]);
             expect(enabledNextButtons()).not.toHaveLength(0);
 
             await solve();
@@ -2267,123 +1041,707 @@ describe("a retry after a miss", () => {
         },
     );
 
-    test("that pays 0 shows no bonus", async () => {
-        mockPostRetry.mockResolvedValue({
-            points: { retry_bonus: 0, total: 0 },
-            stats: MISS_WITH_POINTS.stats,
-        });
+    test("on a puzzle left before its result came is sent, and changes only the totals shown", async () => {
+        await openLink();
+        await goToOther();
+        const replyToFinish = defer(mockFinishAttempt);
+        const replyToRetry = defer(mockPostRetry);
         await miss();
         await solve();
-
-        expect(bonuses()).toEqual([]);
-        expect(deltas()).toEqual(["\u221250"]);
-    });
-
-    test("whose reply comes on the next puzzle changes only the totals there", async () => {
-        const replies = deferReplies(mockPostRetry);
-        await miss();
-        await solve();
-        mockFetchNext.mockResolvedValue({ ...OTHER_NEXT, stats: MISS_WITH_POINTS.stats });
-        fireEvent.click(enabledNextButtons()[0]);
-        await expectLocation(/eFgH6789/);
-
-        await act(async () => replies[0](RETRY_REPLY));
-
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,294$/);
-        expect(deltas()).toEqual([]);
-        expect(bonuses()).toEqual([]);
-        expect(screen.queryByText("Correct!")).not.toBeInTheDocument();
-    });
-
-    test("is still sent for a puzzle left with the browser's Back before its result came", async () => {
-        mockFetchPuzzle.mockResolvedValue({ ...STATS_NEXT, casual: "link" });
-        await showPuzzle("/puzzles/endless/aBcD2345");
-        mockFetchNext.mockResolvedValue({ ...OTHER_NEXT, stats: STATS });
-        fireEvent.click(enabledNextButtons()[0]);
-        await expectLocation(/eFgH6789/);
-        const resolveFinish = deferFinish();
-        emit("puzzle-wrong-answer");
-        await solve();
-        fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+        click("Browser back");
         await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledTimes(2));
-        await screen.findByRole("button", { name: "Hint (counts as not solved)" });
+        await screen.findByRole("button", { name: HINT });
 
-        await act(async () => resolveFinish(MISS_WITH_POINTS));
-
+        await replyToFinish(RATED_MISS);
         expect(mockPostRetry).toHaveBeenCalledTimes(1);
         expect(mockPostRetry).toHaveBeenCalledWith(expect.objectContaining({ attemptId: 6 }));
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,294$/);
-        expect(deltas()).toEqual([]);
-        expect(streak()).toBeNull();
+        expect(shownStats()).toMatchObject({ points: "1,284", streak: undefined });
+        await replyToRetry(RETRY_REPLY);
+
+        expect(shownStats()).toEqual({
+            points: "1,294",
+            streak: undefined,
+            deltas: [],
+            bonuses: [],
+        });
+        expect(button(HINT)).toBeInTheDocument();
+        await miss();
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(2);
+        expect(mockFinishAttempt).toHaveBeenLastCalledWith(
+            expect.objectContaining({ attemptId: 5 }),
+        );
     });
 });
 
-describe("points for stars", () => {
-    /** The reply to stars, with the totals `points`. */
-    const starsReply = (stars_bonus: number, points: number) => ({
-        stars: 4,
+describe("stars", () => {
+    const rating = () =>
+        document.querySelector(".rate-puzzle:not(.rate-puzzle-compact) .StarRating")!;
+    const give = (stars: number) => fireEvent.click(rating().querySelectorAll("i")[stars - 1]);
+    const starsReply = (stars_bonus: number) => ({
         points: { stars_bonus, total: stars_bonus },
-        stats: { ...RATED_SOLVE.stats, points },
+        stats: { points: 1310, run: 5 },
     });
 
-    async function solveAndRate(...values: number[]) {
-        setReducedMotion(true);
-        mockFetchNext.mockResolvedValue(STATS_NEXT);
+    test("rate the puzzle, and add to its points, also when the replies cross or come late", async () => {
         mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
+        const replyToStars = defer(mockPostRating);
         await showPuzzle();
-        emit("puzzle-correct-answer");
-        await screen.findByText("Rate puzzle");
-        for (const value of values) {
-            const rating = document.querySelector(
-                ".rate-puzzle:not(.rate-puzzle-compact) .StarRating",
-            )!;
-            fireEvent.click(rating.querySelectorAll("i")[value - 1]);
-        }
-        await act(async () => undefined);
-    }
+        await solve();
+        expect(screen.getByText("Rate puzzle")).toBeInTheDocument();
+        expect(rating()).toHaveClass("unrated");
+        expect(rating().querySelectorAll(".fa-star")).toHaveLength(3);
 
-    test("the first stars add to the points earned, and replies that cross count once", async () => {
-        const replies = deferReplies(mockPostRating);
-        await solveAndRate(4, 5);
-        expect(bonuses()).toEqual(["Solution +15", "Streak +6"]);
+        give(4);
+        expect(mockPostRating).toHaveBeenCalledWith(5, 4);
+        expect(rating()).toHaveClass("rated");
+        expect(rating().querySelectorAll(".fa-star")).toHaveLength(4);
 
-        await act(async () => replies[1](starsReply(0, 1310)));
-        expect(bonuses()).toEqual(["Solution +15", "Streak +6"]);
-        await act(async () => replies[0](starsReply(5, 1310)));
+        give(5);
+        give(3);
+        await replyToStars(starsReply(0), 1);
+        expect(shownStats().bonuses).toEqual(["Solution +15", "Streak +6"]);
+        await replyToStars(starsReply(5), 0);
+        expect(shownStats()).toMatchObject({
+            points: "1,310",
+            deltas: ["+26", "+12"],
+            bonuses: ["Solution +15", "Streak +6", "Puzzle rated +5"],
+        });
 
-        expect(bonuses()).toEqual(["Solution +15", "Streak +6", "Puzzle rated +5"]);
-        expect(deltas()).toEqual(["+26", "+12"]);
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,310/);
+        // The last reply comes on the next puzzle, with totals older than the ones shown.
+        await goToOther();
+        mockFinishAttempt.mockResolvedValue({ ...RATED_SOLVE, stats: { points: 1331, run: 6 } });
+        await solve();
+        await replyToStars(starsReply(5), 2);
+        expect(shownStats()).toEqual({
+            points: "1,331",
+            streak: "6×1",
+            deltas: ["+21", "+12"],
+            bonuses: ["Solution +15", "Streak +6"],
+        });
+    });
+});
+
+describe("a puzzle that is not rated", () => {
+    const SOLVED_AT = "2026-03-04T05:06:00+00:00";
+
+    test("solved before: says when, can be explored at once, and can be solved again", async () => {
+        mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
+        await openLink({ casual: "played", solved_at: SOLVED_AT });
+
+        expect(
+            screen.getByText(`You solved this puzzle on ${moment(SOLVED_AT).format("LL")}.`),
+        ).toBeInTheDocument();
+        expect(document.querySelector(".actions .btn.primary")).toHaveTextContent("Next");
+        expect(enabledNextButtons()).not.toHaveLength(0);
+        expect(boardDiv()).not.toHaveClass("locked");
+
+        click("Explore answer");
+        expect(lastGoban().setMode).toHaveBeenLastCalledWith("analyze", true);
+        click("Stop exploring");
+        expect(mockFinishAttempt).not.toHaveBeenCalled();
+
+        await solve();
+        expect(statusText()).toBe(`${KEEP_PLAYING}Not rated: played before`);
+        expectSent({ solved: true });
+        expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
     });
 
-    test("a casual reply changes nothing", async () => {
-        mockPostRating.mockResolvedValue({ stars: 4 });
-        await solveAndRate(4);
+    test("played before: offers no Explore answer until it is answered, and sends no retry", async () => {
+        mockFinishAttempt.mockResolvedValue({ outcome: "failed", casual: true });
+        await openLink({ casual: "played" });
+        expect(screen.queryByText(/You solved this puzzle on/)).not.toBeInTheDocument();
+        expect(queryButton("Explore answer")).not.toBeInTheDocument();
+        expect(document.querySelector(".actions .btn.primary")).toBeNull();
 
-        expect(deltas()).toEqual(["+21", "+12"]);
+        await miss();
+        expect(statusText()).toBe("Not rated: played before");
+        click("Try again");
+        expect(statusText()).toBe("Keep going!Not rated: played before");
+        await solve();
+        expect(statusText()).toBe("You solved it in practice.Not rated: played before");
+        expectSent({ attemptId: 5, casual: true });
+        expect(mockPostRetry).not.toHaveBeenCalled();
+    });
+
+    test("from a link: keeps its address, loads once, and leaves the stats row as it is", async () => {
+        data.set("user", MODERATOR);
+        mockFinishAttempt.mockResolvedValue({ outcome: "solved", casual: true });
+        await openLink({ puzzle: { ...PUZZLE, retired: true } } as Partial<NextResponse>);
+        await settle();
+
+        expect(
+            screen.getByText("This puzzle is retired and is no longer served."),
+        ).toBeInTheDocument();
+        expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
+        expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345");
+        expect(mockFetchNext).not.toHaveBeenCalled();
+        expect(mockGobans).toHaveLength(1);
+        await expectLocation("POP /puzzles/endless/aBcD2345");
+        // It can be left before it is answered.
+        expect(enabledNextButtons()).not.toHaveLength(0);
+
+        await solve();
+        expect(screen.getByText("Not rated: opened from a link")).toBeInTheDocument();
+        expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
+        expect(shownStats()).toMatchObject({ points: "1,284", deltas: [] });
+
+        await goToOther();
+        expect(mockFetchNext).toHaveBeenCalledTimes(1);
+        expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("a signed-out visitor", () => {
+    beforeEach(() => {
+        data.set("user", ANONYMOUS_USER);
+        mockFetchNext.mockResolvedValue(TASTER_NEXT);
+        mockFinishAttempt.mockImplementation(realFinishAttempt);
+    });
+
+    test("plays the taster at the address of the page, and can neither rate, report nor explore", async () => {
+        preferences.set("endless-puzzles.stats-expanded", true);
+        await showPuzzle();
+        await solve();
+
+        expect(statusText()).toBe(KEEP_PLAYING);
+        expect(getTasterDone()).toBe(1);
+        expect(screen.getByText("Sign in to earn points")).toBeInTheDocument();
+        expect(statsRow()).toBeNull();
+        expect(screen.queryByText(/1500|Puzzle Rating|Rate puzzle/)).not.toBeInTheDocument();
+        expect(queryButton("Report")).not.toBeInTheDocument();
+        expect(queryButton("Explore answer")).not.toBeInTheDocument();
+
+        fireEvent.click(enabledNextButtons()[0]);
+        await waitFor(() => expect(mockGobans).toHaveLength(2));
+        await expectLocation(/^POP \/puzzles\/endless$/);
+        expect(mockFetchNext).toHaveBeenCalledTimes(2);
+        expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    test("opens a link that does not count toward the taster, then goes to the address of the page", async () => {
+        await openLink({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
+        await solve();
+        expect(screen.getByText("Not rated: opened from a link")).toBeInTheDocument();
+        expect(getTasterDone()).toBe(0);
+        expect(mockPost).not.toHaveBeenCalled();
+
+        fireEvent.click(enabledNextButtons()[0]);
+        await expectLocation(/^PUSH \/puzzles\/endless$/);
+        await settle();
+        expect(mockFetchNext).toHaveBeenCalledTimes(1);
+        expect(mockGobans).toHaveLength(2);
+    });
+
+    test.each([
+        ["", /^POP \/puzzles\/endless$/],
+        [" after a link", /^REPLACE \/puzzles\/endless$/],
+    ])("is asked to sign in or register at the end of the taster%s", async (link, address) => {
+        mockFetchNext.mockResolvedValue({ puzzle: null, sign_in_required: true });
+        if (link) {
+            await openLink({ ...TASTER_NEXT, code: "aBcD2345", casual: "link" });
+            fireEvent.click(enabledNextButtons()[0]);
+        } else {
+            renderPage();
+        }
+
+        expect(await screen.findByText(SIGN_IN)).toBeInTheDocument();
+        for (const [name, page] of [
+            ["Sign In", "sign-in"],
+            ["Register", "register"],
+        ]) {
+            const href = `/${page}#/puzzles/endless`;
+            expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);
+        }
+        await expectLocation(address);
+        await settle();
+        expect(mockFetchNext).toHaveBeenCalledTimes(1);
         expect(errorAlerter).not.toHaveBeenCalled();
     });
+});
 
-    test("a late reply keeps the bonuses of the next puzzle and the newer totals", async () => {
-        const replies = deferReplies(mockPostRating);
-        await solveAndRate(4);
-        mockFetchNext.mockResolvedValue({ ...OTHER_NEXT, stats: RATED_SOLVE.stats });
-        fireEvent.click(enabledNextButtons()[0]);
-        await expectLocation(/eFgH6789/);
-        mockFinishAttempt.mockResolvedValue({
-            ...RATED_SOLVE,
-            stats: { ...RATED_SOLVE.stats, run: 6, points: 1331 },
-        });
-        emit("puzzle-correct-answer");
-        await waitFor(() => expect(deltas()).toEqual(["+21", "+12"]));
+describe("the address", () => {
+    /** Solves the first puzzle, and goes to the other one. */
+    async function showOther() {
+        data.set("user", MODERATOR);
+        await showPuzzle();
+        await expectLocation("REPLACE /puzzles/endless/aBcD2345");
+        await solve();
+        await goToOther();
+        expect(mockFetchPuzzle).not.toHaveBeenCalled();
+    }
 
-        await act(async () => replies[0](starsReply(5, 1310)));
+    test("Forward before the puzzle of Back loads keeps the puzzle shown; else Back opens it", async () => {
+        await showOther();
+        await solve();
+        const replyToBack = defer(mockFetchPuzzle);
+        const played = { ...SIGNED_IN_NEXT, casual: "played" };
 
-        expect(bonuses()).toEqual(["Solution +15", "Streak +6"]);
-        expect(deltas()).toEqual(["+21", "+12"]);
-        expect(within(statsRow()).getByTitle("Points")).toHaveTextContent(/^1,331/);
-        expect(streak()).toHaveTextContent("6");
+        click("Browser back");
+        await waitFor(() => expect(mockFetchPuzzle).toHaveBeenCalledWith("aBcD2345"));
+        click("Browser forward");
+        await expectLocation("POP /puzzles/endless/eFgH6789");
+        await replyToBack(played, 0);
+        await expectLocation("POP /puzzles/endless/eFgH6789");
+        expect(mockGobans).toHaveLength(2);
+        expect(enabledNextButtons()).not.toHaveLength(0);
+
+        click("Browser back");
+        await expectLocation("POP /puzzles/endless/aBcD2345");
+        await replyToBack(played, 1);
+        expect(mockGobans).toHaveLength(3);
+        await expectLocation("POP /puzzles/endless/aBcD2345");
     });
+
+    test("goes back to the puzzle shown when the puzzle of Back does not load", async () => {
+        await showOther();
+        mockFetchPuzzle.mockRejectedValue(new Error("down"));
+
+        click("Browser back");
+
+        await expectLocation("REPLACE /puzzles/endless/eFgH6789");
+        expect(errorAlerter).toHaveBeenCalledTimes(1);
+        expect(mockGobans).toHaveLength(2);
+    });
+});
+
+describe("the AI analysis", () => {
+    async function exploreMiss(next: NextResponse = SIGNED_IN_NEXT) {
+        mockFetchNext.mockResolvedValue(next);
+        await showPuzzle();
+        await miss();
+        click("Explore answer");
+    }
+
+    test("is for supporters: another player is told so, and nothing goes to the AI", async () => {
+        data.set("user", { ...TEST_USER, supporter: false, supporter_level: 0 });
+        await exploreMiss();
+
+        expect(
+            screen.getByText("Exploring the answer with the AI is a feature for site supporters."),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole("link", {
+                name: "Become a site supporter today for in-depth interactive AI reviews",
+            }),
+        ).toHaveAttribute("href", "/supporter");
+        expect(aiMessages()).toEqual([]);
+        expect(lastGoban().setMode).not.toHaveBeenCalledWith("analyze", true);
+    });
+
+    test("subscribes, then sends the board on screen, until the player leaves; it posts no result", async () => {
+        await exploreMiss();
+
+        expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
+        expect(aiMessages()).toEqual(["ai-analyze-subscribe", "ai-analyze-position"]);
+        const [channel_id] = channelIds("ai-analyze-subscribe");
+        expect(channel_id).toMatch(/^ai-position-analysis-stream-endless-aBcD2345-/);
+        expect(mockAiSendPromise).toHaveBeenCalledWith(
+            "ai-analyze-position",
+            expect.objectContaining({
+                channel_id,
+                board: BOARD,
+                player: 1,
+                black_prisoners: 0,
+                white_prisoners: 0,
+                moves: [],
+            }),
+        );
+        expect(mockAiSend.mock.invocationCallOrder[0]).toBeLessThan(
+            mockAiSendPromise.mock.invocationCallOrder[0],
+        );
+        expect(screen.getByText("Analyzing...")).toBeInTheDocument();
+        // The action bar's Next and the Next in the feedback box.
+        expect(enabledNextButtons()).toHaveLength(2);
+
+        emit("cur_move", { move_number: 2 });
+        stepBack();
+        click("Stop exploring");
+
+        expect(channelIds("ai-analyze-unsubscribe")).toEqual([channel_id]);
+        expect(lastGoban().setMode).toHaveBeenLastCalledWith("puzzle");
+        expect(screen.getByText("Incorrect")).toBeInTheDocument();
+        expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
+        expect(mockPost).not.toHaveBeenCalled();
+        expect(mockPostRating).not.toHaveBeenCalled();
+    });
+
+    test("goes on when Next fails, and stops when the next puzzle loads", async () => {
+        await exploreMiss();
+        mockFetchNext.mockRejectedValue(new Error("down"));
+        fireEvent.click(enabledNextButtons()[0]);
+        await settle();
+
+        expect(errorAlerter).toHaveBeenCalledTimes(1);
+        expect(button("Stop exploring")).toBeInTheDocument();
+        expect(aiMessages()).not.toContain("ai-analyze-unsubscribe");
+
+        await goToOther();
+        expect(channelIds("ai-analyze-unsubscribe")).toEqual(channelIds("ai-analyze-subscribe"));
+        expect(queryButton("Stop exploring")).not.toBeInTheDocument();
+    });
+
+    describe("on a zoomed board", () => {
+        beforeEach(async () => {
+            await exploreMiss(nextWith({ bounds: BOUNDS }));
+        });
+
+        test("zooms out once, when the final blue move is outside the area shown", () => {
+            const { setBounds } = lastGoban();
+            analysis(4, 3);
+            analysis(8, 8, true);
+            expect(setBounds).not.toHaveBeenCalled();
+
+            analysis(5, 3);
+            expect(setBounds).toHaveBeenCalledWith(WHOLE_BOARD);
+            analysis(2, 2);
+            expect(setBounds).toHaveBeenCalledTimes(1);
+        });
+
+        test.each<[string, { blue: number; clicks: string[]; bounds?: GobanBounds }]>([
+            [
+                "leaving keeps the board zoomed in when the AI did not zoom out",
+                { blue: 3, clicks: ["Stop exploring"], bounds: BOUNDS },
+            ],
+            [
+                "leaving after the AI zoomed out keeps all of the board shown",
+                { blue: 8, clicks: ["Stop exploring"], bounds: undefined },
+            ],
+            [
+                "trying again while exploring zooms back in",
+                { blue: 8, clicks: ["Try again"], bounds: BOUNDS },
+            ],
+            [
+                "trying again after leaving zooms back in",
+                { blue: 8, clicks: ["Stop exploring", "Try again"], bounds: BOUNDS },
+            ],
+        ])("%s", (_what, { blue, clicks, bounds }) => {
+            analysis(blue, 3);
+            clicks.forEach(click);
+            expect(mockConfigs.length).toBeGreaterThan(clicks.length);
+            expect(lastConfig().bounds).toEqual(bounds);
+        });
+    });
+});
+
+describe("changing the layout keeps the position on the board", () => {
+    /** Shows the puzzle, cropped to BOUNDS, with the moves C3 (black) then B2 (white) played. */
+    beforeEach(async () => {
+        data.set("user", MODERATOR);
+        mockFetchNext.mockResolvedValue(nextWith({ bounds: BOUNDS }));
+        await showPuzzle();
+        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "ccbb";
+    });
+
+    const placed = () => lastGoban().engine.place.mock.calls.map(([x, y]) => [x, y]);
+
+    test("zooming changes the area shown on the same board", () => {
+        toggle("Zoom");
+        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(WHOLE_BOARD);
+        toggle("Zoom");
+        expect(lastGoban().setBounds).toHaveBeenLastCalledWith(BOUNDS);
+        expect(mockGobans).toHaveLength(1);
+    });
+
+    test("a flipped board plays the moves again, flipped, except one that waits for a reply", () => {
+        flipHorizontally();
+        expect(mockGobans).toHaveLength(2);
+        expect(placed()).toEqual([
+            [6, 2],
+            [7, 1],
+        ]);
+
+        lastGoban().engine.cur_move.getMoveStringToThisPoint = () => "gchb";
+        lastGoban().waiting_for_puzzle_reply = true;
+        flipHorizontally();
+        expect(placed()).toEqual([[2, 2]]);
+    });
+
+    test("exploring continues on the flipped board", async () => {
+        await miss();
+        click("Explore answer");
+        mockAiSend.mockClear();
+
+        flipHorizontally();
+        expect(lastGoban().setMode).toHaveBeenCalledWith("analyze", true);
+        expect(button("Stop exploring")).toBeInTheDocument();
+        expect(aiMessages()).toContain("ai-analyze-subscribe");
+    });
+});
+
+describe("the marked stones", () => {
+    const mark = (stones: string, kind: string, style: string) => ({
+        stones,
+        kind,
+        expand: "chain",
+        style,
+    });
+
+    /** The group highlights the page last gave the board. */
+    const shownHighlights = () => lastGoban().setGroupHighlights.mock.lastCall![0];
+
+    test("are the whole target and rival chains, and a new style updates the same board", async () => {
+        preferences.set("endless-puzzles.highlight-style", "fill");
+        mockFetchNext.mockResolvedValue(nextWith({ goal: "race", rival: "cc" }));
+        renderPage();
+        await screen.findByText("Win the capturing race");
+        expect(screen.queryByText(/to play/)).not.toBeInTheDocument();
+        expect(lastConfig().group_highlights).toEqual([
+            mark("dd", "target", "fill"),
+            mark("cc", "rival", "fill"),
+        ]);
+        expect(lastGoban().setCustomMark).not.toHaveBeenCalled();
+
+        click("Outline");
+        expect(shownHighlights()).toEqual([
+            mark("dd", "target", "outline"),
+            mark("cc", "rival", "outline"),
+        ]);
+        expect(preferences.get("endless-puzzles.highlight-style")).toBe("outline");
+        expect(mockGobans).toHaveLength(1);
+    });
+
+    test("with Always show marked stones off, show when the goal has the mouse, the focus or a tap", async () => {
+        preferences.set("endless-puzzles.highlight-always", false);
+        await showPuzzle();
+        const goal = screen.getByText("Capture the stones");
+        const marked = [mark("dd", "target", "outline")];
+        /** jsdom has no PointerEvent; its fallback, a plain Event, has no pointerType. */
+        const pointer = (type: string, pointerType: string) =>
+            fireEvent(
+                goal,
+                Object.assign(new MouseEvent(type, { bubbles: true }), { pointerType }),
+            );
+
+        expect(lastConfig().group_highlights).toEqual([]);
+        expect(shownHighlights()).toEqual([]);
+        expect(goal).toHaveAttribute("tabindex", "0");
+        expect(goal).toHaveAttribute("title", "Hover to show the marked stones");
+
+        pointer("pointerover", "mouse");
+        expect(shownHighlights()).toEqual(marked);
+        pointer("pointerout", "mouse");
+        expect(shownHighlights()).toEqual([]);
+
+        act(() => goal.focus());
+        expect(shownHighlights()).toEqual(marked);
+        act(() => goal.blur());
+        expect(shownHighlights()).toEqual([]);
+
+        pointer("pointerdown", "touch");
+        expect(shownHighlights()).toEqual(marked);
+        pointer("pointerdown", "touch");
+        expect(shownHighlights()).toEqual([]);
+
+        fireEvent.click(screen.getByLabelText("Always show marked stones"));
+        expect(shownHighlights()).toEqual(marked);
+        expect(preferences.get("endless-puzzles.highlight-always")).toBe(true);
+        expect(goal).not.toHaveAttribute("tabindex");
+    });
+});
+
+test("the difficulty is in the settings", async () => {
+    await showPuzzle();
+
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    const settings = within(document.querySelector(".PuzzleSettings") as HTMLElement);
+    const choice = (name: string) => settings.getByRole("button", { name });
+    expect(settings.getByText("Difficulty")).toBeInTheDocument();
+    expect(choice("Normal")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(choice("Harder"));
+
+    expect(preferences.get("endless-puzzles.difficulty")).toBe("harder");
+    expect(choice("Harder")).toHaveAttribute("aria-pressed", "true");
+});
+
+describe("the stats row", () => {
+    test("shows the new totals with the changes, also for a link to the player's open attempt", async () => {
+        mockFinishAttempt.mockResolvedValue(RATED_SOLVE);
+        await openLink({ casual: null });
+        expect(shownStats()).toEqual({ points: "1,284", streak: "4", deltas: [], bonuses: [] });
+        expect(statsRow()).not.toHaveTextContent(/points/i);
+        expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
+
+        await solve();
+        expectSent({ attemptId: 5, casual: false, puzzle: PUZZLE });
+        expect(shownStats()).toMatchObject({
+            points: "1,305",
+            streak: "5×1.2",
+            deltas: ["+21", "+12"],
+        });
+
+        await goToOther();
+        expect(shownStats()).toMatchObject({ points: "1,305", deltas: [], bonuses: [] });
+    });
+
+    test("expands to a line for each number, and stays so for the next visit", async () => {
+        const { unmount } = await showPuzzle();
+        expect(statsRow()).toHaveAttribute("aria-expanded", "false");
+
+        fireEvent.click(statsRow());
+        expect(statsRow()).toHaveAttribute("aria-expanded", "true");
+        expect(preferences.get("endless-puzzles.stats-expanded")).toBe(true);
+        const row = within(statsRow());
+        for (const text of ["Points", "1,284", "1500 ± 100", "Streak", "4"]) {
+            expect(row.getByText(text)).toBeInTheDocument();
+        }
+        expect(statsRow()).not.toHaveTextContent(/in a row|Daily bonus/);
+        unmount();
+
+        await showPuzzle();
+        expect(statsRow()).toHaveAttribute("aria-expanded", "true");
+        fireEvent.click(statsRow());
+        expect(preferences.get("endless-puzzles.stats-expanded")).toBe(false);
+    });
+});
+
+describe("the moderator panel", () => {
+    test("is for moderators with the endless puzzles power", async () => {
+        const { unmount } = await showPuzzle();
+        expect(queryButton("Moderator")).not.toBeInTheDocument();
+        unmount();
+
+        const moderator_powers = MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES;
+        data.set("user", { ...TEST_USER, moderator_powers });
+        await showPuzzle();
+        expect(button("Moderator")).toBeInTheDocument();
+    });
+
+    test("opens a puzzle as stored, for review: nothing is posted and no rating changes", async () => {
+        (Math.random as jest.Mock).mockReturnValue(0.9);
+        serveModeration();
+        await openModPanel();
+        expect(lastConfig().group_highlights).toMatchObject([{ stones: "ff" }]);
+
+        await openByNumber(42);
+        await expectLocation("PUSH /puzzles/endless/42");
+        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/42");
+        expect(mockFetchPuzzle).not.toHaveBeenCalled();
+        expect(lastConfig().group_highlights).toMatchObject([{ stones: "dd" }]);
+        const stats = Array.from(panel().querySelectorAll("dd")).map((dd) => dd.textContent);
+        expect(stats).toEqual(["1877 ± 80", "10", "8", "4", "40%", "-", "0", "2026-12-01"]);
+
+        await miss();
+        await solve();
+        expect(screen.getByText("Correct!")).toBeInTheDocument();
+        expect(document.querySelector(".EndlessPuzzleResult")).not.toBeInTheDocument();
+        expect(statsRow().querySelector(".rating")).toHaveTextContent(/^1500$/);
+        expect(queryButton("Report")).not.toBeInTheDocument();
+        for (const request of [mockFinishAttempt, mockPostRetry, mockPost]) {
+            expect(request).not.toHaveBeenCalled();
+        }
+
+        await goToOther();
+        expect(button("Report")).toBeInTheDocument();
+    });
+
+    test("Next opens the first puzzle above the current id, until there is none", async () => {
+        serveModeration(15);
+        await openModPanel();
+        const next = () => fireEvent.click(within(panel()).getByRole("button", { name: "Next" }));
+
+        next();
+        await screen.findByText("Puzzle #15");
+        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles", {
+            min_id: 10,
+            ordering: "id",
+            page_size: 1,
+        });
+
+        serveModeration(null);
+        next();
+        expect(await screen.findByText("No more puzzles")).toBeInTheDocument();
+    });
+
+    test("Back goes through the ids seen before, also from a numeric address", async () => {
+        data.set("user", MODERATOR);
+        serveModeration();
+        await openLink({}, "/puzzles/endless/9");
+        await expectLocation("POP /puzzles/endless/9");
+        click("Moderator");
+        await screen.findByText("Puzzle #9");
+        const back = () => within(panel()).getByRole("button", { name: "Back" });
+        expect(back()).toBeDisabled();
+
+        await openByNumber(30);
+        await openByNumber(31);
+        for (const id of [30, 9]) {
+            fireEvent.click(back());
+            await screen.findByText(`Puzzle #${id}`);
+            await expectLocation(`PUSH /puzzles/endless/${id}`);
+        }
+
+        expect(back()).toBeDisabled();
+        expect(mockFetchPuzzle).toHaveBeenCalledTimes(1);
+        expect(mockFetchPuzzle).toHaveBeenCalledWith("9");
+    });
+
+    test.each(["trivial", "wrong"])("Retire: %s posts the reason and stays", async (reason) => {
+        serveModeration();
+        mockPost.mockResolvedValue(moderationDetail(9, "retired"));
+        await openModPanel();
+        const retire = button(`Retire: ${reason}`);
+        await waitFor(() => expect(retire).toBeEnabled());
+
+        fireEvent.click(retire);
+
+        await screen.findByText("Retired");
+        expect(mockPost).toHaveBeenCalledWith("endless_puzzles/moderate/puzzles/9/action", {
+            action: "retire",
+            reason,
+        });
+        expect(screen.getByText("Puzzle #9")).toBeInTheDocument();
+        expect(retire).toBeDisabled();
+    });
+
+    test("showing the move tree during a rated attempt counts as a hint", async () => {
+        serveModeration();
+        await openModPanel();
+
+        fireEvent.click(within(panel()).getByRole("switch"));
+        await settle();
+
+        expect(statusText()).toBe("Give it a try");
+        expectSent({ attemptId: 5, solved: false, hintUsed: true });
+    });
+});
+
+const REPORT_CONTEXT = {
+    attempt_id: 5,
+    revision: 1,
+    transform: { transpose: false, flip_x: false, flip_y: false, swap_colors: false },
+    viewed_moves: [],
+};
+
+/** Sends the report in the open dialog, and checks what it posts. */
+async function submitPuzzleReport(context: Partial<EndlessPuzzleReportContext>) {
+    const note = "Please check this position.";
+    mockPost.mockResolvedValueOnce({});
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: note } });
+    const submit = button("Report Puzzle");
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).not.toBeInTheDocument());
+    const [url, payload] = mockPost.mock.lastCall!;
+    expect(url).toBe("moderation/incident");
+    expect(JSON.parse(JSON.stringify(payload))).toStrictEqual({
+        reported_endless_puzzle_code: SIGNED_IN_NEXT.code,
+        report_type: "endless_puzzle",
+        note,
+        endless_puzzle_context: { ...REPORT_CONTEXT, ...context },
+    });
+}
+
+test("Report sends the code of a puzzle opened by id, with the attempt and revision it was opened on", async () => {
+    mockRealGoban = true;
+    data.set("user", MODERATOR);
+    await openLink(
+        { attempt_id: 27, puzzle: { ...PUZZLE, revision: 4 } } as Partial<NextResponse>,
+        "/puzzles/endless/9",
+    );
+    click("Report");
+    await goToOther();
+    await submitPuzzleReport({ attempt_id: 27, revision: 4 });
 });
 
 describe("with the goban engine", () => {
@@ -2430,12 +1788,7 @@ describe("with the goban engine", () => {
         mockRealGoban = true;
         preferences.set("puzzle.randomize.color", false);
         preferences.set("puzzle.randomize.transform", false);
-        const puzzle = SIGNED_IN_NEXT.puzzle;
-        mockFetchNext.mockResolvedValue({
-            ...SIGNED_IN_NEXT,
-            puzzle: { ...puzzle, content: { ...puzzle.content, move_tree: MOVE_TREE } },
-        });
-        mockFinishAttempt.mockResolvedValue(RATED_MISS);
+        mockFetchNext.mockResolvedValue(nextWith({ move_tree: MOVE_TREE, bounds: BOUNDS }));
         await showPuzzle();
     }
 
@@ -2443,33 +1796,25 @@ describe("with the goban engine", () => {
         await showRealPuzzle();
         act(() => realGoban().click(4, 4));
         expect(realGoban().waiting_for_puzzle_reply).toBe(true);
-        openPuzzleReport();
+        click("Report");
         await waitFor(() => expect(moves()).toBe("eefe"));
-        await submitPuzzleReport({
-            ...reportContext,
-            viewed_moves: [{ x: 4, y: 4, color: "black" }],
-        });
+        await submitPuzzleReport({ viewed_moves: [{ x: 4, y: 4, color: "black" }] });
     });
 
     test("Report keeps the original play and a later retry separate across a board flip", async () => {
-        data.set("user", { ...TEST_USER, is_moderator: true });
+        data.set("user", MODERATOR);
         await showRealPuzzle();
         act(() => realGoban().click(8, 8));
         const retry = await screen.findByRole("button", { name: "Try again" });
-        openPuzzleReport();
+        click("Report");
         fireEvent.click(retry);
         await play(4, 4);
-        await submitPuzzleReport({
-            ...reportContext,
-            viewed_moves: [{ x: 8, y: 8, color: "black" }],
-        });
+        await submitPuzzleReport({ viewed_moves: [{ x: 8, y: 8, color: "black" }] });
 
-        openPuzzleReport();
-        fireEvent.click(screen.getByRole("switch", { name: "Debug" }));
-        fireEvent.click(screen.getByRole("switch", { name: "Flip horizontally" }));
+        click("Report");
+        flipHorizontally();
         expect(moves()).toBe("eede");
         await submitPuzzleReport({
-            ...reportContext,
             viewed_moves: [
                 { x: 4, y: 4, color: "black" },
                 { x: 5, y: 4, color: "white" },
@@ -2480,17 +1825,17 @@ describe("with the goban engine", () => {
     test("Report keeps off-tree Explore moves and their actual colors after edits and retry", async () => {
         await showRealPuzzle();
         act(() => realGoban().click(6, 6));
-        fireEvent.click(await screen.findByRole("button", { name: "Explore answer" }));
+        await settle();
+        click("Explore answer");
         act(() => {
             realGoban().click(7, 7);
             realGoban().engine.editPlace(7, 6, 2);
         });
-        openPuzzleReport();
+        click("Report");
         realGoban().engine.cur_move.player = 1;
         fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
         expect(moves()).toBe("");
         await submitPuzzleReport({
-            ...reportContext,
             viewed_moves: [
                 { x: 6, y: 6, color: "black" },
                 { x: 7, y: 7, color: "white" },
@@ -2503,19 +1848,22 @@ describe("with the goban engine", () => {
         await showRealPuzzle();
         await play(4, 4);
         expect(moves()).toBe("eefe");
+        // The left arrow takes back the solver's move with the reply to it.
+        fireEvent.keyDown(document.body, { keyCode: 37 });
+        expect(moves()).toBe("");
+
+        await play(4, 4);
         await play(0, 0);
         expect(moves()).toBe("eefeaaba");
-        expect(await screen.findByText("Incorrect")).toBeInTheDocument();
+        expect(screen.getByText("Incorrect")).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-
+        click("Try again");
         expect(moves()).toBe("eefe");
         expect(statusText()).toBe("Keep going!");
         expect(enabledNextButtons()).toHaveLength(0);
 
         await play(4, 5);
         expectPracticeSolve();
-        expect(deltas()).toEqual(["\u221250"]);
         expect(mockFinishAttempt).toHaveBeenCalledTimes(1);
         expect(mockPostRetry).toHaveBeenCalledTimes(1);
         expect(mockPostRetry).toHaveBeenCalledWith(
@@ -2523,61 +1871,41 @@ describe("with the goban engine", () => {
         );
     });
 
-    test("Try again after a wrong move with no reply goes back to just before it", async () => {
-        await showRealPuzzle();
-        await play(4, 4);
-        await play(8, 8);
-        expect(moves()).toBe("eefeii");
-        await screen.findByText("Incorrect");
-
-        fireEvent.click(await screen.findByRole("button", { name: /Try again/ }));
-
-        expect(moves()).toBe("eefe");
-    });
-
-    test("the left arrow takes back the solver's move with the reply to it", async () => {
-        await showRealPuzzle();
-        await play(4, 4);
-        expect(moves()).toBe("eefe");
-
-        act(() => {
-            fireEvent.keyDown(document.body, { keyCode: 37 });
-        });
-
-        expect(moves()).toBe("");
-    });
-
     test("Try again while exploring leaves explore mode, then goes back to just before the wrong move", async () => {
         await showRealPuzzle();
         await play(4, 4);
-        await play(0, 0);
-        await screen.findByText("\u221250");
-        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+        await play(8, 8);
+        click("Explore answer");
         await play(2, 0);
-        expect(moves()).toBe("eefeaabaca");
+        expect(moves()).toBe("eefeiica");
+        analysis(8, 8);
+        expect(realGoban().shownArea).toEqual(WHOLE_BOARD);
 
-        fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+        click("Try again");
 
         expect(aiMessages()).toContain("ai-analyze-unsubscribe");
-        expect(screen.queryByRole("button", { name: "Stop exploring" })).not.toBeInTheDocument();
+        expect(queryButton("Stop exploring")).not.toBeInTheDocument();
         expect(moves()).toBe("eefe");
         expect(realGoban().mode).toBe("puzzle");
+        expect(realGoban().shownArea).toEqual(BOUNDS);
     });
 
     test("a move added in explore mode is not a reply after leaving it", async () => {
         await showRealPuzzle();
         await play(6, 6);
-        await screen.findByText("\u221250");
         expect(moves()).toBe("gg");
 
-        fireEvent.click(screen.getByRole("button", { name: "Explore answer" }));
+        click("Explore answer");
         await play(7, 7);
         expect(moves()).toBe("gghh");
-        fireEvent.click(screen.getByRole("button", { name: "Stop exploring" }));
+        analysis(8, 8);
+        click("Stop exploring");
         expect(moves()).toBe("gg");
-        expect(screen.getByText("Incorrect")).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+        expect(realGoban().shownArea).toEqual(WHOLE_BOARD);
+        // A click on the banner tries again too.
+        click("Incorrect");
         expect(moves()).toBe("");
+        expect(realGoban().shownArea).toEqual(BOUNDS);
 
         await play(6, 6);
 

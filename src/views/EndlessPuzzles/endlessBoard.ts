@@ -157,7 +157,7 @@ export function gobanConfig(
     board: EndlessBoard,
     board_div: HTMLDivElement,
     move_tree_container: HTMLElement | undefined,
-    zoomedOut = false,
+    zoomedOut: boolean,
 ): GobanRendererConfig {
     const puzzle = dup(board.puzzle);
     return {

@@ -18,7 +18,7 @@
 import * as React from "react";
 import { GobanBounds, GobanRenderer, MoveTree } from "goban";
 import { Feedback } from "./EndlessPuzzleResult";
-import { ExploreAnalysis, ExploreState } from "./ExploreAnalysis";
+import { ExploreAnalysis, ExploreStatus } from "./ExploreAnalysis";
 
 /** Explore mode: the board is in analyze mode with the AI analysis on it. */
 export interface Exploring {
@@ -35,7 +35,7 @@ export interface Exploring {
 export function useExploreMode() {
     const ref = React.useRef<Exploring | null>(null);
     const [exploring, setExploring] = React.useState(false);
-    const [state, setState] = React.useState<ExploreState>({ status: "analyzing" });
+    const [status, setStatus] = React.useState<ExploreStatus>("analyzing");
 
     /**
      * Starts the AI analysis on `goban`, which is already in analyze mode. `bounds` is the
@@ -52,7 +52,7 @@ export function useExploreMode() {
             onZoomOut: () => void,
         ) => {
             ref.current = {
-                analysis: new ExploreAnalysis(goban, channelKey, bounds, setState, onZoomOut),
+                analysis: new ExploreAnalysis(goban, channelKey, bounds, setStatus, onZoomOut),
                 from,
                 feedback,
             };
@@ -68,5 +68,5 @@ export function useExploreMode() {
         setExploring(false);
     }, []);
 
-    return { ref, exploring, state, start, stop };
+    return { ref, exploring, status, start, stop };
 }

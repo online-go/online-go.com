@@ -52,7 +52,7 @@ const mockGoban = () =>
 let requested: string[];
 let replies: Array<{ resolve: (value: unknown) => void; reject: (error: Error) => void }>;
 let goban: ReturnType<typeof mockGoban>;
-let onState: jest.Mock;
+let onStatus: jest.Mock;
 let analysis: ExploreAnalysis;
 let channel_id: string;
 
@@ -67,8 +67,8 @@ beforeEach(() => {
         return new Promise((resolve, reject) => replies.push({ resolve, reject }));
     });
     goban = mockGoban();
-    onState = jest.fn();
-    analysis = new ExploreAnalysis(goban as unknown as GobanRenderer, "key", undefined, onState);
+    onStatus = jest.fn();
+    analysis = new ExploreAnalysis(goban as unknown as GobanRenderer, "key", undefined, onStatus);
     channel_id = socket.send.mock.calls[0][1].channel_id;
 });
 
@@ -79,7 +79,7 @@ afterEach(() => {
 });
 
 const settle = () => jest.advanceTimersByTimeAsync(1000);
-const status = () => onState.mock.lastCall[0].status;
+const status = () => onStatus.mock.lastCall[0];
 
 async function goTo(id: number) {
     goban.engine.cur_move = position(id);
@@ -167,11 +167,11 @@ test("a reconnect asks again for a position whose request was lost or refused", 
 
 test("stop unsubscribes and reports nothing more", async () => {
     analysis.stop();
-    onState.mockClear();
+    onStatus.mockClear();
     expect(socket.send).toHaveBeenLastCalledWith("ai-analyze-unsubscribe", { channel_id });
     expect([...socket.eventNames(), ...goban.eventNames()]).toEqual([]);
 
     replies[0].resolve(null);
     await settle();
-    expect(onState).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalled();
 });
