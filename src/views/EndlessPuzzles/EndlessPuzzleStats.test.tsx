@@ -17,65 +17,60 @@
 
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import {
-    BONUS_KINDS,
-    bonusExplanation,
-    bonusLabel,
-    EndlessBonus,
-    EndlessStats,
-} from "@/lib/endless_puzzles";
+import { BONUS_KINDS, bonusExplanation, bonusLabel, EndlessPoints } from "@/lib/endless_puzzles";
 import * as preferences from "@/lib/preferences";
-import { EndlessPuzzleStats, EndlessStatsChange } from "./EndlessPuzzleStats";
+import { EndlessPuzzleStats } from "./EndlessPuzzleStats";
 import { ANIMATION_MS, APPEAR_MS, COUNT_MS } from "./useChangeAnimation";
-import { playerStatsReducer } from "./usePlayerStats";
+import { usePlayerStats } from "./usePlayerStats";
 
-const BEFORE: EndlessStats = { points: 1284, run: 4 };
-const AFTER: EndlessStats = { points: 1305, run: 5 };
+const POINTS_BEFORE = 1284;
+const NO_POINTS: EndlessPoints = {
+    base: 0,
+    run_bonus: 0,
+    speed_bonus: 0,
+    best_run_bonus: 0,
+    calibration_bonus: 0,
+    daily_bonus: 0,
+    total: 0,
+};
 
-function show(stats: EndlessStats, rating: number, change: EndlessStatsChange | null) {
-    return <EndlessPuzzleStats stats={stats} rating={rating} deviation={60} change={change} />;
+let player: ReturnType<typeof usePlayerStats>;
+
+/** Shows the player's stats as the page does. A new `panel` mounts the stats again. */
+function Player({ panel = 1 }: { panel?: number }) {
+    player = usePlayerStats();
+    const { rating, stats, change } = player;
+    return rating && stats && <EndlessPuzzleStats key={panel} {...rating} {...{ stats, change }} />;
 }
 
-/** The change of a result that came now. */
-function changeOf(
-    points: number,
-    rating: number,
-    runBefore: number,
-    extra: { multiplier?: number; bonuses?: EndlessBonus[] } = {},
-): EndlessStatsChange {
-    const at = performance.now();
-    return {
-        points: {
-            earned: points,
-            counting: points,
-            startedAt: at,
-            bonuses: (extra.bonuses ?? []).map((bonus) => ({ ...bonus, at })),
-        },
-        rating,
-        runBefore,
-        multiplier: extra.multiplier ?? null,
-        startedAt: at,
-    };
+function start({ run = 4, rating = 1500, deviation = 60 } = {}) {
+    const view = render(<Player />);
+    const stats = { points: POINTS_BEFORE, run };
+    act(() => player.setFromPuzzle({ rating, deviation, stats }));
+    return view;
 }
 
-function bonuses() {
-    return screen.queryAllByRole("listitem").map((item) => ({
-        text: item.textContent,
-        appearing: item.classList.contains("appearing"),
-    }));
+function finish(run: number, rating_after: number, parts: Partial<EndlessPoints>) {
+    const total = Object.values(parts).reduce((sum, points) => sum + points, 0);
+    act(() =>
+        player.setFromResult({
+            outcome: run > 0 ? "solved" : "failed",
+            rating_before: 1500,
+            rating_after,
+            points: { ...NO_POINTS, ...parts, total },
+            stats: { points: POINTS_BEFORE + total, run },
+        }),
+    );
 }
 
-function row() {
-    const el = document.querySelector(".EndlessPuzzleStats") as HTMLElement;
-    return {
-        points: el.querySelector(".points")?.firstChild?.textContent,
-        rating: el.querySelector(".rating")?.lastChild?.textContent,
-        deltas: Array.from(el.querySelectorAll(".delta")).map((d) => ({
-            text: d.textContent,
-            className: d.className,
-        })),
-        streak: el.querySelector(".streak"),
-    };
+function giveStars() {
+    const { points, run } = player.stats!;
+    act(() =>
+        player.addBonus({
+            points: { stars_bonus: 5, total: 5 },
+            stats: { points: points + 5, run },
+        }),
+    );
 }
 
 function advance(ms: number) {
@@ -84,242 +79,177 @@ function advance(ms: number) {
     });
 }
 
+const statsToggle = () => document.querySelector(".EndlessPuzzleStats") as HTMLElement;
+const streak = () => statsToggle().querySelector(".streak");
+
+/** All that the stats show. "appearing" is in the class of what plays its entrance. */
+function shown() {
+    const text = (element: Element) => [element.textContent, element.className].join(" ").trim();
+    const row = statsToggle();
+    return {
+        points: row.querySelector(".points")?.firstChild?.textContent,
+        rating: row.querySelector(".rating")?.lastChild?.textContent,
+        streak: streak()?.textContent,
+        deltas: Array.from(row.querySelectorAll(".delta")).map(text),
+        bonuses: screen.queryAllByRole("listitem").map(text),
+    };
+}
+
+const matchMedia = window.matchMedia;
+
 beforeEach(() => {
     jest.useFakeTimers();
 });
 
 afterEach(() => {
+    cleanup();
+    advance(1);
+    preferences.set("endless-puzzles.stats-expanded", false);
+    window.matchMedia = matchMedia;
     jest.useRealTimers();
 });
 
-test("the change appears first, then the numbers count, and the change stays after", () => {
-    const { rerender } = render(show(BEFORE, 1500, null));
-    expect(row().deltas).toEqual([]);
+test("the changes appear, then the numbers count, and a panel that mounts again shows the end", () => {
+    const { rerender } = start();
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    const before = { points: "1,284", rating: "1500", streak: "4" };
+    expect(shown()).toEqual({ ...before, deltas: [], bonuses: [] });
 
-    const change = changeOf(21, 12, 4);
-    rerender(show(AFTER, 1512, change));
-
-    expect(row().points).toBe("1,284");
-    expect(row().rating).toBe("1500");
-    expect(row().deltas).toEqual([
-        { text: "+21", className: "delta up appearing" },
-        { text: "+12", className: "delta up appearing" },
-    ]);
-    expect(row().streak).toHaveTextContent("4");
+    finish(5, 1512, { run_bonus: 30, speed_bonus: 8 });
+    expect(screen.getByRole("status")).toBe(status);
+    expect(shown()).toEqual({
+        ...before,
+        deltas: ["+38 delta up appearing", "+12 delta up appearing"],
+        bonuses: ["Streak +30 appearing", "Speed +8 appearing"],
+    });
 
     advance(APPEAR_MS + COUNT_MS / 2);
-    const counting = Number(row().rating);
-    expect(counting).toBeGreaterThan(1500);
-    expect(counting).toBeLessThan(1512);
-    expect(row().streak).toHaveTextContent("5");
+    expect(Number(shown().rating)).toBeGreaterThan(1500);
+    expect(Number(shown().rating)).toBeLessThan(1512);
+    expect(streak()).toHaveTextContent(/^5×6$/);
+    expect(streak()).toHaveAccessibleName("5 solves in a row, 6 bonus points for each");
 
+    const end = {
+        points: "1,322",
+        rating: "1512",
+        streak: "5×6",
+        deltas: ["+38 delta up", "+12 delta up"],
+        bonuses: ["Streak +30", "Speed +8"],
+    };
     advance(COUNT_MS);
-    expect(row().points).toBe("1,305");
-    expect(row().rating).toBe("1512");
-    expect(row().deltas).toEqual([
-        { text: "+21", className: "delta up" },
-        { text: "+12", className: "delta up" },
-    ]);
-    expect(row().streak).toHaveTextContent("5");
-});
-
-test("a panel that mounts again after the animation shows the end, with no new count", () => {
-    const change = changeOf(21, 12, 4);
-    const { unmount } = render(show(AFTER, 1512, change));
-    advance(APPEAR_MS + COUNT_MS + 100);
-    unmount();
-
-    render(show(AFTER, 1512, change));
-
-    expect(row().rating).toBe("1512");
-    expect(row().deltas.map((d) => d.className)).toEqual(["delta up", "delta up"]);
+    expect(shown()).toEqual(end);
+    rerender(<Player panel={2} />);
+    expect(shown()).toEqual(end);
 });
 
 test("a miss shows the rating going down, and the run goes away when the count starts", () => {
-    const change = changeOf(0, -12, 4);
-    render(show({ ...BEFORE, run: 0 }, 1488, change));
+    start();
+    finish(0, 1488, {});
 
-    expect(row().deltas).toEqual([{ text: "−12", className: "delta down appearing" }]);
-    expect(row().streak).toHaveTextContent("4");
-    expect(row().streak).not.toHaveClass("leaving");
+    expect(shown().deltas).toEqual(["−12 delta down appearing"]);
+    expect(streak()).toHaveTextContent("4");
+    expect(streak()).not.toHaveClass("leaving");
 
     advance(APPEAR_MS + 10);
-    expect(row().streak).toHaveClass("leaving");
+    expect(streak()).toHaveClass("leaving");
 
     advance(COUNT_MS);
-    expect(row().streak).toBeNull();
-    expect(row().rating).toBe("1488");
+    expect(streak()).toBeNull();
+    expect(shown().rating).toBe("1488");
 });
 
 test("the first solve of a run shows the flame when the count starts", () => {
-    const change = changeOf(15, 12, 0);
-    render(show({ ...AFTER, run: 1 }, 1512, change));
-
-    expect(row().streak).toBeNull();
-
-    advance(APPEAR_MS + 10);
-    expect(row().streak).toHaveTextContent("1");
-    expect(row().streak).toHaveClass("appearing");
-    expect(row().streak?.querySelector(".fa-fire")).not.toBeNull();
-});
-
-test("the bonuses come with the change in the points, and the multiplier with the new run", () => {
-    const list: EndlessBonus[] = [
-        { kind: "run_bonus", points: 30 },
-        { kind: "speed_bonus", points: 8 },
-    ];
-    const { rerender } = render(show(BEFORE, 1500, null));
-    const status = screen.getByRole("status");
-    expect(status).toBeEmptyDOMElement();
-    const change = changeOf(53, 12, 4, { multiplier: 6, bonuses: list });
-    rerender(show(AFTER, 1512, change));
-
-    expect(screen.getByRole("status")).toBe(status);
-    expect(bonuses()).toEqual([
-        { text: "Streak +30", appearing: true },
-        { text: "Speed +8", appearing: true },
-    ]);
-    expect(row().streak).toHaveTextContent(/^4$/);
+    start({ run: 0 });
+    finish(1, 1512, { base: 15 });
+    expect(streak()).toBeNull();
 
     advance(APPEAR_MS + 10);
-    expect(bonuses().some((bonus) => bonus.appearing)).toBe(false);
-    expect(row().streak).toHaveTextContent(/^5×6$/);
-    expect(row().streak).toHaveAccessibleName("5 solves in a row, 6 bonus points for each");
-
-    // A bonus after that counts up the points, not the rating, and only it appears.
-    advance(COUNT_MS);
-    const later = performance.now();
-    const points = {
-        earned: 58,
-        counting: 5,
-        startedAt: later,
-        bonuses: [...change.points.bonuses, { kind: "stars_bonus" as const, points: 5, at: later }],
-    };
-    rerender(show({ ...AFTER, points: 1310 }, 1512, { ...change, points }));
-    expect(row().points).toBe("1,305");
-    expect(row().rating).toBe("1512");
-    expect(row().streak).toHaveTextContent(/^5×6$/);
-    expect(row().deltas).toEqual([
-        { text: "+58", className: "delta up appearing" },
-        { text: "+12", className: "delta up" },
-    ]);
-    expect(bonuses().map((bonus) => bonus.appearing)).toEqual([false, false, true]);
-
-    advance(APPEAR_MS + COUNT_MS + 10);
-    expect(row().points).toBe("1,310");
-    expect(bonuses().map((bonus) => bonus.text)).toEqual([
-        "Streak +30",
-        "Speed +8",
-        "Puzzle rated +5",
-    ]);
+    expect(streak()).toHaveTextContent(/^1$/);
+    expect(streak()).toHaveClass("appearing");
+    expect(streak()?.querySelector(".fa-fire")).not.toBeNull();
 });
 
-/** Shows a solve, then stars that come `wait` ms after it, as the page does. */
-function solveThenStars(wait: number) {
-    const change = changeOf(21, 12, 4, { bonuses: [{ kind: "run_bonus", points: 6 }] });
-    const solved = { rating: { rating: 1512, deviation: 60 }, stats: AFTER, change };
-    const { rerender } = render(show(AFTER, 1512, change));
-    advance(wait);
-    const before = { ...row(), items: screen.getAllByRole("listitem") };
-    const rated = playerStatsReducer(solved, {
-        type: "bonus",
-        at: performance.now(),
-        response: {
-            points: { stars_bonus: 5, total: 5 },
-            stats: { ...AFTER, points: AFTER.points + 5 },
-        },
-    });
-    rerender(show(rated.stats!, 1512, rated.change));
-    return before;
-}
+test.each([
+    { wait: 600, pointsAppear: " appearing" },
+    { wait: 1000, pointsAppear: "" },
+    { wait: 1450, pointsAppear: "" },
+    { wait: ANIMATION_MS + 10, pointsAppear: " appearing" },
+])(
+    "stars $wait ms after the result appear for their own time, and nothing else starts again",
+    ({ wait, pointsAppear }) => {
+        const numbers = () =>
+            [shown().points, shown().rating].map((text) => Number(text?.replace(",", "")));
+        start();
+        finish(5, 1512, { base: 15, run_bonus: 30 });
+        advance(wait);
+        const { rating, streak } = shown();
+        let last = numbers();
+        const [firstItem] = screen.getAllByRole("listitem");
+        giveStars();
 
-const shownNumber = (text: string | null | undefined) => Number(text?.replace(",", ""));
+        const resultAppears = wait < APPEAR_MS ? " appearing" : "";
+        expect(shown()).toMatchObject({
+            rating,
+            streak,
+            deltas: [`+50 delta up${pointsAppear}`, `+12 delta up${resultAppears}`],
+            bonuses: [
+                `Solution +15${resultAppears}`,
+                `Streak +30${resultAppears}`,
+                "Puzzle rated +5 appearing",
+            ],
+        });
+        expect(screen.getAllByRole("listitem")[0]).toBe(firstItem);
+        if (wait > ANIMATION_MS) {
+            expect(numbers()).toEqual(last);
+        }
 
-test.each([600, 1000, 1450])(
-    "stars %i ms after the result appear for their own time, and nothing else starts again",
-    (wait) => {
-        const before = solveThenStars(wait);
-
-        expect(bonuses()).toEqual([
-            { text: "Streak +6", appearing: wait < APPEAR_MS },
-            { text: "Puzzle rated +5", appearing: true },
-        ]);
-        expect(screen.getAllByRole("listitem")[0]).toBe(before.items[0]);
-        expect(row().rating).toBe(before.rating);
-
-        let points = shownNumber(before.points);
-        let rating = shownNumber(before.rating);
         for (let waited = 0; waited < APPEAR_MS - 50; waited += 50) {
-            expect(bonuses()[1].appearing).toBe(true);
-            expect(shownNumber(row().points)).toBeGreaterThanOrEqual(points);
-            expect(shownNumber(row().rating)).toBeGreaterThanOrEqual(rating);
-            points = shownNumber(row().points);
-            rating = shownNumber(row().rating);
+            const [points, rating] = numbers();
+            expect(points).toBeGreaterThanOrEqual(last[0]);
+            expect(rating).toBeGreaterThanOrEqual(last[1]);
+            expect(shown().bonuses[2]).toBe("Puzzle rated +5 appearing");
+            last = [points, rating];
             advance(50);
         }
-        expect(bonuses().map((bonus) => bonus.appearing)).toEqual([false, true]);
+        const bonuses = ["Solution +15", "Streak +30", "Puzzle rated +5"];
+        expect(shown().bonuses).toEqual([...bonuses.slice(0, 2), "Puzzle rated +5 appearing"]);
 
         advance(100);
-        expect(bonuses().map((bonus) => bonus.appearing)).toEqual([false, false]);
+        expect(shown().bonuses).toEqual(bonuses);
         advance(ANIMATION_MS);
-        expect(row().points).toBe("1,310");
-        expect(row().rating).toBe("1512");
-        expect(row().deltas).toEqual([
-            { text: "+26", className: "delta up" },
-            { text: "+12", className: "delta up" },
-        ]);
+        expect(shown()).toMatchObject({
+            points: "1,334",
+            rating: "1512",
+            deltas: ["+50 delta up", "+12 delta up"],
+        });
     },
 );
 
 test("with reduced motion the new numbers, the bonuses and the multiplier show at once", () => {
-    const matchMedia = window.matchMedia;
     window.matchMedia = ((query: string) => ({
         matches: query === "(prefers-reduced-motion: reduce)",
     })) as typeof window.matchMedia;
-    try {
-        solveThenStars(1000);
-        expect(bonuses().map((bonus) => bonus.appearing)).toEqual([false, false]);
-        expect(row().points).toBe("1,310");
-        cleanup();
+    start();
+    finish(5, 1512, { run_bonus: 30 });
+    const result = { rating: "1512", streak: "5×6" };
+    expect(shown()).toEqual({
+        ...result,
+        points: "1,314",
+        deltas: ["+30 delta up", "+12 delta up"],
+        bonuses: ["Streak +30"],
+    });
 
-        const list: EndlessBonus[] = [{ kind: "run_bonus", points: 30 }];
-        render(show(AFTER, 1512, changeOf(45, 12, 4, { multiplier: 6, bonuses: list })));
-    } finally {
-        // The stats read the query while they render.
-        window.matchMedia = matchMedia;
-    }
-
-    expect(row().points).toBe("1,305");
-    expect(row().streak).toHaveTextContent(/^5×6$/);
-    expect(bonuses()).toEqual([{ text: "Streak +30", appearing: false }]);
-    expect(row().deltas.map((d) => d.className)).toEqual(["delta up", "delta up"]);
+    giveStars();
+    expect(shown()).toEqual({
+        ...result,
+        points: "1,319",
+        deltas: ["+35 delta up", "+12 delta up"],
+        bonuses: ["Streak +30", "Puzzle rated +5"],
+    });
 });
 
-test("collapsed, the rating has the chart icon; expanded, it is labeled Puzzle Rating", () => {
-    const { container } = render(
-        <EndlessPuzzleStats stats={BEFORE} rating={1499.75} deviation={60.375} change={null} />,
-    );
-    const button = container.querySelector(".EndlessPuzzleStats") as HTMLElement;
-    const collapsed = container.querySelector(".rating") as HTMLElement;
-    expect(collapsed.querySelector(".fa-line-chart")).not.toBeNull();
-    expect(collapsed.title).toBe("Puzzle Rating");
-    expect(collapsed).toHaveTextContent(/^1500$/);
-
-    act(() => button.click());
-    expect(button).toHaveTextContent("1500 ± 60");
-    expect(container.querySelector(".fa-line-chart")).toBeNull();
-    expect(Array.from(container.querySelectorAll(".label")).map((l) => l.textContent)).toContain(
-        "Puzzle Rating",
-    );
-});
-
-describe("the points breakdown", () => {
-    const SOLVE: EndlessBonus[] = [
-        { kind: "base", points: 19 },
-        { kind: "speed_bonus", points: 14 },
-        { kind: "calibration_bonus", points: 20 },
-    ];
-
+describe("the two modes and the points breakdown", () => {
     beforeEach(() => {
         window.ResizeObserver = class {
             observe() {}
@@ -328,31 +258,55 @@ describe("the points breakdown", () => {
         };
     });
 
-    afterEach(() => {
-        cleanup();
-        advance(1);
-        preferences.set("endless-puzzles.stats-expanded", false);
-    });
-
     const trigger = () => screen.getByRole("button", { name: "Show points breakdown" });
     const dialog = () => screen.queryByRole("dialog", { name: "Points for this puzzle" });
-    const statsToggle = () => document.querySelector(".EndlessPuzzleStats") as HTMLElement;
     const breakdownRows = () => within(dialog()!).getAllByRole("listitem");
     const total = () => dialog()!.querySelector(".total")?.textContent;
+    const texts = (elements: HTMLElement[]) => elements.map((element) => element.textContent);
 
     function openBreakdown() {
-        const change = changeOf(53, 12, 4, { bonuses: SOLVE });
-        const view = render(show(AFTER, 1512, change));
+        const view = start();
+        finish(5, 1512, { base: 19, speed_bonus: 14, calibration_bonus: 20 });
         fireEvent.click(trigger());
-        return { ...view, change };
+        return view;
     }
 
-    test("lists every kind in order, with its points, its explanation as title, and the total", () => {
+    /** Presses Escape on the element with the focus. Returns whether the page's shortcuts see it. */
+    function escapeReachesPage(): boolean {
+        const pageShortcut = jest.fn();
+        document.addEventListener("keydown", pageShortcut);
+        fireEvent.keyDown(document.activeElement!, { key: "Escape", keyCode: 27 });
+        document.removeEventListener("keydown", pageShortcut);
+        return pageShortcut.mock.calls.length > 0;
+    }
+
+    test("collapsed, the rating has the chart icon; expanded, it is labeled Puzzle Rating", () => {
+        start({ run: 0, rating: 1499.75, deviation: 60.375 });
+        const collapsed = statsToggle().querySelector(".rating") as HTMLElement;
+        expect(collapsed.querySelector(".fa-line-chart")).not.toBeNull();
+        expect(collapsed.title).toBe("Puzzle Rating");
+        expect(collapsed).toHaveTextContent(/^1500$/);
+
+        fireEvent.click(statsToggle());
+        expect(texts(Array.from(statsToggle().querySelectorAll(".value")))).toEqual([
+            "1,284",
+            "1500 ± 60",
+            "0",
+        ]);
+        expect(statsToggle().querySelector(".fa-line-chart")).toBeNull();
+        expect(texts(Array.from(statsToggle().querySelectorAll(".label")))).toEqual([
+            "Points",
+            "Puzzle Rating",
+            "Streak",
+        ]);
+    });
+
+    test("lists every kind with its points and explanation, and shows points that come later", () => {
         openBreakdown();
 
         expect(dialog()).toHaveFocus();
         expect(trigger()).toHaveAttribute("aria-expanded", "true");
-        expect(breakdownRows().map((item) => item.textContent)).toEqual([
+        expect(texts(breakdownRows())).toEqual([
             "Solution +19",
             "Streak 0",
             "Speed +14",
@@ -362,17 +316,19 @@ describe("the points breakdown", () => {
             "Retry 0",
             "Puzzle rated 0",
         ]);
-        expect(breakdownRows().map((item) => item.title)).toEqual(
-            BONUS_KINDS.map(bonusExplanation),
-        );
         for (const [i, item] of breakdownRows().entries()) {
-            expect(item).toHaveAccessibleDescription(bonusExplanation(BONUS_KINDS[i]));
+            expect(item.title).toBe(bonusExplanation(BONUS_KINDS[i]));
+            expect(item).toHaveAccessibleDescription(item.title);
         }
         expect(total()).toBe("Total +53");
-        // The line on the page still has only what was earned.
+        // The line on the page has only what was earned.
         expect(screen.getByRole("status")).toHaveTextContent(
             /^Solution \+19Speed \+14Calibration \+20$/,
         );
+
+        giveStars();
+        expect(breakdownRows().pop()).toHaveTextContent("Puzzle rated +5");
+        expect(total()).toBe("Total +58");
     });
 
     test("the help button opens a modal with every explanation in place of the popover", () => {
@@ -382,96 +338,51 @@ describe("the points breakdown", () => {
 
         expect(dialog()).toBeNull();
         const help = screen.getByRole("dialog", { name: "How points are earned" });
-        expect(
-            within(help)
-                .getAllByRole("term")
-                .map((e) => e.textContent),
-        ).toEqual(BONUS_KINDS.map(bonusLabel));
-        expect(
-            within(help)
-                .getAllByRole("definition")
-                .map((e) => e.textContent),
-        ).toEqual(BONUS_KINDS.map(bonusExplanation));
+        expect(texts(within(help).getAllByRole("term"))).toEqual(BONUS_KINDS.map(bonusLabel));
+        expect(texts(within(help).getAllByRole("definition"))).toEqual(
+            BONUS_KINDS.map(bonusExplanation),
+        );
         expect(within(help).getByRole("button", { name: "Close" })).toHaveFocus();
 
-        // Escape closes it, does not reach the page, and puts the focus back on the line.
-        const pageShortcut = jest.fn();
-        document.addEventListener("keydown", pageShortcut);
-        fireEvent.keyDown(document.activeElement!, { key: "Escape", keyCode: 27 });
-        document.removeEventListener("keydown", pageShortcut);
+        expect(escapeReachesPage()).toBe(false);
         expect(help).not.toBeInTheDocument();
         expect(document.querySelector(".Modal-backdrop")).toBeNull();
-        expect(pageShortcut).not.toHaveBeenCalled();
         expect(trigger()).toHaveFocus();
     });
 
-    test("points that come while it is open show in it", () => {
-        const { rerender, change } = openBreakdown();
-        const points = {
-            ...change.points,
-            earned: 58,
-            counting: 5,
-            bonuses: [
-                ...change.points.bonuses,
-                { kind: "stars_bonus" as const, points: 5, at: performance.now() },
-            ],
-        };
-        rerender(show(AFTER, 1512, { ...change, points }));
-
-        expect(breakdownRows().pop()).toHaveTextContent("Puzzle rated +5");
-        expect(total()).toBe("Total +58");
-    });
-
-    test("Escape closes it, with the focus back on the line, and does not reach the page", () => {
+    test.each<[string, () => unknown, () => HTMLElement]>([
+        ["Escape", () => expect(escapeReachesPage()).toBe(false), trigger],
+        [
+            "a click outside",
+            () => fireEvent.click(document.querySelector(".popover-backdrop")!),
+            trigger,
+        ],
+        ["focus that moves to the page", () => act(() => statsToggle().focus()), statsToggle],
+        ["a new window size", () => fireEvent(window, new Event("resize")), trigger],
+    ])("%s closes it, and it opens again", (_what, close, focused) => {
         openBreakdown();
-        const pageShortcut = jest.fn();
-        document.addEventListener("keydown", pageShortcut);
-        try {
-            fireEvent.keyDown(dialog()!, { key: "Escape" });
-            expect(dialog()).toBeNull();
-            expect(trigger()).toHaveFocus();
-            expect(trigger()).toHaveAttribute("aria-expanded", "false");
-            expect(pageShortcut).not.toHaveBeenCalled();
-
-            fireEvent.keyDown(trigger(), { key: "Escape" });
-            expect(pageShortcut).toHaveBeenCalledTimes(1);
-        } finally {
-            document.removeEventListener("keydown", pageShortcut);
-        }
-    });
-
-    test("a click outside closes it, and it opens again", () => {
-        openBreakdown();
-        fireEvent.click(document.querySelector(".popover-backdrop")!);
+        close();
         expect(dialog()).toBeNull();
+        expect(trigger()).toHaveAttribute("aria-expanded", "false");
+        expect(focused()).toHaveFocus();
+        expect(escapeReachesPage()).toBe(true);
         advance(1);
 
         fireEvent.click(trigger());
         expect(dialog()).not.toBeNull();
     });
 
-    test("it closes when the focus moves to the page, and when the window changes size", () => {
-        openBreakdown();
-        act(() => statsToggle().focus());
-        expect(dialog()).toBeNull();
-        expect(statsToggle()).toHaveFocus();
-        advance(1);
-
-        fireEvent.click(trigger());
-        fireEvent(window, new Event("resize"));
-        expect(dialog()).toBeNull();
-    });
-
     test("the next puzzle and an unmount close it", () => {
-        const { rerender, unmount, change } = openBreakdown();
-        rerender(show(AFTER, 1512, null));
+        const { unmount } = openBreakdown();
+        act(() => player.clearChange());
         expect(document.querySelector(".popover-container, .popover-backdrop")).toBeNull();
         expect(screen.queryByRole("button", { name: "Show points breakdown" })).toBeNull();
         advance(1);
 
-        rerender(show(AFTER, 1512, change));
+        finish(6, 1512, { base: 19 });
         expect(dialog()).toBeNull();
         fireEvent.click(trigger());
+        expect(dialog()).not.toBeNull();
         unmount();
         expect(document.querySelector(".popover-container, .popover-backdrop")).toBeNull();
     });
@@ -479,7 +390,7 @@ describe("the points breakdown", () => {
     test("it and the stats row open apart from each other, in both modes", () => {
         openBreakdown();
         expect(statsToggle()).toHaveAttribute("aria-expanded", "false");
-        fireEvent.keyDown(dialog()!, { key: "Escape" });
+        escapeReachesPage();
 
         fireEvent.click(statsToggle());
         expect(statsToggle()).toHaveAttribute("aria-expanded", "true");

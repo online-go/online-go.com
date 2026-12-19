@@ -66,10 +66,6 @@
         font-size: 1.2rem;
         opacity: 0.7;
 
-        &:before {
-            display: none;
-        }
-
         &:hover,
         &:focus-visible {
             filter: none;

@@ -16,18 +16,19 @@
  */
 
 import * as React from "react";
-import { BONUS_KINDS, bonusExplanation, bonusLabel, EndlessBonus } from "@/lib/endless_puzzles";
+import { BONUS_KINDS, bonusExplanation, bonusLabel } from "@/lib/endless_puzzles";
 import { pgettext } from "@/lib/translate";
+import { pointsHelpTitle } from "./EndlessPuzzlePointsModal";
+import { PointsChange } from "./usePlayerStats";
 import "./EndlessPuzzleBreakdown.css";
 
 interface EndlessPuzzleBreakdownProps {
-    /** The parts that earned points. The others show 0. */
-    bonuses: EndlessBonus[];
-    /** All the points earned on the puzzle shown. */
-    total: number;
+    points: PointsChange;
     /** Called to show how all the points are earned. */
     onHelp: () => void;
 }
+
+const amountText = (amount: number) => (amount > 0 ? `+${amount}` : "0");
 
 /**
  * Every way to earn points on a puzzle, with what this puzzle earned, as the content of a
@@ -35,8 +36,7 @@ interface EndlessPuzzleBreakdownProps {
  * for touch and keyboard.
  */
 export function EndlessPuzzleBreakdown({
-    bonuses,
-    total,
+    points,
     onHelp,
 }: EndlessPuzzleBreakdownProps): React.ReactElement {
     const dialog = React.useRef<HTMLDivElement>(null);
@@ -46,10 +46,7 @@ export function EndlessPuzzleBreakdown({
         dialog.current?.focus({ preventScroll: true });
     }, []);
 
-    const helpLabel = pgettext(
-        "Endless puzzles: button that explains all the ways to earn points",
-        "How points are earned",
-    );
+    const helpLabel = pointsHelpTitle();
 
     return (
         <div
@@ -79,15 +76,15 @@ export function EndlessPuzzleBreakdown({
             </div>
             <ul>
                 {BONUS_KINDS.map((kind) => {
-                    const points = bonuses.find((bonus) => bonus.kind === kind)?.points ?? 0;
+                    const earned = points.bonuses.find((bonus) => bonus.kind === kind)?.points ?? 0;
                     return (
                         <li
                             key={kind}
-                            className={points > 0 ? "earned" : undefined}
+                            className={earned > 0 ? "earned" : undefined}
                             title={bonusExplanation(kind)}
                         >
                             <span>{bonusLabel(kind)}</span>{" "}
-                            <span className="amount">{points > 0 ? `+${points}` : 0}</span>
+                            <span className="amount">{amountText(earned)}</span>
                         </li>
                     );
                 })}
@@ -96,7 +93,7 @@ export function EndlessPuzzleBreakdown({
                 <span>
                     {pgettext("Endless puzzles: all the points this puzzle earned", "Total")}
                 </span>{" "}
-                <span className="amount">{total > 0 ? `+${total}` : 0}</span>
+                <span className="amount">{amountText(points.earned)}</span>
             </div>
         </div>
     );

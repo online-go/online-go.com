@@ -23,16 +23,13 @@ export const APPEAR_MS = 700;
 export const COUNT_MS = 800;
 export const ANIMATION_MS = APPEAR_MS + COUNT_MS;
 
-/**
- * Where a change is in its animation. "appear": the change shows next to the old number.
- * "count": the number counts to the new value. "done": the new value shows, with the change.
- * "idle": there is no change.
- */
-export type ChangeStage = "idle" | "appear" | "count" | "done";
-
 export interface ChangeAnimation {
-    stage: ChangeStage;
-    /** In the "count" stage, how far the count is, eased, from 0 to 1. */
+    /**
+     * "appear": the change shows next to the old number. "count": the number counts to the new
+     * value. "done": the new value shows, with the change if there is one.
+     */
+    stage: "appear" | "count" | "done";
+    /** How far the count is, eased, from 0 to 1. */
     progress: number;
 }
 
@@ -47,7 +44,7 @@ function easeOut(t: number): number {
 /**
  * Steps a change through its animation, from `startedAt` (a `performance.now()` time). The
  * time runs from `startedAt`, so a component that mounts again after the end shows the end.
- * With reduced motion the animation is "done" at once.
+ * With no change (null) or with reduced motion, the animation is "done" at once.
  */
 export function useChangeAnimation(startedAt: number | null): ChangeAnimation {
     const [now, setNow] = React.useState(() => performance.now());
@@ -68,13 +65,7 @@ export function useChangeAnimation(startedAt: number | null): ChangeAnimation {
         return () => cancelAnimationFrame(frame);
     }, [startedAt]);
 
-    if (startedAt === null) {
-        return { stage: "idle", progress: 0 };
-    }
-    if (reducedMotion()) {
-        return { stage: "done", progress: 1 };
-    }
-    const elapsed = now - startedAt;
+    const elapsed = startedAt === null || reducedMotion() ? ANIMATION_MS : now - startedAt;
     if (elapsed < APPEAR_MS) {
         return { stage: "appear", progress: 0 };
     }

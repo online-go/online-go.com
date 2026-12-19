@@ -15,133 +15,102 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { BonusResponse, EndlessStats, ResultResponse } from "@/lib/endless_puzzles";
+import { act, renderHook } from "@testing-library/react";
+import { EndlessStats, ResultResponse } from "@/lib/endless_puzzles";
 import { ANIMATION_MS } from "./useChangeAnimation";
-import {
-    NO_PLAYER_STATS,
-    PlayerStats,
-    PlayerStatsAction,
-    playerStatsReducer,
-} from "./usePlayerStats";
+import { usePlayerStats } from "./usePlayerStats";
 
 const STATS: EndlessStats = { points: 100, run: 4 };
+const MISS: ResultResponse = {
+    outcome: "failed",
+    rating_before: 1500,
+    rating_after: 1488,
+    deviation_after: 60,
+    stats: { ...STATS, run: 0 },
+};
 
-const MISS = {
-    type: "result",
-    at: 1000,
-    response: {
-        outcome: "failed",
-        rating_before: 1500,
-        rating_after: 1488,
-        deviation_after: 60,
-        points: {
-            base: 0,
-            run_bonus: 0,
-            speed_bonus: 0,
-            best_run_bonus: 0,
-            calibration_bonus: 0,
-            daily_bonus: 0,
-            total: 0,
-        },
-        stats: { ...STATS, run: 0 },
-    } satisfies ResultResponse,
-} satisfies PlayerStatsAction;
+let player: { current: ReturnType<typeof usePlayerStats> };
 
-function bonus(
-    kind: "retry_bonus" | "stars_bonus",
-    earned: number,
-    points: number,
-    at: number,
-): PlayerStatsAction {
-    const response: BonusResponse = {
-        points: { [kind]: earned, total: earned },
-        stats: { ...STATS, run: 0, points },
-    };
-    return { type: "bonus", response, at };
+function addBonus(points: { retry_bonus?: number; stars_bonus?: number }, total: number) {
+    const earned = points.retry_bonus ?? points.stars_bonus ?? 0;
+    const stats = { points: total, run: 0 };
+    act(() => player.current.addBonus({ points: { ...points, total: earned }, stats }));
 }
 
-function play(...actions: PlayerStatsAction[]): PlayerStats {
-    const puzzle = { rating: 1500, deviation: 90, stats: STATS };
-    return [{ type: "puzzle", response: puzzle } as const, ...actions].reduce(
-        playerStatsReducer,
-        NO_PLAYER_STATS,
-    );
-}
+/** When the result came, and when its animation ended. */
+let startedAt: number;
+let later: number;
 
-const LATER = MISS.at + ANIMATION_MS;
-
-test("a retry after a miss counts up only the points", () => {
-    const state = play(MISS, bonus("retry_bonus", 10, 110, LATER));
-
-    expect(state.stats).toEqual({ ...STATS, run: 0, points: 110 });
-    expect(state.rating).toEqual({ rating: 1488, deviation: 60 });
-    expect(state.change).toMatchObject({ rating: -12, runBefore: 4, startedAt: MISS.at });
-    expect(state.change?.points).toEqual({
-        earned: 10,
-        counting: 10,
-        startedAt: LATER,
-        bonuses: [{ kind: "retry_bonus", points: 10, at: LATER }],
-    });
+beforeEach(() => {
+    jest.useFakeTimers();
+    player = renderHook(usePlayerStats).result;
+    startedAt = performance.now();
+    act(() => player.current.setFromPuzzle({ rating: 1500, deviation: 90, stats: STATS }));
+    act(() => player.current.setFromResult(MISS));
+    jest.advanceTimersByTime(ANIMATION_MS);
+    later = performance.now();
 });
 
-test("stars after a solve join its base points, each once", () => {
-    const solve: PlayerStatsAction = {
-        type: "result",
-        at: MISS.at,
-        response: {
-            outcome: "solved",
-            rating_before: 1500,
-            rating_after: 1512,
-            points: { ...MISS.response.points, base: 15, total: 15 },
-            stats: { ...STATS, run: 5, points: 115 },
-        },
-    };
-    const stars = bonus("stars_bonus", 5, 120, LATER);
+afterEach(() => {
+    jest.useRealTimers();
+});
 
-    expect(play(solve, stars, stars).change?.points).toEqual({
-        earned: 20,
-        counting: 5,
-        startedAt: LATER,
-        bonuses: [
-            { kind: "base", points: 15, at: MISS.at },
-            { kind: "stars_bonus", points: 5, at: LATER },
-        ],
+test("a retry after a miss counts up only the points", () => {
+    addBonus({ retry_bonus: 10 }, 110);
+
+    expect(player.current).toMatchObject({
+        stats: { points: 110, run: 0 },
+        rating: { rating: 1488, deviation: 60 },
+        change: { rating: -12, runBefore: 4, startedAt },
+    });
+    expect(player.current.change?.points).toEqual({
+        earned: 10,
+        counting: 10,
+        startedAt: later,
+        bonuses: [{ kind: "retry_bonus", points: 10, at: later }],
     });
 });
 
 test("replies to a retry and to stars that cross lose no points and keep the newer total", () => {
-    const state = play(
-        MISS,
-        bonus("stars_bonus", 5, 115, LATER),
-        bonus("retry_bonus", 10, 110, LATER + 100),
-    );
+    addBonus({ stars_bonus: 5 }, 115);
+    jest.advanceTimersByTime(100);
+    addBonus({ retry_bonus: 10 }, 110);
 
-    expect(state.stats?.points).toBe(115);
-    expect(state.change?.points).toMatchObject({ earned: 15, counting: 5, startedAt: LATER });
-    expect(state.change?.points.bonuses.map(({ kind }) => kind)).toEqual([
-        "stars_bonus",
-        "retry_bonus",
-    ]);
+    expect(player.current.stats?.points).toBe(115);
+    expect(player.current.change?.points).toEqual({
+        earned: 15,
+        counting: 5,
+        startedAt: later,
+        bonuses: [
+            { kind: "stars_bonus", points: 5, at: later },
+            { kind: "retry_bonus", points: 10, at: later + 100 },
+        ],
+    });
 });
 
 test("a bonus of 0 or one that came before adds nothing, but its totals count", () => {
-    const first = bonus("stars_bonus", 5, 105, LATER);
-    const shown = play(MISS, first);
+    addBonus({ stars_bonus: 5 }, 105);
+    const { change } = player.current;
 
-    expect(play(MISS, first, first).change).toEqual(shown.change);
-    const changed = play(MISS, first, bonus("stars_bonus", 0, 120, LATER + 100));
-    expect(changed.change).toEqual(shown.change);
-    expect(changed.stats?.points).toBe(120);
+    addBonus({ stars_bonus: 5 }, 105);
+    expect(player.current.change).toEqual(change);
+    addBonus({ stars_bonus: 0 }, 120);
+    expect(player.current.change).toEqual(change);
+    expect(player.current.stats?.points).toBe(120);
 });
 
-test("a casual reply to stars changes nothing", () => {
-    expect(play(MISS, { type: "bonus", response: {}, at: LATER })).toEqual(play(MISS));
+test("casual replies change nothing", () => {
+    const { rating, stats, change } = player.current;
+
+    act(() => player.current.setFromResult({ outcome: "solved", casual: true }));
+    act(() => player.current.addBonus({}));
+    expect(player.current).toMatchObject({ rating, stats, change });
 });
 
 test("the totals of an older request do not replace newer ones", () => {
-    const state = play(MISS, bonus("retry_bonus", 10, 110, LATER), { type: "clear" });
-    const response = { rating: 1488, deviation: 60, stats: { ...STATS, run: 0 } };
-
-    expect(playerStatsReducer(state, { type: "puzzle", response }).stats?.points).toBe(110);
-    expect(playerStatsReducer(state, { type: "totals", stats: STATS }).stats?.points).toBe(110);
+    addBonus({ retry_bonus: 10 }, 110);
+    act(() => player.current.setFromPuzzle({ rating: 1488, deviation: 60, stats: MISS.stats }));
+    expect(player.current.stats?.points).toBe(110);
+    act(() => player.current.setTotals(STATS));
+    expect(player.current.stats?.points).toBe(110);
 });

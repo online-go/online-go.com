@@ -300,15 +300,13 @@ export function popover(config: PopoverConfig): PopOver {
     });
     placeMeasured(false);
 
-    const followAnchor = () => {
-        measureAnchor();
-        setMaxHeight();
+    const observer = new ResizeObserver(() => {
+        if (config.followAnchorSize) {
+            measureAnchor();
+            setMaxHeight();
+        }
         placeMeasured(true);
-    };
-
-    const observer = new ResizeObserver(
-        config.followAnchorSize ? followAnchor : () => placeMeasured(true),
-    );
+    });
     // Border box, so a scroll bar that appears (see overflowY above) also
     // moves the popover.
     observer.observe(container, { box: "border-box" });
@@ -333,7 +331,9 @@ export function popover(config: PopoverConfig): PopOver {
         if (!moves_anchor) {
             return;
         }
-        followAnchor();
+        measureAnchor();
+        setMaxHeight();
+        placeMeasured(true);
     };
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
 

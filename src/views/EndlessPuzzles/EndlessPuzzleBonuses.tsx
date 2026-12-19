@@ -16,14 +16,14 @@
  */
 
 import * as React from "react";
-import { bonusLabel, EndlessBonus } from "@/lib/endless_puzzles";
+import { bonusLabel } from "@/lib/endless_puzzles";
 import { EndlessPuzzleBreakdownButton } from "./EndlessPuzzleBreakdownButton";
+import { APPEAR_MS, useChangeAnimation } from "./useChangeAnimation";
+import { PointsChange } from "./usePlayerStats";
 import "./EndlessPuzzleBonuses.css";
 
 interface EndlessPuzzleBonusesProps {
-    bonuses: Array<EndlessBonus & { appearing: boolean }>;
-    /** All the points earned on the puzzle shown. */
-    total: number;
+    points: PointsChange | null;
     /** One bonus on each line, to go with the expanded stats. */
     expanded: boolean;
 }
@@ -34,25 +34,29 @@ interface EndlessPuzzleBonusesProps {
  * whole list, and outside the status element, so that it is not part of the announcement.
  */
 export function EndlessPuzzleBonuses({
-    bonuses,
-    total,
+    points,
     expanded,
 }: EndlessPuzzleBonusesProps): React.ReactElement {
+    const bonuses = points?.bonuses ?? [];
+    // The newest bonus is the last to finish, so its animation renders the steps for all of them.
+    const { stage } = useChangeAnimation(bonuses[bonuses.length - 1]?.at ?? null);
+    const isAppearing = (at: number) => stage === "appear" && performance.now() - at < APPEAR_MS;
+
     return (
         <div className={"EndlessPuzzleBonuses" + (expanded ? " expanded" : "")}>
             <div role="status">
                 {bonuses.length > 0 && (
                     <ul>
-                        {bonuses.map(({ kind, points, appearing }) => (
-                            <li key={kind} className={appearing ? "appearing" : undefined}>
+                        {bonuses.map(({ kind, points: amount, at }) => (
+                            <li key={kind} className={isAppearing(at) ? "appearing" : undefined}>
                                 <span>{bonusLabel(kind)}</span>{" "}
-                                <span className="amount">+{points}</span>
+                                <span className="amount">+{amount}</span>
                             </li>
                         ))}
                     </ul>
                 )}
             </div>
-            {bonuses.length > 0 && <EndlessPuzzleBreakdownButton bonuses={bonuses} total={total} />}
+            {points && bonuses.length > 0 && <EndlessPuzzleBreakdownButton points={points} />}
         </div>
     );
 }

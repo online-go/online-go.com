@@ -31,6 +31,7 @@
 
     li {
         display: flex;
+        justify-content: space-between;
         gap: 0.35rem;
 
         &.appearing {
@@ -43,28 +44,13 @@
         font-weight: 700;
     }
 
-    &.expanded {
-        ul {
-            flex-direction: column;
-        }
-
-        li {
-            justify-content: space-between;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        li.appearing {
-            animation: none;
-        }
+    &.expanded ul {
+        flex-direction: column;
     }
 }
 
 @keyframes EndlessPuzzleBonuses-appear {
     from {
         opacity: 0;
-    }
-    to {
-        opacity: 1;
     }
 }

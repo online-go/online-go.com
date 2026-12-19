@@ -24,7 +24,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
-    align-self: stretch;
     height: auto;
     margin: 0;
     padding: 0.25rem 0.5rem;
@@ -60,7 +59,6 @@
 
     .value,
     .rating {
-        text-align: right;
         white-space: nowrap;
     }
 
@@ -82,10 +80,6 @@
         &.down {
             color: var(--reject);
         }
-
-        &.appearing {
-            animation: EndlessPuzzleStats-appear 0.3s ease-out;
-        }
     }
 
     .streak {
@@ -104,20 +98,13 @@
             opacity: 0.8;
         }
 
-        &.appearing {
-            animation: EndlessPuzzleStats-appear 0.3s ease-out;
-        }
-
         &.leaving {
             animation: EndlessPuzzleStats-leave 0.4s ease-in forwards;
         }
     }
 
-    @media (prefers-reduced-motion: reduce) {
-        .delta,
-        .streak {
-            animation: none !important;
-        }
+    .appearing {
+        animation: EndlessPuzzleStats-appear 0.3s ease-out;
     }
 }
 
@@ -125,10 +112,6 @@
     from {
         opacity: 0;
         transform: scale(0.6);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
     }
 }
 

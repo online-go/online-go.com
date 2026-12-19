@@ -15,7 +15,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { GobanEngine, MoveTreeJson } from "goban";
+import { decodeMoves, encodeMoves, GobanEngine, MoveTreeJson } from "goban";
 import { reportContext } from "@/views/EndlessPuzzles/endlessBoard";
 import { PuzzleTransform, TransformSettings } from "@/views/Puzzle/PuzzleTransform";
 import * as data from "@/lib/data";
@@ -46,43 +46,33 @@ jest.mock("@/lib/requests", () => ({
 const mockPost = post as unknown as jest.Mock;
 const mockGet = get as unknown as jest.Mock;
 
-describe("untransformMoves", () => {
-    const size = 9;
-    const original = "aabbcd..ih";
+/** The board transform for a bit mask: 1 transposes, 2 and 4 flip, 8 swaps the colors. */
+function transformOf(mask: number): TransformSettings {
+    const [transpose, flip_x, flip_y, swap_colors] = [1, 2, 4, 8].map((bit) => !!(mask & bit));
+    return new TransformSettings(swap_colors, flip_x, transpose, flip_y);
+}
 
-    // Replays PuzzleTransform on each coordinate of a packed move string.
-    function transform(moves: string, settings: TransformSettings): string {
-        const transformer = new PuzzleTransform(settings);
-        let out = "";
-        for (let i = 0; i < moves.length; i += 2) {
-            const coord = { x: moves.charCodeAt(i) - 97, y: moves.charCodeAt(i + 1) - 97 };
-            transformer.transformCoordinate({ width: size, height: size }, coord, size, size);
-            out += String.fromCharCode(97 + coord.x, 97 + coord.y);
-        }
-        return out;
-    }
+/** Where the board on screen shows a point of the served 9x9 board. */
+function onScreen({ x, y }: { x: number; y: number }, settings: TransformSettings) {
+    const point = { x, y };
+    new PuzzleTransform(settings).transformCoordinate({}, point, 9, 9);
+    return point;
+}
 
-    for (const transpose of [false, true]) {
-        for (const flipH of [false, true]) {
-            for (const flipV of [false, true]) {
-                test(`round trip transpose=${transpose} flipH=${flipH} flipV=${flipV}`, () => {
-                    const settings = new TransformSettings(false, flipH, transpose, flipV);
-                    const moved = transform(original, settings);
-                    if (transpose || flipH || flipV) {
-                        expect(moved).not.toBe(original);
-                    }
-                    expect(untransformMoves(moved, settings, size)).toBe(original);
-                });
-            }
-        }
-    }
+test.each([0, 1, 2, 3, 4, 5, 6, 7])("untransformMoves undoes board transform %i", (mask) => {
+    const served = "aabbcd..ih";
+    const settings = transformOf(mask);
+    const moved = encodeMoves(decodeMoves(served, 9, 9).map((move) => onScreen(move, settings)));
+
+    expect(moved === served).toBe(mask === 0);
+    expect(untransformMoves(moved, settings, 9)).toBe(served);
 });
 
 test.each(Array.from({ length: 16 }, (_, mask) => mask))(
     "a report undoes board transform %i, passes and edited moves included",
     (mask) => {
         const [transpose, flip_x, flip_y, swap_colors] = [1, 2, 4, 8].map((bit) => !!(mask & bit));
-        const settings = new TransformSettings(swap_colors, flip_x, transpose, flip_y);
+        const settings = transformOf(mask);
         const viewed_moves = [
             { x: 1, y: 0, color: "black" },
             { x: -1, y: -1, color: "white" },
@@ -94,11 +84,7 @@ test.each(Array.from({ length: 16 }, (_, mask) => mask))(
             height: 9,
             initial_player: swap_colors ? "white" : "black",
         });
-        const [first, pass, second, edited] = viewed_moves.map(({ x, y }) => {
-            const point = { x, y };
-            new PuzzleTransform(settings).transformCoordinate({}, point, 9, 9);
-            return point;
-        });
+        const [first, pass, second, edited] = viewed_moves.map((move) => onScreen(move, settings));
         engine.place(first.x, first.y);
         engine.place(pass.x, pass.y);
         engine.place(second.x, second.y);
@@ -188,44 +174,37 @@ describe("finishAttempt", () => {
         expect(mockPost).toHaveBeenCalledWith("endless_puzzles/attempts/5/rate", { stars: 4 });
     });
 
-    const anonymousFinish = (casual: boolean, hintUsed = false) =>
-        finishAttempt({
-            attemptId: null,
-            puzzle,
-            moves: "aa",
-            transform: flipH,
-            solved: true,
-            hintUsed,
-            casual,
-            elapsedMs: 4500,
-        });
+    test.each([
+        { what: "counts toward the taster", done: 3, result: { outcome: "solved" } },
+        { what: "fails after a hint", hintUsed: true, done: 0, result: { outcome: "failed" } },
+        {
+            what: "does not count toward the taster when it is casual",
+            casual: true,
+            done: 2,
+            result: { outcome: "solved", casual: true },
+        },
+    ])(
+        "an anonymous player's correct answer posts nothing and $what",
+        async ({ casual = false, hintUsed = false, done, result }) => {
+            data.set("endless-puzzles.taster-done", done);
 
-    test("an anonymous player's finished attempt counts toward the taster and posts nothing", async () => {
-        data.set("endless-puzzles.taster-done", 3);
+            await expect(
+                finishAttempt({
+                    attemptId: null,
+                    puzzle,
+                    moves: "aa",
+                    transform: flipH,
+                    solved: true,
+                    hintUsed,
+                    casual,
+                    elapsedMs: 4500,
+                }),
+            ).resolves.toEqual(result);
 
-        const result = await anonymousFinish(false);
-
-        expect(mockPost).not.toHaveBeenCalled();
-        expect(result).toEqual({ outcome: "solved" });
-        expect(getTasterDone()).toBe(4);
-    });
-
-    test("an anonymous player who used a hint fails, even with a correct answer", async () => {
-        const result = await anonymousFinish(false, true);
-
-        expect(result).toEqual({ outcome: "failed" });
-        expect(getTasterDone()).toBe(1);
-    });
-
-    test("an anonymous player's casual attempt does not count toward the taster", async () => {
-        data.set("endless-puzzles.taster-done", 2);
-
-        const result = await anonymousFinish(true);
-
-        expect(mockPost).not.toHaveBeenCalled();
-        expect(result).toEqual({ outcome: "solved", casual: true });
-        expect(getTasterDone()).toBe(2);
-    });
+            expect(mockPost).not.toHaveBeenCalled();
+            expect(getTasterDone()).toBe(casual ? done : done + 1);
+        },
+    );
 });
 
 describe("points", () => {
@@ -277,108 +256,80 @@ describe("points", () => {
     });
 });
 
-describe("fetchPuzzle and fetchNext", () => {
-    beforeEach(() => {
-        mockGet.mockReset();
-        mockGet.mockResolvedValue({ puzzle: null });
-        data.remove("endless-puzzles.taster-done");
-        data.set("user", { ...data.get("user"), anonymous: false });
-    });
+test.each([
+    ["an all-digit key as puzzle_id", false, () => fetchPuzzle("123"), { puzzle_id: 123 }],
+    ["any other key as code", false, () => fetchPuzzle("aBcD2345"), { code: "aBcD2345" }],
+    ["a signed-out visitor's taster count", true, () => fetchNext("normal"), { taster: 4 }],
+    ["a player's difficulty", false, () => fetchNext("harder"), { difficulty: "harder" }],
+])("the request for a puzzle sends %s", async (_what, anonymous, request, query) => {
+    mockGet.mockReset();
+    mockGet.mockResolvedValue({ puzzle: null });
+    data.set("user", { ...data.get("user"), anonymous });
+    data.set("endless-puzzles.taster-done", 4);
 
-    test("an all-digit key is sent as puzzle_id", async () => {
-        await fetchPuzzle("123");
-        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { puzzle_id: 123 });
-    });
+    await request();
 
-    test("any other key is sent as code", async () => {
-        await fetchPuzzle("aBcD2345");
-        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { code: "aBcD2345" });
-    });
-
-    test("a signed-out visitor sends the taster count", async () => {
-        data.set("user", { ...data.get("user"), anonymous: true });
-        data.set("endless-puzzles.taster-done", 4);
-
-        await fetchNext("normal");
-
-        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { taster: 4 });
-    });
-
-    test("a signed-in player sends the difficulty", async () => {
-        await fetchNext("harder");
-        expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", { difficulty: "harder" });
-    });
+    expect(mockGet).toHaveBeenCalledWith("endless_puzzles/next", query);
 });
 
-describe("wrongMoveHeatmap", () => {
-    test("scales counts so that the most common first-turn wrong move is 1", () => {
-        const heatmap = wrongMoveHeatmap({ ba: 4, cb: 2, aaba: 9 }, 3, 3);
-
-        // The matrix is indexed [y][x].
-        expect(heatmap[0][1]).toBe(1);
-        expect(heatmap[1][2]).toBe(0.5);
-        // A longer line starts from another position, so it is not drawn.
-        expect(heatmap[0][0]).toBe(0);
-    });
-
-    test("is all zeros when no wrong moves are recorded", () => {
-        expect(wrongMoveHeatmap({}, 2, 2)).toEqual([
+// The matrix is indexed [y][x].
+test.each<{ what: string; lines: Record<string, number>; heatmap: number[][] }>([
+    {
+        what: "scales first-turn wrong moves to the most common one, and leaves out longer lines",
+        lines: { ba: 4, cb: 2, aaba: 9 },
+        heatmap: [
+            [0, 1, 0],
+            [0, 0, 0.5],
+            [0, 0, 0],
+        ],
+    },
+    {
+        what: "is all zeros when no wrong moves are recorded",
+        lines: {},
+        heatmap: [
             [0, 0],
             [0, 0],
-        ]);
-    });
-
-    test("ignores coordinates that are off the board or malformed", () => {
-        const heatmap = wrongMoveHeatmap({ zz: 10, a: 3, aa: 1 }, 2, 2);
-
-        expect(heatmap).toEqual([
+        ],
+    },
+    {
+        what: "ignores coordinates that are off the board or malformed",
+        lines: { zz: 10, a: 3, aa: 1 },
+        heatmap: [
             [1, 0],
             [0, 0],
-        ]);
-    });
+        ],
+    },
+])("wrongMoveHeatmap $what", ({ lines, heatmap }) => {
+    expect(wrongMoveHeatmap(lines, heatmap.length, heatmap.length)).toEqual(heatmap);
 });
 
 describe("retryPosition", () => {
-    /** Plays `moves` along x on a puzzle whose tree is `branches`, and returns the nodes. */
-    function play(branches: MoveTreeJson[], moves: number[], initial_player = "black") {
-        const engine = new GobanEngine({
-            width: 9,
-            height: 9,
-            initial_player: initial_player as "black" | "white",
-            move_tree: { x: -1, y: -1, branches },
-        });
-        return [engine.move_tree, ...moves.map((x) => (engine.place(x, 0), engine.cur_move))];
-    }
-
-    /** The line 0, 1, 2, 3, 4 of which the last move is correct. */
+    /** The line 0, 1, 2, 3, 4 along x, of which the last move is correct. */
     const line = [0, 1, 2, 3, 4].reduceRight<MoveTreeJson[]>(
         (branches, x) => [{ x, y: 0, branches, correct_answer: x === 4 }],
         [],
     );
 
-    test("a wrong move deep in a correct line goes back to just before it", () => {
-        const nodes = play(line, [0, 1, 2, 3, 8]);
-        expect(retryPosition(nodes[5])).toBe(nodes[4]);
-    });
+    /** `to` is how many of the moves stay on the board; null when there is no such position. */
+    test.each<{ what: string; moves: number[]; to: number | null; player?: "white" }>([
+        { what: "a wrong move deep in a line goes back one", moves: [0, 1, 2, 3, 8], to: 4 },
+        { what: "a wrong move with a reply goes back two", moves: [0, 1, 2, 3, 8, 7], to: 4 },
+        { what: "a wrong first move goes back to the start", moves: [8], to: 0 },
+        { what: "white can be the solver", moves: [0, 1, 8], to: 2, player: "white" },
+        { what: "a line with no wrong move gives null", moves: [0, 1, 2, 3, 4], to: null },
+    ])("$what", ({ moves, to, player }) => {
+        const engine = new GobanEngine({
+            width: 9,
+            height: 9,
+            initial_player: player ?? "black",
+            move_tree: { x: -1, y: -1, branches: line },
+        });
+        const nodes = [
+            engine.move_tree,
+            ...moves.map((x) => (engine.place(x, 0), engine.cur_move)),
+        ];
 
-    test("a wrong move with an opponent reply goes back to before the wrong move", () => {
-        const nodes = play(line, [0, 1, 2, 3, 8, 7]);
-        expect(retryPosition(nodes[6])).toBe(nodes[4]);
-    });
-
-    test("a wrong first move goes back to the start", () => {
-        const nodes = play([{ x: 0, y: 0, correct_answer: true }], [8]);
-        expect(retryPosition(nodes[1])).toBe(nodes[0]);
-    });
-
-    test("the solver is the player of the first move, white included", () => {
-        const nodes = play(line, [0, 1, 8], "white");
-        expect(nodes[1].player).toBe(2);
-        expect(retryPosition(nodes[3])).toBe(nodes[2]);
-    });
-
-    test("a line with no wrong solver move gives null", () => {
-        const nodes = play(line, [0, 1, 2, 3, 4]);
-        expect(retryPosition(nodes[5])).toBeNull();
+        expect(nodes[1].player).toBe(player === "white" ? 2 : 1);
+        expect(retryPosition(engine.cur_move)).toBe(to === null ? null : nodes[to]);
     });
 });

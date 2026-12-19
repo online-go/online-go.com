@@ -21,10 +21,15 @@ import { BONUS_KINDS, bonusExplanation, bonusLabel } from "@/lib/endless_puzzles
 import { Modal, openModal } from "@/components/Modal";
 import "./EndlessPuzzlePointsModal.css";
 
-interface Events {}
+export function pointsHelpTitle(): string {
+    return pgettext(
+        "Endless puzzles: title of the explanation of all the ways to earn points, and of the button that opens it",
+        "How points are earned",
+    );
+}
 
 /** Explains every way to earn points on an endless puzzle. */
-export class EndlessPuzzlePointsModal extends Modal<Events, {}, {}> {
+export class EndlessPuzzlePointsModal extends Modal<{}, {}, {}> {
     /** Stops Escape here, because it is also the page's shortcut to reset the board. */
     onKeyDown = (ev: React.KeyboardEvent) => {
         if (ev.key === "Escape") {
@@ -34,10 +39,7 @@ export class EndlessPuzzlePointsModal extends Modal<Events, {}, {}> {
     };
 
     render() {
-        const title = pgettext(
-            "Endless puzzles: title of the explanation of all the ways to earn points",
-            "How points are earned",
-        );
+        const title = pointsHelpTitle();
         return (
             <div
                 className="Modal EndlessPuzzlePointsModal"

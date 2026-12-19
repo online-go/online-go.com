@@ -18,6 +18,7 @@
 import * as React from "react";
 import {
     BonusResponse,
+    EndlessBonus,
     EndlessBonusKind,
     EndlessStats,
     newerStats,
@@ -25,8 +26,26 @@ import {
     ResultResponse,
     runMultiplier,
 } from "@/lib/endless_puzzles";
-import { EndlessStatsChange } from "./EndlessPuzzleStats";
 import { ANIMATION_MS } from "./useChangeAnimation";
+
+/** The points earned on the puzzle shown. Times are `performance.now()` times. */
+export interface PointsChange {
+    earned: number;
+    /** The points that the total counts up by: those of the last award. */
+    counting: number;
+    startedAt: number;
+    bonuses: Array<EndlessBonus & { at: number }>;
+}
+
+export interface EndlessStatsChange {
+    points: PointsChange;
+    rating: number;
+    /** The rated solves in a row before the result. */
+    runBefore: number;
+    /** What the streak bonus paid for each solve in the streak; null when it paid none. */
+    multiplier: number | null;
+    startedAt: number;
+}
 
 interface Rating {
     rating: number;
@@ -37,7 +56,7 @@ interface PuzzleTotals extends Rating {
     stats?: EndlessStats;
 }
 
-export interface PlayerStats {
+interface PlayerStats {
     /** Null until a response gives the rating. */
     rating: Rating | null;
     stats: EndlessStats | null;
@@ -46,14 +65,14 @@ export interface PlayerStats {
 }
 
 /** `at` is when the reply came, as a `performance.now()` time. */
-export type PlayerStatsAction =
+type PlayerStatsAction =
     | { type: "puzzle"; response: PuzzleTotals }
     | { type: "result"; response: ResultResponse; at: number }
     | { type: "bonus"; response: BonusResponse; at: number }
     | { type: "totals"; stats: EndlessStats }
     | { type: "clear" };
 
-export const NO_PLAYER_STATS: PlayerStats = { rating: null, stats: null, change: null };
+const NO_PLAYER_STATS: PlayerStats = { rating: null, stats: null, change: null };
 
 function withTotals(state: PlayerStats, stats: EndlessStats | undefined): PlayerStats {
     return stats ? { ...state, stats: newerStats(state.stats, stats) } : state;
@@ -61,10 +80,7 @@ function withTotals(state: PlayerStats, stats: EndlessStats | undefined): Player
 
 /** The part of `earned` that the totals shown did not have yet from a reply that came first. */
 function newPoints(before: PlayerStats, after: PlayerStats, earned: number): number {
-    if (!after.stats || after.stats === before.stats) {
-        return 0;
-    }
-    return before.stats ? Math.min(earned, after.stats.points - before.stats.points) : earned;
+    return Math.min(earned, (after.stats?.points ?? 0) - (before.stats?.points ?? 0));
 }
 
 function applyResult(state: PlayerStats, response: ResultResponse, at: number): PlayerStats {
@@ -120,7 +136,7 @@ function applyBonus(state: PlayerStats, response: BonusResponse, at: number): Pl
     };
 }
 
-export function playerStatsReducer(state: PlayerStats, action: PlayerStatsAction): PlayerStats {
+function playerStatsReducer(state: PlayerStats, action: PlayerStatsAction): PlayerStats {
     switch (action.type) {
         case "puzzle": {
             const { rating, deviation, stats } = action.response;

@@ -17,18 +17,12 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { EndlessBonus } from "@/lib/endless_puzzles";
 import { popover, PopOver } from "@/lib/popover";
 import { pgettext } from "@/lib/translate";
 import { EndlessPuzzleBreakdown } from "./EndlessPuzzleBreakdown";
 import { openEndlessPuzzlePointsModal } from "./EndlessPuzzlePointsModal";
+import { PointsChange } from "./usePlayerStats";
 import "./EndlessPuzzleBreakdownButton.css";
-
-interface EndlessPuzzleBreakdownButtonProps {
-    bonuses: EndlessBonus[];
-    /** All the points earned on the puzzle shown. */
-    total: number;
-}
 
 /**
  * A see-through button that covers the positioned element around it, and opens the points
@@ -36,9 +30,10 @@ interface EndlessPuzzleBreakdownButtonProps {
  * while it is open. It closes when the button goes away, as it does on the next puzzle.
  */
 export function EndlessPuzzleBreakdownButton({
-    bonuses,
-    total,
-}: EndlessPuzzleBreakdownButtonProps): React.ReactElement {
+    points,
+}: {
+    points: PointsChange;
+}): React.ReactElement {
     const button = React.useRef<HTMLButtonElement>(null);
     const instance = React.useRef<PopOver | null>(null);
     /** The element in the popover that the breakdown renders into; null when it is closed. */
@@ -118,10 +113,7 @@ export function EndlessPuzzleBreakdownButton({
                 onClick={open}
             />
             {host &&
-                createPortal(
-                    <EndlessPuzzleBreakdown bonuses={bonuses} total={total} onHelp={showHelp} />,
-                    host,
-                )}
+                createPortal(<EndlessPuzzleBreakdown points={points} onHelp={showHelp} />, host)}
         </>
     );
 }
