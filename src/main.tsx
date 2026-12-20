@@ -30,32 +30,19 @@ import { HelpFlows } from "@/views/HelpFlows";
 import { sfx } from "@/lib/sfx";
 import { post } from "@/lib/requests";
 import { ai_host } from "@/lib/sockets";
+import { siteEnvironment } from "@/lib/site_environment";
 sfx.sync();
 
 declare let ogs_current_language: string;
 declare let ogs_language_version: string;
 declare let ogs_version: string;
 
-let sentry_env = "production";
-
-if (
-    /online-(go|baduk|weiqi|covay|igo).(com|net)$/.test(document.location.host) &&
-    !/dev/.test(document.location.host)
-) {
-    sentry_env = "production";
-    if (/beta/.test(document.location.host)) {
-        sentry_env = "beta";
-    }
-} else {
-    sentry_env = "development";
-}
-
 try {
     Sentry.init({
         dsn: "https://f8e3b8de571e412b98ff8f98e12c7f58@o589780.ingest.sentry.io/5750726",
         release: ogs_version || "dev",
         allowUrls: ["online-go.com", "kidsgoserver.com", "beta.online-go.com", "baduk.com"],
-        environment: sentry_env,
+        environment: siteEnvironment(),
         integrations: [
             Sentry.globalHandlersIntegration({
                 onerror: true,
