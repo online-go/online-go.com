@@ -16,12 +16,39 @@
  */
 
 import * as React from "react";
+import type { LabelPosition } from "goban";
 import * as preferences from "@/lib/preferences";
 import * as data from "@/lib/data";
 import { _, pgettext } from "@/lib/translate";
 import { Toggle } from "@/components/Toggle";
 import { PuzzleCollectionAcl } from "./PuzzleCollectionAcl";
 import "./PuzzleSettings.css";
+
+interface PuzzleSettingsCollection {
+    id: number;
+    /** Gates the collection settings — see the server's owner-only checks. */
+    is_owner: boolean;
+    private: boolean;
+    position_transform_enabled: boolean;
+    color_transform_enabled: boolean;
+    /** Updates a single collection flag server-side; parent re-fetches. */
+    onToggleFlag: (
+        flag: "private" | "position_transform_enabled" | "color_transform_enabled",
+        value: boolean,
+    ) => void;
+}
+
+/** A setting with a few values, shown as a row of buttons. */
+export interface PuzzleSettingsChoice<T extends string = string> {
+    key: string;
+    /** The icon classes, for example "fa fa-signal". */
+    icon: string;
+    label: string;
+    value: T;
+    options: { value: T; label: string }[];
+    /** A method, so that a choice of a narrower value type is a `PuzzleSettingsChoice`. */
+    onChange(value: T): void;
+}
 
 interface PuzzleSettingsProps {
     transform_x: boolean;
@@ -30,30 +57,24 @@ interface PuzzleSettingsProps {
     transform_color: boolean;
     zoom: boolean;
     zoomable: boolean;
-    position_transform_enabled: boolean;
-    color_transform_enabled: boolean;
-    label_positioning: string;
     owner_id?: number;
-    /** Gates the collection settings — see the server's owner-only checks. */
-    is_collection_owner?: boolean;
-    /** Collection info — optional because the new-puzzle flow has none. */
-    collection_id?: number;
-    collection_private?: boolean;
+    /** Omitted on pages without a collection: every transform is then allowed. */
+    collection?: PuzzleSettingsCollection;
     onToggleTransformX: () => void;
     onToggleTransformH: () => void;
     onToggleTransformV: () => void;
     onToggleTransformColor: () => void;
     onToggleZoom: () => void;
-    onToggleCoordinates: () => void;
-    onRandomizeChange: () => void;
-    /** Updates a single collection flag server-side; parent re-fetches. */
-    onToggleCollectionFlag: (
-        flag: "private" | "position_transform_enabled" | "color_transform_enabled",
-        value: boolean,
-    ) => void;
+    /** Called after the coordinates preference changes, with its new value. */
+    onCoordinatesChange: (label_position: LabelPosition) => void;
+    /** Called after a randomize preference changes. */
+    onRandomizeChange?: () => void;
+    /** Page settings shown first in the list, the choices before the toggles. */
+    choices?: PuzzleSettingsChoice[];
+    toggles?: ToggleRow[];
 }
 
-interface ToggleRow {
+export interface ToggleRow {
     key: string;
     icon: string;
     label: string;
@@ -69,21 +90,17 @@ export function PuzzleSettings({
     transform_color,
     zoom,
     zoomable,
-    position_transform_enabled,
-    color_transform_enabled,
-    label_positioning,
     owner_id,
-    is_collection_owner,
-    collection_id,
-    collection_private,
+    collection,
     onToggleTransformX,
     onToggleTransformH,
     onToggleTransformV,
     onToggleTransformColor,
     onToggleZoom,
-    onToggleCoordinates,
+    onCoordinatesChange,
     onRandomizeChange,
-    onToggleCollectionFlag,
+    choices,
+    toggles,
 }: PuzzleSettingsProps): React.ReactElement {
     const [randomize_transform, setRandomizeTransform] = React.useState(
         preferences.get("puzzle.randomize.transform"),
@@ -92,24 +109,34 @@ export function PuzzleSettings({
         preferences.get("puzzle.randomize.color"),
     );
     const [sound, setSound] = React.useState(preferences.get("puzzle.sound"));
+    const [label_positioning, setLabelPositioning] = preferences.usePreference(
+        "label-positioning-puzzles",
+    );
     const [debug, setDebug] = React.useState(false);
 
     const user = data.get("user");
     // The debug rows are local-only; the collection settings hit the server,
     // which accepts the collection's owner alone.
     const show_debug_toggle = !!user && (user.is_moderator || user.id === owner_id);
-    const show_collection_settings = !!is_collection_owner && collection_id !== undefined;
+    const position_transform_enabled = collection?.position_transform_enabled ?? true;
+    const color_transform_enabled = collection?.color_transform_enabled ?? true;
+
+    const handleCoordinates = () => {
+        const label_position = label_positioning === "all" ? "none" : "all";
+        setLabelPositioning(label_position);
+        onCoordinatesChange(label_position);
+    };
 
     const handleRandomizeTransform = (checked: boolean) => {
         preferences.set("puzzle.randomize.transform", checked);
         setRandomizeTransform(checked);
-        onRandomizeChange();
+        onRandomizeChange?.();
     };
 
     const handleRandomizeColor = (checked: boolean) => {
         preferences.set("puzzle.randomize.color", checked);
         setRandomizeColor(checked);
-        onRandomizeChange();
+        onRandomizeChange?.();
     };
 
     const handleSound = (checked: boolean) => {
@@ -137,7 +164,7 @@ export function PuzzleSettings({
             icon: "ogs-coordinates",
             label: pgettext("Show or hide coordinates when viewing a puzzle", "Show coordinates"),
             checked: label_positioning === "all",
-            onChange: onToggleCoordinates,
+            onChange: handleCoordinates,
         },
         {
             key: "randomize_transform",
@@ -173,29 +200,31 @@ export function PuzzleSettings({
             : []),
     ];
 
-    const collection_rows: ToggleRow[] = [
-        {
-            key: "collection_position_transform",
-            icon: "fa fa-random",
-            label: _("Allow position transforms"),
-            checked: position_transform_enabled,
-            onChange: (v) => onToggleCollectionFlag("position_transform_enabled", v),
-        },
-        {
-            key: "collection_color_transform",
-            icon: "fa fa-adjust",
-            label: _("Allow color transforms"),
-            checked: color_transform_enabled,
-            onChange: (v) => onToggleCollectionFlag("color_transform_enabled", v),
-        },
-        {
-            key: "collection_private",
-            icon: "fa fa-lock",
-            label: _("Private"),
-            checked: !!collection_private,
-            onChange: (v) => onToggleCollectionFlag("private", v),
-        },
-    ];
+    const collection_rows: ToggleRow[] = collection
+        ? [
+              {
+                  key: "collection_position_transform",
+                  icon: "fa fa-random",
+                  label: _("Allow position transforms"),
+                  checked: collection.position_transform_enabled,
+                  onChange: (v) => collection.onToggleFlag("position_transform_enabled", v),
+              },
+              {
+                  key: "collection_color_transform",
+                  icon: "fa fa-adjust",
+                  label: _("Allow color transforms"),
+                  checked: collection.color_transform_enabled,
+                  onChange: (v) => collection.onToggleFlag("color_transform_enabled", v),
+              },
+              {
+                  key: "collection_private",
+                  icon: "fa fa-lock",
+                  label: _("Private"),
+                  checked: collection.private,
+                  onChange: (v) => collection.onToggleFlag("private", v),
+              },
+          ]
+        : [];
 
     const debug_rows: ToggleRow[] = [
         {
@@ -250,19 +279,44 @@ export function PuzzleSettings({
         );
     };
 
+    const renderChoiceRow = (choice: PuzzleSettingsChoice) => (
+        <li key={choice.key}>
+            <div className="PuzzleSettings-row PuzzleSettings-choice-row">
+                <i className={`PuzzleSettings-row-icon ${choice.icon}`} />
+                <span className="PuzzleSettings-row-label">{choice.label}</span>
+                <span className="btn-group PuzzleSettings-choice">
+                    {choice.options.map(({ value, label }) => (
+                        <button
+                            key={value}
+                            className={"xs" + (choice.value === value ? " active" : "")}
+                            aria-pressed={choice.value === value}
+                            onClick={() => choice.onChange(value)}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </span>
+            </div>
+        </li>
+    );
+
     return (
         <div className="PuzzleSettings">
             <h3 className="PuzzleSettings-heading">{_("Settings")}</h3>
-            <ul className="PuzzleSettings-list">{settings.map(renderToggleRow)}</ul>
+            <ul className="PuzzleSettings-list">
+                {choices?.map(renderChoiceRow)}
+                {toggles?.map(renderToggleRow)}
+                {settings.map(renderToggleRow)}
+            </ul>
 
-            {show_collection_settings && (
+            {collection?.is_owner && (
                 <>
                     <h3 className="PuzzleSettings-heading">{_("Puzzle Collection Settings")}</h3>
                     <ul className="PuzzleSettings-list">{collection_rows.map(renderToggleRow)}</ul>
-                    {collection_private && (
+                    {collection.private && (
                         <div className="PuzzleSettings-subsection">
                             <h4 className="PuzzleSettings-subheading">{_("Access control")}</h4>
-                            <PuzzleCollectionAcl collection_id={collection_id} />
+                            <PuzzleCollectionAcl collection_id={collection.id} />
                         </div>
                     )}
                 </>

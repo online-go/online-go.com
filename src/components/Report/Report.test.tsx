@@ -16,10 +16,12 @@
  */
 
 import * as React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import * as data from "@/lib/data";
-import { get } from "@/lib/requests";
+import { get, post } from "@/lib/requests";
+import { alert } from "@/lib/swal_config";
+import * as player_cache from "@/lib/player_cache";
 import { Report } from "./Report";
 
 // jest.mock is hoisted above the imports, so `get` is already the mock by the time
@@ -29,12 +31,13 @@ jest.mock("@/lib/requests", () => ({
     post: jest.fn(),
     api1: (url: string) => url,
 }));
+jest.mock("@/lib/swal_config", () => ({ alert: { fire: jest.fn(async () => ({})) } }));
 
 // The player cache batches requests through the socket layer; the dialog only
 // needs a name for the accused, and the icon beside it is not under test.
 jest.mock("@/lib/player_cache", () => ({
     lookup: () => undefined,
-    fetch: () => Promise.resolve({ username: "accused" }),
+    fetch: jest.fn(() => Promise.resolve({ username: "accused" })),
 }));
 jest.mock("@/components/PlayerIcon", () => ({
     PlayerIcon: () => null,
@@ -48,6 +51,8 @@ jest.mock("@/components/BlockPlayer", () => ({
 }));
 
 const mockGet = get as unknown as jest.Mock;
+const mockPost = jest.mocked(post);
+const mockPlayerFetch = player_cache.fetch as unknown as jest.Mock;
 
 const ME = { anonymous: false, id: 123, username: "me", is_moderator: false, moderator_powers: 0 };
 const ACCUSED = 7;
@@ -66,7 +71,10 @@ const ACCUSED_WON = {
 
 beforeEach(() => {
     data.set("user", ME as unknown as rest_api.UserConfig);
+    mockPlayerFetch.mockClear();
     mockGet.mockReset();
+    mockPost.mockReset().mockResolvedValue({});
+    jest.mocked(alert.fire).mockClear();
     mockGet.mockImplementation((url: string) =>
         url === `/termination-api/game/${GAME}`
             ? Promise.resolve(ACCUSED_WON)
@@ -111,4 +119,118 @@ test("a preset type the dialog does offer survives the wait for the game data", 
 
     await waitFor(() => expect(offeredTypes()).toContain("sandbagging_assessment"));
     expect(typePicker().value).toBe("sandbagging_assessment");
+});
+
+const note = "The refutation is wrong";
+
+async function submit(label = "Report Puzzle") {
+    const button = await screen.findByRole("button", { name: label });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: note } });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    return button;
+}
+
+const context = {
+    attempt_id: 7,
+    revision: 1,
+    transform: { transpose: true, flip_x: true, flip_y: false, swap_colors: true },
+    viewed_moves: [{ x: 1, y: 0, color: "black" as const }],
+};
+
+test.each([
+    { attachment: { ...context, viewed_moves: [] }, description: /starting position/ },
+    { attachment: context, description: /moves shown/ },
+])("sends v1 JSON for $description", async ({ attachment, description }) => {
+    const originalFetch = global.fetch;
+    const fetch = jest.fn().mockResolvedValue({ status: 204 });
+    global.fetch = fetch;
+    try {
+        mockPost.mockImplementationOnce(
+            jest.requireActual<typeof import("@/lib/requests")>("@/lib/requests").post,
+        );
+        const props = {
+            reported_endless_puzzle_code: "aBcD2345",
+            report_type: "endless_puzzle" as const,
+            endless_puzzle_context: attachment,
+        };
+        render(<Report {...props} />);
+        expect(screen.getByRole("textbox")).toHaveAccessibleDescription(description);
+        await submit();
+        await waitFor(() => expect(alert.fire).toHaveBeenCalled());
+        const [url, request] = fetch.mock.calls[0];
+        expect(url).toBe("/api/v1/moderation/incident");
+        expect(request.method).toBe("POST");
+        expect(request.headers.get("Content-Type")).toBe("application/json");
+        expect(JSON.parse(request.body)).toStrictEqual({ ...props, note });
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
+
+test("a rejected puzzle report keeps the note and context for an explicit retry", async () => {
+    const onClose = jest.fn();
+    mockPost.mockRejectedValueOnce("Invalid revision");
+    const props = {
+        reported_endless_puzzle_code: "aBcD2345",
+        report_type: "endless_puzzle" as const,
+        endless_puzzle_context: context,
+    };
+    render(<Report {...props} onClose={onClose} />);
+    const button = await submit();
+    await waitFor(() =>
+        expect(alert.fire).toHaveBeenCalledWith({
+            text: expect.stringContaining("Invalid revision"),
+        }),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox")).toHaveValue(note);
+    fireEvent.click(button);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    for (const [, payload] of mockPost.mock.calls) {
+        expect(payload).toEqual({ ...props, note });
+    }
+});
+
+test("ordinary player reports keep their payload and close on failure", async () => {
+    const onClose = jest.fn();
+    mockPost.mockRejectedValueOnce("Failed");
+    render(<Report reported_user_id={ACCUSED} report_type="other" onClose={onClose} />);
+    await submit("Report User");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mockPost).toHaveBeenCalledWith("moderation/incident", {
+        reported_user_id: ACCUSED,
+        report_type: "other",
+        note,
+    });
+});
+
+test("endless_puzzle is not offered without a puzzle code", async () => {
+    render(<Report reported_user_id={ACCUSED} />);
+    await waitFor(() => expect(offeredTypes().length).toBeGreaterThan(0));
+    expect(offeredTypes()).not.toContain("endless_puzzle");
+});
+
+test("a puzzle report offers only the puzzle category, and looks up no username", async () => {
+    render(
+        <Report
+            reported_endless_puzzle_code="aBcD2345"
+            report_type="endless_puzzle"
+            endless_puzzle_context={context}
+        />,
+    );
+
+    await screen.findByRole("button", { name: "Report Puzzle" });
+    expect(offeredTypes()).toEqual(["endless_puzzle"]);
+    expect(mockPlayerFetch).not.toHaveBeenCalled();
+});
+
+test("a report of a player looks up the username", async () => {
+    render(<Report reported_user_id={ACCUSED} />);
+
+    expect(await screen.findByText(/accused/)).toBeInTheDocument();
+    expect(mockPlayerFetch).toHaveBeenCalledWith(ACCUSED, ["username"]);
 });

@@ -52,7 +52,7 @@ ogsTest("Navigation title check", async ({ page, createContext }) => {
         { path: "/library/1", title: "Library" },
         { path: "/observe-games", title: "Games" },
         { path: "/play", title: "Play" },
-        { path: "/puzzles", title: "Puzzles" },
+        { path: "/puzzles", title: "Puzzle collections" },
         { path: "/rating-calculator", title: "Rating Calculator" },
         { path: "/redeem", title: "Play Go at online-go.com!" },
         { path: "/settings/link", title: "Settings" },

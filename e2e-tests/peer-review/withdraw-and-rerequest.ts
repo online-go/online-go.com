@@ -31,4 +31,8 @@ export const withdrawAndRerequestTest = async ({
     await expect(requesterPage.getByRole("button", { name: "Request peer review" })).toBeVisible();
     await requestPeerReview(requesterPage);
     await expect(requesterPage.getByRole("button", { name: "Withdraw" })).toBeVisible();
+
+    // Leave no open request behind: the reviewer queue is limited and the e2e database is long-lived.
+    await requesterPage.getByRole("button", { name: "Withdraw", exact: true }).click();
+    await expect(requesterPage.getByRole("button", { name: "Request peer review" })).toBeVisible();
 };

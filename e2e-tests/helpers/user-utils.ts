@@ -30,6 +30,7 @@ import { waitForGameViewReady } from "./game-utils";
  * - generateUniqueTestIPv6(): Generate unique IPv6 addresses for test users
  * - registerNewUser(): Register a new user account
  * - prepareNewUser(): Register and set up a new user with basic preferences
+ * - setStartingRank(): Set the starting rank of the signed-in user
  *
  * Authentication & Session Management:
  * - loginAsUser(): Log in as an existing user
@@ -127,6 +128,20 @@ export const registerNewUser = async (
     };
 };
 
+/** Sets the starting rank of the user signed in to `userContext`. */
+export const setStartingRank = async (
+    userContext: BrowserContext,
+    choice: "basic" | "intermediate",
+) => {
+    const csrf = (await userContext.cookies()).find((cookie) => cookie.name === "csrftoken");
+    expect(csrf, "A signed-in context must have the CSRF cookie").toBeDefined();
+    const rank = await userContext.request.put("/api/v1/me/starting_rank", {
+        headers: { "X-CSRFToken": csrf!.value },
+        data: { choice },
+    });
+    await expect(rank, "Set the fixture account's starting rank").toBeOK();
+};
+
 export const prepareNewUser = async (
     createContext: (options?: CreateContextOptions) => Promise<BrowserContext>,
     username: string,
@@ -141,13 +156,7 @@ export const prepareNewUser = async (
         data: { username, password, email: "", ebi: deviceId, timezone: "UTC" },
     });
     await expect(registration, `Create test account ${username}`).toBeOK();
-    const csrf = (await userContext.cookies()).find((cookie) => cookie.name === "csrftoken");
-    expect(csrf, "Registration must set the CSRF cookie").toBeDefined();
-    const rank = await userContext.request.put("/api/v1/me/starting_rank", {
-        headers: { "X-CSRFToken": csrf!.value },
-        data: { choice: "basic" },
-    });
-    await expect(rank, "Set the fixture account's starting rank").toBeOK();
+    await setStartingRank(userContext, "basic");
     const userPage = await openFixturePage(userContext, username, deviceId, initialPath);
     return { userPage, userContext };
 };

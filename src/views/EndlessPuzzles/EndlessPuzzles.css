@@ -1,0 +1,59 @@
+/*
+ * Copyright (C)  Online-Go.com
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+.EndlessPuzzles {
+    .sign-in-to-earn {
+        padding: 0.25rem 0.5rem;
+        font-size: 1.15rem;
+        line-height: 1.4;
+    }
+
+    .Goban.locked {
+        pointer-events: none;
+    }
+
+    .puzzle-node-content {
+        margin-top: 0;
+        border: none;
+    }
+
+    .GobanView-tab-panel.always:not(.hidden) {
+        flex-grow: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 1rem;
+    }
+
+    .solved-before {
+        text-align: center;
+        padding: 0.5rem;
+    }
+
+    .endless-puzzle-info {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem;
+        color: var(--shade1);
+        font-size: 0.9rem;
+
+        .retired {
+            text-align: center;
+        }
+    }
+}

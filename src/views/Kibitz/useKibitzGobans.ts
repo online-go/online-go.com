@@ -21,6 +21,7 @@ import { GobanController, getMoveTreeTrunkTail } from "@/lib/GobanController";
 import * as data from "@/lib/data";
 import * as preferences from "@/lib/preferences";
 import { toast } from "@/lib/toast";
+import { labelConfig } from "@/lib/goban_labels";
 import { pgettext } from "@/lib/translate";
 import type {
     KibitzSecondaryPaneState,
@@ -99,23 +100,6 @@ export function parseKibitzBoardDimensions(game: KibitzWatchedGame | null | unde
         return { width, height };
     }
     return { width: 19, height: 19 };
-}
-
-type LabelConfig = Pick<
-    GobanRendererConfig,
-    "draw_top_labels" | "draw_left_labels" | "draw_right_labels" | "draw_bottom_labels"
->;
-
-/** Which board edges get coordinates, from the label-positioning preference. */
-export function labelConfig(enabled: boolean = true): LabelConfig {
-    const position = preferences.get("label-positioning");
-    const draw = (edge: string) => enabled && (position === "all" || position.includes(edge));
-    return {
-        draw_top_labels: draw("top"),
-        draw_left_labels: draw("left"),
-        draw_right_labels: draw("right"),
-        draw_bottom_labels: draw("bottom"),
-    };
 }
 
 function baseConfig(game: KibitzWatchedGame | null | undefined): GobanRendererConfig {

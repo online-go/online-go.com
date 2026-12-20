@@ -46,7 +46,7 @@ jest.mock("@/lib/swal_config", () => ({ alert: { fire: jest.fn() } }));
 jest.mock("@/lib/toast", () => ({ toast: jest.fn() }));
 jest.mock("@/components/Notifications", () => ({ emitNotification: jest.fn() }));
 jest.mock("@/lib/ogsHistory", () => ({ browserHistory: { push: jest.fn() } }));
-jest.mock("@/lib/requests", () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock("@/components/ErrcodeModal", () => ({ errcodeAlerter: jest.fn() }));
 
 // CM user id. Kept as a literal inside the data factory too (the factory is
 // hoisted and cannot safely close over a non-`mock`-prefixed const).
@@ -69,6 +69,53 @@ jest.mock("@/lib/data", () => ({
 
 import { report_manager } from "./report_manager";
 import type { ReportNotification } from "./report_util";
+import { get } from "./requests";
+
+describe("report detail reads", () => {
+    const originalFetch = global.fetch;
+    let respond: Array<(body: unknown) => void>;
+
+    beforeEach(() => {
+        respond = [];
+        global.fetch = jest.fn(
+            () =>
+                new Promise<Response>((resolve) => {
+                    respond.push((body) =>
+                        resolve({ status: 200, ok: true, json: async () => body } as Response),
+                    );
+                }),
+        );
+    });
+
+    afterEach(() => {
+        global.fetch = originalFetch;
+    });
+
+    it("do not share the reply of one that is still pending", async () => {
+        const first = report_manager.getReportDetails(42);
+        const refresh = report_manager.getReportDetails(42);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+
+        respond[1]({ id: 42, state: "updated" });
+        await expect(refresh).resolves.toEqual({ id: 42, state: "updated" });
+        respond[0]({ id: 42, state: "old" });
+        await expect(first).resolves.toEqual({ id: 42, state: "old" });
+    });
+
+    it("are not joined by ordinary GETs, which share one request", async () => {
+        const detail = report_manager.getReportDetails(44);
+        const gets = [get("moderation/incident/44"), get("moderation/incident/44")];
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+
+        respond[1]({ id: 44, state: "shared" });
+        await expect(Promise.all(gets)).resolves.toEqual([
+            { id: 44, state: "shared" },
+            { id: 44, state: "shared" },
+        ]);
+        respond[0]({ id: 44, state: "detail" });
+        await expect(detail).resolves.toEqual({ id: 44, state: "detail" });
+    });
+});
 
 function escapingReport(
     id: number,

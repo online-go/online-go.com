@@ -20,7 +20,7 @@ import type { GobanRendererConfig, MoveTreeJson } from "goban";
 import { GobanContainer } from "@/components/GobanContainer";
 import { GobanController } from "@/lib/GobanController";
 import * as preferences from "@/lib/preferences";
-import { labelConfig } from "./useKibitzGobans";
+import { labelConfig } from "@/lib/goban_labels";
 import "./KibitzBoardPreview.css";
 
 interface KibitzBoardPreviewProps {
@@ -66,7 +66,7 @@ export function KibitzBoardPreview({
             board_div: document.createElement("div"),
             interactive: false,
             connect_to_chat: false,
-            ...labelConfig(showLabels),
+            ...labelConfig("label-positioning", showLabels),
             variation_stone_opacity: preferences.get("variation-stone-opacity"),
             last_move_opacity: preferences.get("last-move-opacity"),
             stone_font_scale: preferences.get("stone-font-scale"),

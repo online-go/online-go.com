@@ -17,9 +17,11 @@
 
 import * as React from "react";
 import { Link } from "react-router-dom";
-import { _, moment } from "@/lib/translate";
+import { _, moment, pgettext } from "@/lib/translate";
+import { endlessPuzzlesVisible } from "@/lib/endless_puzzles_rollout";
 import { PaginatedTable } from "@/components/PaginatedTable";
 import { Player } from "@/components/Player";
+import { PuzzleCollectionsIcon } from "@/components/PuzzleCollectionsIcon/PuzzleCollectionsIcon";
 import { MiniGoban } from "@/components/MiniGoban";
 import { SearchInput } from "@/components/misc-ui";
 import { StarRating } from "@/components/StarRating";
@@ -33,6 +35,8 @@ interface PuzzleListState {
 }
 
 export class PuzzleList extends React.PureComponent<{}, PuzzleListState> {
+    private readonly title = pgettext("Page title", "Puzzle collections");
+
     constructor(props: {}) {
         super(props);
         this.state = {
@@ -41,7 +45,7 @@ export class PuzzleList extends React.PureComponent<{}, PuzzleListState> {
     }
 
     componentDidMount() {
-        window.document.title = _("Puzzles");
+        window.document.title = this.title;
     }
 
     render() {
@@ -53,10 +57,20 @@ export class PuzzleList extends React.PureComponent<{}, PuzzleListState> {
                     <div className="puzzle-list-container" style={{ clear: "both" }}>
                         <div className="page-nav">
                             <h2>
-                                <i className="fa fa-puzzle-piece"></i> {_("Puzzles")}
+                                <PuzzleCollectionsIcon />
+                                {this.title}
                             </h2>
 
                             <div>
+                                {endlessPuzzlesVisible(user) && (
+                                    <Link to="/puzzles/endless" className="endless-puzzles-link">
+                                        {pgettext(
+                                            "Link to the endless puzzle page",
+                                            "Endless puzzles",
+                                        )}
+                                    </Link>
+                                )}
+
                                 {(!user.anonymous || null) && (
                                     <Link to={`/puzzle-collections/${user.id}`}>
                                         {_("My puzzles")}

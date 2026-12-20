@@ -31,3 +31,17 @@ describe("community_mod_has_power for malicious_report", () => {
         );
     });
 });
+
+describe("community_mod_has_power for endless_puzzle", () => {
+    test("returns true when user has HANDLE_ENDLESS_PUZZLES", () => {
+        expect(
+            community_mod_has_power(MODERATOR_POWERS.HANDLE_ENDLESS_PUZZLES, "endless_puzzle"),
+        ).toBe(true);
+    });
+
+    test("returns false when user lacks HANDLE_ENDLESS_PUZZLES", () => {
+        expect(community_mod_has_power(MODERATOR_POWERS.HANDLE_STALLING, "endless_puzzle")).toBe(
+            false,
+        );
+    });
+});
