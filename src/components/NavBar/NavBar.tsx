@@ -80,7 +80,7 @@ export function NavBar(): React.ReactElement {
     const [force_nav_close, setForceNavClose] = React.useState(false);
     const [banned_user_id] = useData("appeals.banned_user_id");
     const peerReviewAvailable = usePeerReviewAvailability().available;
-    const showEndlessPuzzles = endlessPuzzlesVisible(user);
+    const showEndlessPuzzles = !user.anonymous && endlessPuzzlesVisible(user);
     const showEndlessModeration = showEndlessPuzzles && canModerateEndlessPuzzles(user);
 
     const { registerTargetItem } = React.useContext(DynamicHelp.Api);
@@ -221,7 +221,7 @@ export function NavBar(): React.ReactElement {
                                 <MenuLink
                                     title={pgettext(
                                         "Navigation menu link to endless puzzles",
-                                        "Puzzles",
+                                        "Capture Puzzles",
                                     )}
                                     to="/puzzles/endless"
                                     icon={<i className="fa fa-puzzle-piece" />}
