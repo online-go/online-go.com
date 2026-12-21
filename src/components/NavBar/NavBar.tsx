@@ -45,7 +45,7 @@ import { OmniSearch } from "./OmniSearch";
 import { Hamburger } from "./Hamburger";
 import { forwardRef, useId, useState } from "react";
 import { canModerateEndlessPuzzles, MODERATOR_POWERS } from "@/lib/moderation";
-import { capturePuzzlesNavLinkVisible, endlessPuzzlesVisible } from "@/lib/endless_puzzles_rollout";
+import { capturePuzzlesVisible } from "@/lib/endless_puzzles_rollout";
 import { openDemoBoardModal } from "../DemoBoardModal";
 import { usePeerReviewAvailability } from "@/views/PeerReview/usePeerReviewAvailability";
 import "./NavBar.css";
@@ -82,9 +82,8 @@ export function NavBar(): React.ReactElement {
     const peerReviewAvailable = usePeerReviewAvailability().available;
     const [experimental_interface] = useData("experiments.v6");
     const showEndlessPuzzles =
-        !user.anonymous && capturePuzzlesNavLinkVisible(user, experimental_interface === "enabled");
-    const showEndlessModeration =
-        !user.anonymous && endlessPuzzlesVisible(user) && canModerateEndlessPuzzles(user);
+        !user.anonymous && capturePuzzlesVisible(user, experimental_interface === "enabled");
+    const showEndlessModeration = showEndlessPuzzles && canModerateEndlessPuzzles(user);
 
     const { registerTargetItem } = React.useContext(DynamicHelp.Api);
 

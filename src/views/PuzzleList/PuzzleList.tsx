@@ -18,7 +18,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { _, moment, pgettext } from "@/lib/translate";
-import { endlessPuzzlesVisible } from "@/lib/endless_puzzles_rollout";
+import { capturePuzzlesVisible } from "@/lib/endless_puzzles_rollout";
 import { PaginatedTable } from "@/components/PaginatedTable";
 import { Player } from "@/components/Player";
 import { PuzzleCollectionsIcon } from "@/components/PuzzleCollectionsIcon/PuzzleCollectionsIcon";
@@ -62,7 +62,10 @@ export class PuzzleList extends React.PureComponent<{}, PuzzleListState> {
                             </h2>
 
                             <div>
-                                {endlessPuzzlesVisible(user) && (
+                                {capturePuzzlesVisible(
+                                    user,
+                                    data.get("experiments.v6") === "enabled",
+                                ) && (
                                     <Link to="/puzzles/endless" className="endless-puzzles-link">
                                         {pgettext(
                                             "Link to the endless puzzle page",

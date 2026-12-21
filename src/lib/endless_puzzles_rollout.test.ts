@@ -15,30 +15,24 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { capturePuzzlesNavLinkVisible, endlessPuzzlesVisible } from "./endless_puzzles_rollout";
+import { capturePuzzlesVisible } from "./endless_puzzles_rollout";
 import { siteEnvironment } from "./site_environment";
 
 jest.mock("./site_environment", () => ({ siteEnvironment: jest.fn() }));
 
 const mockedSiteEnvironment = siteEnvironment as jest.MockedFunction<typeof siteEnvironment>;
 
-describe("on production", () => {
-    beforeEach(() => mockedSiteEnvironment.mockReturnValue("production"));
-
-    test("only user 1 sees endless puzzle links", () => {
-        expect(endlessPuzzlesVisible({ id: 1 })).toBe(true);
-        expect(endlessPuzzlesVisible({ id: 2 })).toBe(false);
-    });
-
-    test("experimental interface users also see the Capture Puzzles nav link", () => {
-        expect(capturePuzzlesNavLinkVisible({ id: 1 }, false)).toBe(true);
-        expect(capturePuzzlesNavLinkVisible({ id: 2 }, false)).toBe(false);
-        expect(capturePuzzlesNavLinkVisible({ id: 2 }, true)).toBe(true);
-    });
+test("on production, only user 1 and experimental interface users see capture puzzles", () => {
+    mockedSiteEnvironment.mockReturnValue("production");
+    expect(capturePuzzlesVisible({ id: 1 }, false)).toBe(true);
+    expect(capturePuzzlesVisible({ id: 2 }, false)).toBe(false);
+    expect(capturePuzzlesVisible({ id: 2 }, true)).toBe(true);
 });
 
-test.each(["beta", "development"] as const)("everyone sees the links on %s", (environment) => {
-    mockedSiteEnvironment.mockReturnValue(environment);
-    expect(endlessPuzzlesVisible({ id: 2 })).toBe(true);
-    expect(capturePuzzlesNavLinkVisible({ id: 2 }, false)).toBe(true);
-});
+test.each(["beta", "development"] as const)(
+    "everyone sees capture puzzles on %s",
+    (environment) => {
+        mockedSiteEnvironment.mockReturnValue(environment);
+        expect(capturePuzzlesVisible({ id: 2 }, false)).toBe(true);
+    },
+);
