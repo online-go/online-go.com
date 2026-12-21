@@ -18,10 +18,14 @@
 import { siteEnvironment } from "@/lib/site_environment";
 
 /**
- * The phased rollout of endless puzzles: everyone on development and beta, only user 1 on
- * production. While this is false for a user, no link leads to the endless puzzle pages or
- * their moderation page; the pages still open from their URLs.
+ * The phased rollout of capture (endless) puzzles: everyone on development and beta. On
+ * production, user 1 and users who enabled experimental interface changes. While this is false
+ * for a user, no link leads to the capture puzzle pages or their moderation page; the pages still
+ * open from their URLs.
  */
-export function endlessPuzzlesVisible(user: { id: number }): boolean {
-    return siteEnvironment() !== "production" || user.id === 1;
+export function capturePuzzlesVisible(
+    user: { id: number },
+    experimentalInterface: boolean,
+): boolean {
+    return siteEnvironment() !== "production" || user.id === 1 || experimentalInterface;
 }
