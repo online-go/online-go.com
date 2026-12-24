@@ -118,11 +118,6 @@ function applyBotRanked(game: GameInput): GameInput {
     return { ...game, ranked: computeBotRanked(game) };
 }
 
-/** A direct challenge is against a bot when that player is on the active bot list. */
-function challengedPlayerIsBot(playerId: number | undefined): boolean {
-    return playerId !== undefined && bots_list().some((bot) => bot.id === playerId);
-}
-
 // The backend's handicap calculator ignores requested_komi when the handicap
 // is automatic (<0), so in the UI we keep komi in lockstep: auto handicap =>
 // auto komi.
@@ -295,8 +290,10 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
         }
 
         state.challenge.game = coerceKomiForAutoHandicap(state.challenge.game);
-        if (this.props.mode === "computer") {
+        if (this.usesAutoBotRanked()) {
             state.challenge.game = applyBotRanked(state.challenge.game);
+        }
+        if (this.props.mode === "computer") {
             state.challenge.game.disable_analysis = false;
         }
 
@@ -313,6 +310,18 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
         this.props.modal.on("close", () => {
             data.unwatch("preferred-game-settings", this.preferredSettingsUpdated);
         });
+    }
+
+    /** Computer games and non-fork challenges against a bot hide the Ranked
+     *  checkbox and derive `ranked` automatically from the game settings. */
+    private usesAutoBotRanked(): boolean {
+        return (
+            !this.props.initialState &&
+            (this.props.mode === "computer" ||
+                (this.props.mode === "player" &&
+                    this.props.playerId !== undefined &&
+                    bots_list().some((bot) => bot.id === this.props.playerId)))
+        );
     }
 
     rengo_auto_start_input_warning(): boolean {
@@ -549,14 +558,8 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
         challenge.game.rengo = next.challenge.game.rengo;
         challenge.game.rengo_casual_mode = next.challenge.game.rengo_casual_mode;
 
-        // The checkbox is hidden. Ranked is set before the komi rule below, the
-        // same rule a ticked Ranked box already uses. A fork stays unranked.
-        if (
-            this.props.mode === "player" &&
-            !this.props.initialState &&
-            challengedPlayerIsBot(this.props.playerId)
-        ) {
-            challenge.game.ranked = true;
+        if (this.usesAutoBotRanked()) {
+            challenge.game.ranked = computeBotRanked(challenge.game);
         }
 
         if (challenge.game.ranked) {
@@ -776,7 +779,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     update_private = (isPrivate: boolean) =>
         this.update_game_settings((prev) => {
             const next = { ...prev, private: isPrivate };
-            if (this.props.mode === "computer") {
+            if (this.usesAutoBotRanked()) {
                 return applyBotRanked(next);
             }
             return { ...next, ranked: false };
@@ -838,7 +841,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     update_board_width = (width: number | null) =>
         this.update_game_settings((prev) => {
             const next = { ...prev, width: width };
-            if (this.props.mode === "computer") {
+            if (this.usesAutoBotRanked()) {
                 return applyBotRanked(next);
             }
             return next;
@@ -847,7 +850,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     update_board_height = (height: number | null) =>
         this.update_game_settings((prev) => {
             const next = { ...prev, height: height };
-            if (this.props.mode === "computer") {
+            if (this.usesAutoBotRanked()) {
                 return applyBotRanked(next);
             }
             return next;
@@ -862,7 +865,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     update_handicap = (handicap: number) =>
         this.update_game_settings((prev) => {
             const next = coerceKomiForAutoHandicap({ ...prev, handicap: handicap });
-            if (this.props.mode === "computer") {
+            if (this.usesAutoBotRanked()) {
                 return applyBotRanked(next);
             }
             return next;
@@ -893,7 +896,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
             return {
                 challenge: {
                     ...prev.challenge,
-                    game: this.props.mode === "computer" ? applyBotRanked(nextGame) : nextGame,
+                    game: this.usesAutoBotRanked() ? applyBotRanked(nextGame) : nextGame,
                 },
             };
         });
@@ -1212,7 +1215,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     handicapSettings = () => {
         const game = this.gameState();
         // In bot mode, users can pick any handicap; ranked auto-flips to false.
-        const restrict_ranked_only = game.ranked && this.props.mode !== "computer";
+        const restrict_ranked_only = game.ranked && !this.usesAutoBotRanked();
         return (
             <div className="form-group" id="challenge.game.handicap-group">
                 <label className="control-label">{_("Handicap")}</label>
@@ -1250,7 +1253,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     komiSettings = () => {
         const game = this.gameState();
         // In bot mode, users can pick custom komi; ranked auto-flips to false.
-        const restrict_ranked_only = game.ranked && this.props.mode !== "computer";
+        const restrict_ranked_only = game.ranked && !this.usesAutoBotRanked();
         // Auto handicap forces auto komi - the backend handicap calculator
         // ignores requested_komi in the auto-handicap branch.
         const auto_handicap = game.handicap < 0;
@@ -1306,10 +1309,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
                 className="right-pane pane form-horizontal"
                 role="form"
             >
-                {!this.state.forking_game &&
-                    this.props.mode !== "computer" &&
-                    !challengedPlayerIsBot(this.props.playerId) &&
-                    this.rankedSettings()}
+                {!this.state.forking_game && !this.usesAutoBotRanked() && this.rankedSettings()}
                 {!this.state.forking_game && this.boardSizeSettings()}
             </div>
         );
@@ -1318,7 +1318,7 @@ export class ChallengeModalBody extends React.Component<ChallengeModalInput, Cha
     boardSizeSettings = () => {
         const conf = this.state.conf;
         const enable_custom_board_sizes =
-            this.props.mode === "computer" || !this.state.challenge.game.ranked;
+            this.usesAutoBotRanked() || !this.state.challenge.game.ranked;
 
         return (
             <>

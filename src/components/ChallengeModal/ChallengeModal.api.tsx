@@ -95,7 +95,7 @@ export function challengeRematch(
                 ranked: !!conf.config.ranked,
                 width: conf.width,
                 height: conf.height,
-                komi_auto: "custom",
+                komi_auto: conf.config.ranked ? "automatic" : "custom",
                 komi: conf.komi,
                 disable_analysis: conf.disable_analysis,
                 pause_on_weekends: original_game_meta.pause_on_weekends ?? false,

@@ -867,6 +867,10 @@ describe("rematch saved settings", () => {
         });
     });
 
+    afterEach(() => {
+        (bots_list as jest.Mock).mockReturnValue([]);
+    });
+
     function rematchProps(color: "black" | "white" | "automatic"): ChallengeModalProperties {
         return {
             ...defaultProps,
@@ -913,11 +917,11 @@ describe("rematch saved settings", () => {
         expect(savedKeys).not.toContain("time_control.speed");
     });
 
-    it("hides Ranked and sends ranked: true for a bot rematch", async () => {
+    it("hides Ranked and auto-ranks a standard bot challenge", async () => {
         const user = userEvent.setup();
         (bots_list as jest.Mock).mockReturnValue([{ id: 456, username: "TestBot" }]);
         jest.mocked(post).mockResolvedValueOnce({ id: 123 });
-        render(<ChallengeModalBody {...rematchProps("black")} modal={mockModal} />);
+        render(<ChallengeModalBody {...defaultProps} playerId={456} modal={mockModal} />);
 
         expect(screen.queryByLabelText("Ranked")).not.toBeInTheDocument();
 
@@ -930,6 +934,64 @@ describe("rematch saved settings", () => {
                     ranked: true,
                     komi_auto: "automatic",
                     komi: undefined,
+                }),
+            }),
+        );
+    });
+
+    it("sends ranked: false for private, non-standard, or custom-komi bot challenges", async () => {
+        const user = userEvent.setup();
+        (bots_list as jest.Mock).mockReturnValue([{ id: 456, username: "TestBot" }]);
+
+        // Custom komi rematch stays unranked and keeps its komi.
+        jest.mocked(post).mockResolvedValueOnce({ id: 123 });
+        const { unmount } = render(
+            <ChallengeModalBody {...rematchProps("black")} modal={mockModal} />,
+        );
+        expect(screen.queryByLabelText("Ranked")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: /send challenge/i }));
+        expect(post).toHaveBeenLastCalledWith(
+            "players/456/challenge",
+            expect.objectContaining({
+                game: expect.objectContaining({
+                    ranked: false,
+                    komi_auto: "custom",
+                    komi: 0.5,
+                }),
+            }),
+        );
+        unmount();
+
+        // Direct bot challenge allows non-standard board sizes and sends ranked: false.
+        jest.mocked(post).mockResolvedValueOnce({ id: 124 });
+        const { unmount: unmountBoard } = render(
+            <ChallengeModalBody {...defaultProps} playerId={456} modal={mockModal} />,
+        );
+        await user.selectOptions(screen.getByRole("combobox", { name: /board size/i }), "5x5");
+        await user.click(screen.getByRole("button", { name: /send challenge/i }));
+        expect(post).toHaveBeenLastCalledWith(
+            "players/456/challenge",
+            expect.objectContaining({
+                game: expect.objectContaining({
+                    width: 5,
+                    height: 5,
+                    ranked: false,
+                }),
+            }),
+        );
+        unmountBoard();
+
+        // Direct bot challenge marked Private sends ranked: false.
+        jest.mocked(post).mockResolvedValueOnce({ id: 125 });
+        render(<ChallengeModalBody {...defaultProps} playerId={456} modal={mockModal} />);
+        await user.click(screen.getByLabelText("Private"));
+        await user.click(screen.getByRole("button", { name: /send challenge/i }));
+        expect(post).toHaveBeenLastCalledWith(
+            "players/456/challenge",
+            expect.objectContaining({
+                game: expect.objectContaining({
+                    private: true,
+                    ranked: false,
                 }),
             }),
         );
