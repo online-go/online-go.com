@@ -62,6 +62,7 @@ import { SidebarGameChat } from "./SidebarGameChat";
 import { GameModToolsPanel } from "./GameModToolsPanel";
 import { GameModeratorAreaPanel } from "./GameModeratorAreaPanel";
 import { GameStateHeader } from "./GameStateHeader";
+import { MoveAnnouncer } from "./MoveAnnouncer";
 import { toast } from "@/lib/toast";
 import { ignore } from "@/lib/misc";
 import { updateAntiGriefGameState } from "./AntiGrief";
@@ -1054,6 +1055,7 @@ export function Game(): React.ReactElement | null {
                 />
             )}
             <GameKeyboardShortcuts />
+            {game_id > 0 && <MoveAnnouncer />}
 
             {zen_mode && (
                 <button
