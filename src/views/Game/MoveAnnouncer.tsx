@@ -99,10 +99,21 @@ export function MoveAnnouncer(): React.ReactElement {
             }
         };
 
-        const announceLastMove = () => {
+        const announceLastMove = (missed: number = 0) => {
             const move = goban.engine.last_official_move;
             last_move_number = move.move_number;
-            announce(describeMove(move, goban.engine.prettyCoordinates(move.x, move.y)));
+            const text = describeMove(move, goban.engine.prettyCoordinates(move.x, move.y));
+            const skipped =
+                missed > 1
+                    ? interpolate(
+                          pgettext(
+                              "Read aloud before the latest move after reconnecting",
+                              "{{count}} moves played",
+                          ),
+                          { count: missed },
+                      ) + ". "
+                    : "";
+            announce(skipped + text);
         };
 
         const announceUndo = () => {
@@ -110,21 +121,23 @@ export function MoveAnnouncer(): React.ReactElement {
             announce(pgettext("Read aloud when a move is taken back", "Move undone"));
         };
 
+        const onMoveMade = () => announceLastMove();
+
         // The game loads again after a lost connection, without a "move-made"
         // event for the moves played in the meantime.
         const onLoad = () => {
             const move_number = goban.engine.last_official_move.move_number;
             if (last_move_number !== null && move_number > last_move_number) {
-                announceLastMove();
+                announceLastMove(move_number - last_move_number);
             }
             last_move_number = move_number;
         };
 
-        goban.on("move-made", announceLastMove);
+        goban.on("move-made", onMoveMade);
         goban.on("load", onLoad);
         goban.on("audio-undo-granted", announceUndo);
         return () => {
-            goban.off("move-made", announceLastMove);
+            goban.off("move-made", onMoveMade);
             goban.off("load", onLoad);
             goban.off("audio-undo-granted", announceUndo);
             window.speechSynthesis?.cancel();

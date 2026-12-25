@@ -1055,7 +1055,7 @@ export function Game(): React.ReactElement | null {
                 />
             )}
             <GameKeyboardShortcuts />
-            {game_id > 0 && <MoveAnnouncer />}
+            {game_id !== 0 && <MoveAnnouncer />}
 
             {zen_mode && (
                 <button

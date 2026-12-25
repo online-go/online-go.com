@@ -148,6 +148,25 @@ describe("MoveAnnouncer", () => {
         expect(screen.getByRole("status")).toHaveTextContent(/^White D4$/);
     });
 
+    test("says how many moves were missed while the connection was lost", () => {
+        const goban = renderAnnouncer();
+        const game = { game_id: 1, width: 19, height: 19 };
+        act(() => {
+            goban.load({ ...game, moves: [[15, 3]] as any });
+        });
+        act(() => {
+            goban.load({
+                ...game,
+                moves: [
+                    [15, 3],
+                    [3, 15],
+                    [15, 15],
+                ] as any,
+            });
+        });
+        expect(screen.getByRole("status")).toHaveTextContent(/^2 moves played\. Black Q4$/);
+    });
+
     test("stops listening when it is removed", () => {
         const goban = renderAnnouncer();
         const listeners = goban.listenerCount("move-made");
