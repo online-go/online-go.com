@@ -53,7 +53,7 @@ describe("MoveAnnouncer", () => {
 
     beforeEach(() => {
         speak = jest.fn();
-        (window as any).speechSynthesis = { speak };
+        (window as any).speechSynthesis = { speak, cancel: jest.fn() };
         (window as any).SpeechSynthesisUtterance = class {
             constructor(public text: string) {}
         };
@@ -76,6 +76,15 @@ describe("MoveAnnouncer", () => {
         expect(screen.getByRole("status")).toHaveTextContent(/^White D4$/);
         playOfficialMove(goban, 15, 15);
         expect(screen.getByRole("status")).toHaveTextContent(/^Black Q4$/);
+    });
+
+    test("announces an undo", () => {
+        const goban = renderAnnouncer();
+        playOfficialMove(goban, 3, 15);
+        act(() => {
+            goban.emit("audio-undo-granted");
+        });
+        expect(screen.getByRole("status")).toHaveTextContent(/^Move undone$/);
     });
 
     test("announces a pass", () => {

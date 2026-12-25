@@ -92,15 +92,22 @@ export function MoveAnnouncer(): React.ReactElement {
 
         // The user can be looking at an earlier position when a move arrives,
         // so this doesn't use cur_move.
-        const announceLastMove = () => {
-            const move = goban.engine.last_official_move;
-            last_move_number = move.move_number;
-
-            const text = describeMove(move, goban.engine.prettyCoordinates(move.x, move.y));
+        const announce = (text: string) => {
             setAnnouncement((prev) => ({ id: prev.id + 1, text }));
             if (preferences.get("accessibility.speak-moves")) {
                 speak(text);
             }
+        };
+
+        const announceLastMove = () => {
+            const move = goban.engine.last_official_move;
+            last_move_number = move.move_number;
+            announce(describeMove(move, goban.engine.prettyCoordinates(move.x, move.y)));
+        };
+
+        const announceUndo = () => {
+            last_move_number = goban.engine.last_official_move.move_number;
+            announce(pgettext("Read aloud when a move is taken back", "Move undone"));
         };
 
         // The game loads again after a lost connection, without a "move-made"
@@ -115,9 +122,12 @@ export function MoveAnnouncer(): React.ReactElement {
 
         goban.on("move-made", announceLastMove);
         goban.on("load", onLoad);
+        goban.on("audio-undo-granted", announceUndo);
         return () => {
             goban.off("move-made", announceLastMove);
             goban.off("load", onLoad);
+            goban.off("audio-undo-granted", announceUndo);
+            window.speechSynthesis?.cancel();
         };
     }, [goban]);
 
