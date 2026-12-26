@@ -89,3 +89,21 @@
         }
     }
 }
+
+/* Mobile */
+@media (max-width: 767px) {
+    #SettingsContainer .ThemePreferences {
+        .MiniGoban.inline {
+            margin-top: 0.5rem;
+        }
+
+        /* The label lettering sample (the one sample next to a dropdown) is
+         * much taller than the others. Its box must be as tall as the board
+         * to keep the board from covering the title above it. */
+        .with-sample-goban:has(> .left > .PreferenceDropdown) > .MiniGoban.inline {
+            height: auto;
+            margin-top: 0;
+            vertical-align: top;
+        }
+    }
+}
