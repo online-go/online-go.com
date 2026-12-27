@@ -120,6 +120,8 @@ export const cmEscapedAutoEscalationTest = async (
 
             // The rate is visible once the report is escalated, and is over the threshold
             await expect(suspendPage.locator(".escape-rate-badge.escaping-too-much")).toBeVisible();
+            await expect(suspendPage.locator(".formal-warning-status")).toBeVisible();
+            await expect(suspendPage.locator(".last-warning-info")).toBeVisible();
 
             // The escalated options include a final warning and suspension, not the simple vote
             await expect(

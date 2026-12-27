@@ -30,7 +30,7 @@
  *
  * Flow:
  * 1. Reporter plays a real 9x9 game with accused, then files an escaping report
- * 2. CM1 views the report: exactly three options, no escape rate, prior warnings shown
+ * 2. CM1 views the report: exactly three options, no escape rate, no warning history
  * 3. All 3 CMs vote escaped
  * 4. Reporter sees the acknowledgement, accused sees an informal warning
  * 5. The game is not annulled
@@ -127,7 +127,7 @@ export const cmEscapedInformalWarningTest = async (
             const reportNumber = await captureReportNumber(reporterPage);
 
             // ========================================
-            // Phase 1: CM1 sees exactly the three options, and no escape rate
+            // Phase 1: CM1 sees exactly the three options, no escape rate, no warning history
             // ========================================
 
             const cmPages = [];
@@ -151,13 +151,13 @@ export const cmEscapedInformalWarningTest = async (
             );
             expect(offered).toEqual(["did_not_escape", "escalate", "escaped"]);
 
-            // The prior warnings line still shows. It comes from the same report data as the
-            // rate, so once it is visible the rate would be visible too if it were sent.
-            await expect(cm1Page.locator(".formal-warning-status")).toBeVisible();
-
-            // The rate is hidden from CMs until the report is escalated
+            // The options come from the same report details as the rate and the warning
+            // history, so once they are offered those would be on the page too if they were sent.
+            // Both are hidden from CMs until the report is escalated.
             await expect(cm1Page.locator(".escape-rate-badge")).toHaveCount(0);
             await expect(cm1Page.locator(".escape-rate-info")).toHaveCount(0);
+            await expect(cm1Page.locator(".formal-warning-status")).toHaveCount(0);
+            await expect(cm1Page.locator(".last-warning-info")).toHaveCount(0);
 
             // ========================================
             // Phase 2: All 3 CMs vote escaped
