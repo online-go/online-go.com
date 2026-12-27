@@ -33,7 +33,11 @@ import {
 } from "@helpers/challenge-utils";
 
 import { cancelActiveGame, playMoves } from "@helpers/game-utils";
-import { expectNoAccountWarning, withReportCountTracking } from "@helpers/report-utils";
+import {
+    expectNoAccountWarning,
+    IncidentReportCountTracker,
+    withReportCountTracking,
+} from "@helpers/report-utils";
 
 export const cmEscapingCancelledGameTest = async (
     {
@@ -121,6 +125,15 @@ export const cmEscapingCancelledGameTest = async (
             "E2E_CM_ECG_V1",
         );
         await navigateToReport(cmPage, reportNumber);
+
+        // It is not in the CM's queue: the queue's report selector is shown only for a report
+        // in the queue, and a report outside it shows its plain number instead
+        await new IncidentReportCountTracker().waitForReportsLoaded(cmPage);
+        await expect(cmPage.locator(".historical-report-number")).toHaveText(
+            `R${reportNumber.slice(-3)}`,
+        );
+        await expect(cmPage.locator("#ReportsCenterSelectReport")).toHaveCount(0);
+
         await expect(
             cmPage.getByText("Resolved automatically: the game was cancelled"),
         ).toBeVisible();

@@ -134,12 +134,13 @@ export const cmEscapedInformalWarningTest = async (
             );
             expect(offered).toEqual(["did_not_escape", "escalate", "escaped"]);
 
+            // The prior warnings line still shows. It comes from the same report data as the
+            // rate, so once it is visible the rate would be visible too if it were sent.
+            await expect(cm1Page.locator(".formal-warning-status")).toBeVisible();
+
             // The rate is hidden from CMs until the report is escalated
             await expect(cm1Page.locator(".escape-rate-badge")).toHaveCount(0);
             await expect(cm1Page.locator(".escape-rate-info")).toHaveCount(0);
-
-            // The prior warnings line still shows
-            await expect(cm1Page.locator(".formal-warning-status")).toBeVisible();
 
             // ========================================
             // Phase 2: All 3 CMs vote escaped

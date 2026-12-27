@@ -15,6 +15,10 @@
  * - E2E_CM_ERH_V1, E2E_CM_ERH_V2, E2E_CM_ERH_V3 : CMs with escaping power
  *
  * The test never acknowledges the accused's warnings, so it can run again without re-seeding.
+ * The reported game is the same each run, and the server sends one formal warning per game,
+ * so only the first run after seeding gives the accused a new warning. Each run proves the
+ * formal-warning branch by the reporter's new ack_warned_escaper message: the informal branch
+ * sends a different acknowledgement, and an escalation sends none.
  */
 
 import type { CreateContextOptions } from "@helpers";
@@ -72,11 +76,15 @@ export const cmEscapedFormalWarningTest = async (
             const reportNumber = await captureReportNumber(reporterPage);
 
             const before = await readSystemMessages(createContext, ACCUSED);
+            const reporterBefore = await readSystemMessages(createContext, REPORTER);
             // The seed gives the accused two earlier escapes, one an unacknowledged formal warning
             const earlierFormal = before.filter((m) => m.message_id === "warn_escaper");
             expect(earlierFormal.length).toBeGreaterThanOrEqual(1);
             expect(earlierFormal.some((m) => m.acknowledged === null)).toBe(true);
             expect(before.some((m) => m.acknowledged !== null)).toBe(false);
+            const warnedForThisGameBefore = before.filter(
+                (m) => m.message_id === "warn_escaper" && m.interpolation_data === gameId,
+            );
 
             // Three CMs vote escaped
             for (const cmUser of CM_VOTERS) {
@@ -91,14 +99,31 @@ export const cmEscapedFormalWarningTest = async (
                 await seededCMContext.close();
             }
 
-            // The accused got a formal warning for the reported game
+            // The accused has one formal warning for the reported game: new on the first run
+            // after seeding, and not sent again on a later run
             const after = await readSystemMessages(createContext, ACCUSED);
+            const warnedForThisGame = after.filter(
+                (m) => m.message_id === "warn_escaper" && m.interpolation_data === gameId,
+            );
+            expect(warnedForThisGame, "Formal warning for the reported game").toHaveLength(1);
+            if (warnedForThisGameBefore.length === 0) {
+                expect(
+                    before.map((m) => m.id),
+                    "The formal warning is new",
+                ).not.toContain(warnedForThisGame[0].id);
+            } else {
+                expect(warnedForThisGame).toEqual(warnedForThisGameBefore);
+            }
+
+            // The reporter got a new acknowledgement that the accused was formally warned
+            const reporterBeforeIds = reporterBefore.map((m) => m.id);
+            const newReporterMessages = (await readSystemMessages(createContext, REPORTER)).filter(
+                (m) => !reporterBeforeIds.includes(m.id),
+            );
             expect(
-                after.filter(
-                    (m) => m.message_id === "warn_escaper" && m.interpolation_data === gameId,
-                ),
-                "Formal warning for the reported game",
-            ).toHaveLength(1);
+                newReporterMessages.map((m) => m.message_id),
+                "New acknowledgement to the reporter",
+            ).toEqual(["ack_warned_escaper"]);
             expect(
                 after.some(
                     (m) =>
