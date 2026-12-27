@@ -62,6 +62,8 @@ declare namespace rest_api {
             | "call_escaped_game_for_white"
             | "no_escaping"
             | "not_escaping_cancel"
+            | "escaped"
+            | "did_not_escape"
             | "annul_stalled"
             | "warn_staller"
             | "call_stalled_game_for_black"

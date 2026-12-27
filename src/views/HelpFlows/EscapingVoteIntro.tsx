@@ -21,29 +21,18 @@ import { HelpFlow, HelpItem } from "react-dynamic-help";
 
 import { llm_pgettext } from "@/lib/translate";
 
-export function EscapingJudgementToolIntro(): React.ReactElement {
+export function EscapingVoteIntro(): React.ReactElement {
     return (
         <HelpFlow
-            id="escaping-judgement-tool-intro"
+            id="escaping-vote-intro"
             showInitially={false}
-            description={llm_pgettext(
-                "Name of a dynamic help flow",
-                "Escaping Judgement Tool Introduction",
-            )}
+            description={llm_pgettext("Name of a dynamic help flow", "Escaping Vote Introduction")}
         >
-            <HelpItem target="escape-rate-badge" position="bottom-left">
+            <HelpItem target="escaped-option" position="bottom-left">
                 <div>
                     {llm_pgettext(
-                        "Help message introducing the escaping judgement tool to community moderators",
-                        "This is a new escaping judgement tool, currently under test! The idea is to vote for the informal warning if they escaped but they are not escaping too much.",
-                    )}
-                </div>
-            </HelpItem>
-            <HelpItem target="informal-warn-escaper-option" position="bottom-left">
-                <div>
-                    {llm_pgettext(
-                        "Help message about the informal warning voting option for escaping reports",
-                        "Use this one if they are not escaping too much. Report in the forum if you spot bugs or issues!",
+                        "Help message introducing the simplified escaping vote to community moderators",
+                        "You now vote only on whether the accused stopped playing. The system chooses the warning. Escalate, with a reason, if something else is needed.",
                     )}
                 </div>
             </HelpItem>
