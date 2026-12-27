@@ -49,7 +49,7 @@ export function BlockedPlayerPreferences(props: SettingGroupPageProps): React.Re
                     title={pgettext("Blocked players setting", "Block new accounts")}
                     description={pgettext(
                         "Blocked players setting",
-                        "Accounts less than 30 days old cannot challenge you, send you private messages or send you friend requests.",
+                        "Accounts less than 180 days old cannot challenge you, send you private messages or send you friend requests.",
                     )}
                 >
                     <Toggle
