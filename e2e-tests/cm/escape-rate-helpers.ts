@@ -16,14 +16,21 @@
  */
 
 import { submitReportVote } from "@helpers/report-utils";
-import { Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { BrowserContext, expect, Page } from "@playwright/test";
+import type { CreateContextOptions } from "@helpers";
 import {
     acceptDirectChallenge,
     createDirectChallenge,
     defaultChallengeSettings,
 } from "@helpers/challenge-utils";
 import { passAndScoreGame, playMoves, waitForGameViewReady } from "@helpers/game-utils";
-import { captureReportNumber, navigateToReport, reportPlayerByColor } from "@helpers/user-utils";
+import {
+    captureReportNumber,
+    generateUniqueTestIPv6,
+    navigateToReport,
+    reportPlayerByColor,
+} from "@helpers/user-utils";
 
 /**
  * Play a 9x9 game between reporter (white) and accused (black),
@@ -98,4 +105,36 @@ export async function reportAndVote(
     }
 
     return reportNumber;
+}
+
+export interface SystemMessage {
+    id: number;
+    message_id: string;
+    interpolation_data: string;
+    acknowledged: string | null;
+}
+
+/**
+ * Read every system message a seeded player has, acknowledged or not, without
+ * acknowledging anything. This is a read-only check of persisted state: it signs in
+ * through the API and never opens a page, so a pending warning dialog cannot get in the way.
+ */
+export async function readSystemMessages(
+    createContext: (options?: CreateContextOptions) => Promise<BrowserContext>,
+    username: string,
+): Promise<SystemMessage[]> {
+    const context = await createContext({
+        extraHTTPHeaders: { "X-Forwarded-For": generateUniqueTestIPv6() },
+    });
+    try {
+        const login = await context.request.post("/api/v0/login", {
+            data: { username, password: "test", ebi: randomUUID(), timezone: "UTC" },
+        });
+        await expect(login, `Log in fixture account ${username}`).toBeOK();
+        const response = await context.request.get("/api/v1/me/warning_system_messages");
+        await expect(response).toBeOK();
+        return (await response.json()) as SystemMessage[];
+    } finally {
+        await context.close();
+    }
 }

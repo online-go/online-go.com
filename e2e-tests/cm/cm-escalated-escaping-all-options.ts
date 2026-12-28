@@ -18,9 +18,10 @@
 // cspell:words EAEE
 
 /*
- * Tests that after escalating an escaping report, ALL voting options are
- * available — including both formal and informal warnings — regardless of
- * the accused's escape rate.
+ * Tests that after escalating an escaping report, ALL the escalated voting options
+ * are available — including both formal and informal warnings — regardless of
+ * the accused's escape rate, and that the first-round "escaped" / "did not escape"
+ * votes are not.
  *
  * This is a regression test for a bug where the frontend's escape-rate-based
  * filtering (which hides formal or informal options depending on rate) was
@@ -151,8 +152,8 @@ export const cmEscalatedEscapingAllOptionsTest = async (
 
         await expect(v1Page.getByText("E2E test - EAEE reporting escaping!")).toBeVisible();
 
-        // Vote for the first available option (doesn't matter which)
-        await v1Page.locator('.action-selector input[type="radio"]').first().click();
+        // Vote that the accused escaped
+        await v1Page.locator('input[value="escaped"]').click();
         await submitReportVote(v1Page);
 
         await v1Context.close();
@@ -189,10 +190,10 @@ export const cmEscalatedEscapingAllOptionsTest = async (
             v2Page.getByText("Escalated due to VotingOutcome.VOTED_ESCALATION"),
         ).toBeVisible();
 
-        // These are all the escaping actions that should be present after escalation
-        // on a finished game (no "call" actions since the game is over, no "escalate").
-        // Critically, both formal AND informal options must be present — the bug was
-        // that escape-rate filtering hid some of these on escalated reports.
+        // These are the escaping actions offered after escalation of a finished game.
+        // Critically, both formal AND informal options must be present, whatever the
+        // accused's escape rate: the bug was that escape-rate filtering hid some of
+        // these on escalated reports.
         const expectedActions = [
             "annul_escaped",
             "warn_escaper",
@@ -213,6 +214,18 @@ export const cmEscalatedEscapingAllOptionsTest = async (
             await expect(radio).toBeVisible({
                 timeout: 15000,
             });
+        }
+
+        // The simple first-round vote is not offered on an escalated report, and the
+        // "call the game" options are not offered at all.
+        const notOffered = [
+            "escaped",
+            "did_not_escape",
+            "call_escaped_game_for_black",
+            "call_escaped_game_for_white",
+        ];
+        for (const action of notOffered) {
+            await expect(v2Page.locator(`input[value="${action}"]`)).toHaveCount(0);
         }
 
         // Verify "escalate" is NOT present (already escalated)

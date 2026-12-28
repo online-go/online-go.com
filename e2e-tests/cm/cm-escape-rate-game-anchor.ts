@@ -25,11 +25,11 @@
  *
  * Scenario:
  *  - Play game G (the game under inspection), but do not report it yet.
- *  - Play game H (ends after G), report it, 3 CMs vote informal_warn_escaper
- *    so H carries an escape warning and is fully resolved.
+ *  - Play game H (ends after G), report it, 3 CMs vote escaped (a tolerable rate,
+ *    so an informal warning) so H carries an escape warning and is fully resolved.
  *  - Only now report game G and leave it pending — so H ends after G but
  *    before G's report is filed.
- *  - View report G as a CM.
+ *  - View report G as a full moderator: CMs do not see the escape rate.
  *
  * Game-anchored (correct): G's window is games ended <= G.ended = {G}. H is
  *   excluded. Predictive display: "1 escapes in 1 games".
@@ -49,6 +49,7 @@ import {
     newTestUsername,
     prepareNewUser,
     setupSeededCM,
+    setupSeededModerator,
 } from "@helpers/user-utils";
 
 import { dismissWarningDialogs, withReportCountTracking } from "@helpers/report-utils";
@@ -111,7 +112,7 @@ export const cmEscapeRateGameAnchorTest = async (
             // would include it because H ends before G's report is filed. That
             // difference is what this test discriminates.
             await playAndFinishGame(reporterPage, accusedPage, accusedUsername, 2);
-            await reportAndVote(reporterPage, cmPages, "informal_warn_escaper");
+            await reportAndVote(reporterPage, cmPages, "escaped");
 
             await accusedPage.goto("/");
             await dismissWarningDialogs(accusedPage);
@@ -125,28 +126,31 @@ export const cmEscapeRateGameAnchorTest = async (
             // on G, so under the game anchor G's window is {G} with 1 escape;
             // the old report anchor would include H too and show 2.
             await reporterPage.goto(gGameUrl);
-            const reportG = await reportAndVote(reporterPage, cmPages, "informal_warn_escaper");
+            const reportG = await reportAndVote(reporterPage, cmPages, "escaped");
 
             await accusedPage.goto("/");
             await dismissWarningDialogs(accusedPage);
             await dismissWarningDialogs(reporterPage);
 
-            // Inspect the resolved report G.
-            const cmPage = cmPages[0];
-            await navigateToReport(cmPage, reportG);
+            // Inspect the resolved report G as a full moderator: the escape rate is
+            // hidden from CMs.
+            const { seededModeratorPage: moderatorPage, seededModeratorContext } =
+                await setupSeededModerator(createContext);
+            await navigateToReport(moderatorPage, reportG);
 
-            const escapeRateInfo = cmPage.locator(".escape-rate-info");
+            const escapeRateInfo = moderatorPage.locator(".escape-rate-info");
             await expect(escapeRateInfo).toBeVisible({ timeout: 15000 });
 
             // Game-anchored: H (ended after G) is excluded, so G's window is
             // {G} alone -> "1 escapes in 1 games". The old report-anchored
             // window would include H (it ended before G's report was filed) and
             // show "2 escapes in 2 games".
-            const detail = cmPage.locator(".escape-rate-detail");
+            const detail = moderatorPage.locator(".escape-rate-detail");
             await expect(detail).toBeVisible();
             await expect(detail).toContainText(/1 escapes? in 1 games?/);
             await expect(detail).not.toContainText("2 escapes");
 
+            await seededModeratorContext.close();
             for (const ctx of cmContexts) {
                 await ctx.close();
             }

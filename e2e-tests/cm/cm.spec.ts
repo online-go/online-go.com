@@ -28,11 +28,12 @@ import { cmVoteWarnAnnulSandbaggingTest } from "./cm-vote-warn-annul-sandbagging
 import { cmVoteEscalateSandbaggingTest } from "./cm-vote-escalate-sandbagging";
 import { cmSandbaggingAccusedWonTest } from "./cm-sandbagging-accused-won";
 import { cmLastWarningInfoTest } from "./cm-last-warning-info";
-import { cmEscapeRateDisplayTest } from "./cm-escape-rate-display";
 import { cmEscapeRateGameAnchorTest } from "./cm-escape-rate-game-anchor";
-import { cmEscapeRatePredictiveBorderlineTest } from "./cm-escape-rate-predictive-borderline";
-import { cmInformalWarnEscaperTest } from "./cm-informal-warn-escaper";
-import { cmInformalWarnEscaperAndAnnulTest } from "./cm-informal-warn-escaper-and-annul";
+import { cmEscapedInformalWarningTest } from "./cm-escaped-informal-warning";
+import { cmEscapedFormalWarningTest } from "./cm-escaped-formal-warning";
+import { cmEscapedAutoEscalationTest } from "./cm-escaped-auto-escalation";
+import { cmEscapingQueueNotSerialisedTest } from "./cm-escaping-queue-not-serialised";
+import { cmEscapingCancelledGameTest } from "./cm-escaping-cancelled-game";
 import { cmEscalatedEscapingAllOptionsTest } from "./cm-escalated-escaping-all-options";
 import { cmSandbaggingInProgressGameTest } from "./cm-sandbagging-in-progress-game";
 import { cmFileMaliciousReportTest } from "./cm-file-malicious-report";
@@ -55,19 +56,29 @@ ogsTest.describe("@CM Community Moderation Tests", () => {
     ogsTest("Vote escalate sandbagging to moderators", cmVoteEscalateSandbaggingTest);
     ogsTest("Only Sandbagging is offered when the accused won", cmSandbaggingAccusedWonTest);
     ogsTest("@Slow Last warning info shown on repeat offender reports", cmLastWarningInfoTest);
-    ogsTest("@Slow Escape rate display on escaping reports", cmEscapeRateDisplayTest);
     ogsTest(
         "@Slow Escape rate window is anchored to the reported game",
         cmEscapeRateGameAnchorTest,
     );
     ogsTest(
-        "CM sees formal options at the predictive escape-rate boundary",
-        cmEscapeRatePredictiveBorderlineTest,
+        "Escaped vote gives an informal warning at a tolerable escape rate",
+        cmEscapedInformalWarningTest,
     );
-    ogsTest("Informal warning vote on escaping reports", cmInformalWarnEscaperTest);
     ogsTest(
-        "Informal warning and annul vote on escaping reports",
-        cmInformalWarnEscaperAndAnnulTest,
+        "Escaped vote gives a formal warning over the rate with no acknowledged warning",
+        cmEscapedFormalWarningTest,
+    );
+    ogsTest(
+        "Escaped vote escalates for a final warning after an acknowledged warning",
+        cmEscapedAutoEscalationTest,
+    );
+    ogsTest(
+        "CM queue shows every pending escaping report for the same accused",
+        cmEscapingQueueNotSerialisedTest,
+    );
+    ogsTest(
+        "Escaping report on a cancelled game is blocked in the report dialog",
+        cmEscapingCancelledGameTest,
     );
     ogsTest(
         "Escalated escaping report shows all voting options",

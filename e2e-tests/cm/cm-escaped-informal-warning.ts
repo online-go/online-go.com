@@ -16,25 +16,24 @@
  */
 
 /*
- * Tests that CMs can vote "informal warning and annul game" on escaping
- * reports, and that the vote resolves the report, annuls the game, and
- * sends an ack to the reporter.
+ * A CM votes only on whether the accused escaped. For a player whose escape rate is
+ * tolerable, three "escaped" votes send an informal warning to the accused and an
+ * acknowledgement to the reporter, and never annul the game.
  *
  * Uses init_e2e data:
  * - E2E_CM_IWE_V1, E2E_CM_IWE_V2, E2E_CM_IWE_V3 : CMs with escaping power
  *
  * Creates dynamically:
- * - accused user - created fresh each run
+ * - accused user - created fresh each run, so their first escape has a tolerable rate
  * - reporter user - created fresh each run
  * - 1 game between reporter and accused
  *
  * Flow:
  * 1. Reporter plays a real 9x9 game with accused, then files an escaping report
- * 2. CM1 views report and verifies escape rate badge shows "Rate: tolerable"
- * 3. All 3 CMs vote informal_warn_escaper_and_annul
- * 4. Reporter sees acknowledgement (AccountWarningAck)
- * 5. Accused sees informal warning (non-blocking AccountWarningInfo)
- * 6. Game is annulled
+ * 2. CM1 views the report: exactly three options, no escape rate, no warning history
+ * 3. All 3 CMs vote escaped
+ * 4. Reporter sees the acknowledgement, accused sees an informal warning
+ * 5. The game is not annulled
  */
 
 import type { CreateContextOptions } from "@helpers";
@@ -62,7 +61,7 @@ import { submitReportVote, withReportCountTracking } from "@helpers/report-utils
 
 const CM_VOTERS = ["E2E_CM_IWE_V1", "E2E_CM_IWE_V2", "E2E_CM_IWE_V3"];
 
-export const cmInformalWarnEscaperAndAnnulTest = async (
+export const cmEscapedInformalWarningTest = async (
     {
         createContext,
     }: { createContext: (options?: CreateContextOptions) => Promise<BrowserContext> },
@@ -70,11 +69,11 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
 ) => {
     const TIMEOUT_MS = 180 * 1000;
 
-    // Create fresh users — avoids accumulated warnings from previous runs
-    const accusedUsername = newTestUsername("IWEAAcc"); // cspell:disable-line
+    // Fresh users: the accused has no earlier escapes, so the rate is tolerable
+    const accusedUsername = newTestUsername("IWEAcc"); // cspell:disable-line
     const { userPage: accusedPage } = await prepareNewUser(createContext, accusedUsername, "test");
 
-    const reporterUsername = newTestUsername("IWEARep"); // cspell:disable-line
+    const reporterUsername = newTestUsername("IWERep"); // cspell:disable-line
     const { userPage: reporterPage } = await prepareNewUser(
         createContext,
         reporterUsername,
@@ -86,23 +85,20 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
         testInfo,
         async (tracker) => {
             // ========================================
-            // Phase 0: Play a real game, then file escaping report
+            // Phase 0: Play a real game, then file the escaping report
             // ========================================
 
-            // Reporter plays white deliberately: this challenge uses automatic komi,
-            // whose default advantage to white decides a game of only a handful of
-            // symmetric center stones with no captures — putting the accused on
-            // black instead of white means the accused loses on komi rather than
-            // winning, which escaping.not_winner now requires for the report below to
-            // be filed at all.
+            // The reporter plays white: ranked games get automatic komi, which decides
+            // this short game for white, and escaping reports cannot be filed against
+            // the winner.
             await createDirectChallenge(reporterPage, accusedUsername, {
                 ...defaultChallengeSettings,
-                ranked: false,
-                gameName: "E2E CM IWEA Report Game",
+                gameName: "E2E CM IWE Report Game",
                 boardSize: "9x9",
                 speed: "live",
                 mainTime: "300",
                 timePerPeriod: "30",
+                periods: "5",
                 color: "white",
             });
 
@@ -111,33 +107,27 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
             const goban = reporterPage.locator(".Goban[data-pointers-bound]");
             await goban.waitFor({ state: "visible" });
 
-            // Play a few moves (need >= 2 to pass the escaping report applicability check).
-            // playMoves takes (black, white) positionally — accused is black here,
-            // reporter is white.
+            // Need >= 2 moves to pass the escaping report applicability check.
+            // playMoves takes (black, white) positionally: accused is black.
             await playMoves(accusedPage, reporterPage, ["D5", "E5", "D6", "E6"], "9x9");
 
-            // End the game: both pass, both accept scoring
             await passAndScoreGame(accusedPage, reporterPage);
-
-            // Capture the game URL before navigating away — we'll verify annulment later
-            const gameUrl = reporterPage.url();
-
-            // Wait for the post-game view to settle (PlayerCard avatars,
-            // AIReview) before opening PlayerDetails.
             await waitForGameViewReady(reporterPage);
 
-            // Report the accused (black) for escaping
+            const gameId = reporterPage.url().match(/\/game\/(\d+)/)?.[1];
+            expect(gameId, "Game id in the URL").toBeDefined();
+
             await reportPlayerByColor(
                 reporterPage,
                 ".black",
                 "escaping",
-                "E2E test: player escaped this game (annul test)",
+                "E2E test: player escaped this game",
             );
 
             const reportNumber = await captureReportNumber(reporterPage);
 
             // ========================================
-            // Phase 1: Set up CMs and verify escape rate display
+            // Phase 1: CM1 sees exactly the three options, no escape rate, no warning history
             // ========================================
 
             const cmPages = [];
@@ -154,17 +144,23 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
             const cm1Page = cmPages[0];
             await navigateToReport(cm1Page, reportNumber);
 
-            // Verify escape rate badge shows "Rate: tolerable" (rate-low class)
-            const badge = cm1Page.locator(".escape-rate-badge");
-            await expect(badge).toBeVisible({ timeout: 15000 });
-            await expect(badge).toHaveClass(/rate-low/);
+            const radios = cm1Page.locator('.action-selector input[type="radio"]');
+            await expect(radios).toHaveCount(3);
+            const offered = await radios.evaluateAll((inputs) =>
+                inputs.map((input) => (input as HTMLInputElement).value).sort(),
+            );
+            expect(offered).toEqual(["did_not_escape", "escalate", "escaped"]);
 
-            const voteAction = "informal_warn_escaper_and_annul";
-            const voteOption = cm1Page.locator(`input[value="${voteAction}"]`);
-            await expect(voteOption).toBeVisible();
+            // The options come from the same report details as the rate and the warning
+            // history, so once they are offered those would be on the page too if they were sent.
+            // Both are hidden from CMs until the report is escalated.
+            await expect(cm1Page.locator(".escape-rate-badge")).toHaveCount(0);
+            await expect(cm1Page.locator(".escape-rate-info")).toHaveCount(0);
+            await expect(cm1Page.locator(".formal-warning-status")).toHaveCount(0);
+            await expect(cm1Page.locator(".last-warning-info")).toHaveCount(0);
 
             // ========================================
-            // Phase 2: All 3 CMs vote
+            // Phase 2: All 3 CMs vote escaped
             // ========================================
 
             for (let i = 0; i < cmPages.length; i++) {
@@ -172,7 +168,7 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
                 if (i > 0) {
                     await navigateToReport(cmPage, reportNumber);
                 }
-                await cmPage.locator(`input[value="${voteAction}"]`).click();
+                await cmPage.locator('input[value="escaped"]').click();
                 await submitReportVote(cmPage);
             }
 
@@ -181,20 +177,17 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
             }
 
             // ========================================
-            // Phase 3: Reporter sees acknowledgement
+            // Phase 3: Reporter sees the acknowledgement
             // ========================================
 
             await reporterPage.goto("/");
             await expect(reporterPage.locator("div.AccountWarningAck")).toBeVisible({
                 timeout: 15000,
             });
-
-            // Verify at least the first ack has a canned message
             await expect(
-                reporterPage.locator("div.AccountWarningAck .canned-message"),
-            ).toBeVisible();
+                reporterPage.locator("div.AccountWarningAck div.canned-message"),
+            ).toHaveClass(/ack_informal_warn_escaper/);
 
-            // Dismiss the ack
             const ackOkButton = reporterPage
                 .locator("div.AccountWarningAck")
                 .locator("button.primary");
@@ -202,32 +195,31 @@ export const cmInformalWarnEscaperAndAnnulTest = async (
             await expect(ackOkButton).not.toBeVisible({ timeout: 3000 });
 
             // ========================================
-            // Phase 4: Verify the accused sees the right warning type
+            // Phase 4: The accused has an informal, non-blocking warning
             // ========================================
 
             await accusedPage.goto("/");
-
-            // Verify the accused sees an informal warning (INFO severity, non-blocking)
             await expect(accusedPage.locator(".AccountWarningInfo")).toBeVisible({
                 timeout: 15000,
             });
+            await expect(accusedPage.locator(".AccountWarningInfo .canned-message")).toHaveClass(
+                /informal_warn_escaper/,
+            );
 
-            // Dismiss informal warning
             const infoOk = accusedPage.locator(".AccountWarningInfo button.primary");
             await infoOk.click();
             await expect(infoOk).not.toBeVisible();
 
-            // Verify no BLOCKING warning dialog (formal/WARNING severity)
+            // No blocking (formal) warning dialog
             await expect(accusedPage.locator("div.AccountWarning")).not.toBeVisible();
 
             // ========================================
-            // Phase 5: Verify the game was annulled
+            // Phase 5: The game was not annulled
             // ========================================
 
-            await reporterPage.goto(gameUrl);
-            const annulledIndicator = reporterPage.locator(".annulled-indicator");
-            await expect(annulledIndicator).toBeVisible({ timeout: 15000 });
-            await expect(annulledIndicator).toContainText("Annulled");
+            const game = await reporterPage.request.get(`/api/v1/games/${gameId}`);
+            await expect(game).toBeOK();
+            expect((await game.json()).annulled).toBe(false);
 
             await tracker.assertCountReturnedToInitial(reporterPage);
         },
