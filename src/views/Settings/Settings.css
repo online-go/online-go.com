@@ -461,6 +461,22 @@
 
     #SettingsContainer {
         align-items: stretch;
+
+        .PreferenceLineTitle,
+        .PreferenceLineDescription {
+            max-width: 100%;
+            min-width: 0;
+        }
+
+        /* The limit leaves room for the 1rem left margin, so wide controls
+         * such as the theme pickers shrink to fit the screen. */
+        .PreferenceLineBody {
+            max-width: calc(100% - 1rem);
+
+            > * {
+                max-width: 100%;
+            }
+        }
     }
 }
 
