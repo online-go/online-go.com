@@ -188,10 +188,22 @@ describe("escaping data checks", () => {
         // A scored finish — both players passed and accepted, nobody resigned — is
         // exactly the case not_winner exists to catch: the accused plainly played,
         // whether they won on the board or the reporter simply timed out.
-        const results = await evaluate(gamedata({ outcome: "Score", winner: 7 }));
+        const results = await evaluate(gamedata({ outcome: "3.5 points", winner: 7 }));
         expect(results).toHaveLength(1);
         expect(results[0].id).toBe("escaping.not_winner");
-        expect(results[0].message).toMatch(/that player won this game/i);
+        expect(results[0].message).toMatch(/won this game on score/i);
+    });
+
+    test("not_winner says the wrong player is reported when the accused won without scoring", async () => {
+        // The accused won because the other player timed out or disconnected: the
+        // reporter picked the wrong player, and "won on score" would be untrue.
+        for (const outcome of ["Timeout", "Disconnection"]) {
+            const results = await evaluate(gamedata({ outcome, winner: 7 }));
+            expect(results).toHaveLength(1);
+            expect(results[0].id).toBe("escaping.not_winner");
+            expect(results[0].message).not.toMatch(/on score/i);
+            expect(results[0].message).toMatch(/report that player instead/i);
+        }
     });
 
     test("not_winner does not block a resignation-ended game the accused won", async () => {
