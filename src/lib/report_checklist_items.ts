@@ -122,17 +122,29 @@ const escapingNotWinner: AsyncDataCheckItem = {
         // playing" plainly does not apply.
         const accused_won_without_resignation =
             gamedata.winner === ctx.reported_user_id && !gamedata.outcome.includes("Resignation");
-        return accused_won_without_resignation
-            ? {
-                  met: false,
-                  message: pgettext(
+        if (!accused_won_without_resignation) {
+            return { met: true };
+        }
+        // A scored game's outcome is its margin, such as "3.5 points". Any other
+        // outcome the accused won (a timeout, a disconnection) means the player
+        // who left is the other one, and the reporter has picked the wrong player.
+        const won_on_score = !Number.isNaN(parseFloat(gamedata.outcome));
+        return {
+            met: false,
+            message: won_on_score
+                ? pgettext(
                       "A message when trying to create a report that doesn't make sense",
                       `That player won this game on score, so 'stopped playing' does not apply.
 
 Please choose a different type of report, if there is a different problem.`,
+                  )
+                : pgettext(
+                      "Shown when someone reports the winner of a game for stopped-playing, and the game did not end by scoring",
+                      `That player won this game, so 'stopped playing' does not apply to them.
+
+If it was the other player who stopped playing, report that player instead.`,
                   ),
-              }
-            : { met: true };
+        };
     },
 };
 
