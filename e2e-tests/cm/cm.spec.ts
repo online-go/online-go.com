@@ -77,7 +77,7 @@ ogsTest.describe("@CM Community Moderation Tests", () => {
         cmEscapingQueueNotSerialisedTest,
     );
     ogsTest(
-        "Escaping report on a cancelled game is resolved without a vote",
+        "Escaping report on a cancelled game is blocked in the report dialog",
         cmEscapingCancelledGameTest,
     );
     ogsTest(

@@ -45,6 +45,7 @@ describe("REPORT_CHECKLISTS resolved lists", () => {
             [
                 "report.game_identified",
                 "escaping.game_ended",
+                "escaping.not_cancelled",
                 "escaping.not_winner",
                 "escaping.not_resigned",
                 "escaping.enough_moves",
@@ -182,6 +183,17 @@ describe("escaping data checks", () => {
         expect(states["escaping.not_winner"]).toBe("satisfied");
         expect(states["escaping.not_resigned"]).toBe("satisfied");
         expect(states["escaping.enough_moves"]).toBe("satisfied");
+    });
+
+    test("blocks a cancelled game, whichever player cancelled it", async () => {
+        // The player who did not cancel is recorded as the winner, so without this
+        // check a game the reporter cancelled would be turned away as "won on score".
+        for (const winner of [7, 99]) {
+            const results = await evaluate(gamedata({ outcome: "Cancellation", winner }));
+            expect(results).toHaveLength(1);
+            expect(results[0].id).toBe("escaping.not_cancelled");
+            expect(results[0].message).toMatch(/was cancelled/i);
+        }
     });
 
     test("blocks on not_winner when the accused won a scored game", async () => {

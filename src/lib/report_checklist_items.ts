@@ -93,6 +93,31 @@ Please choose a different type of report, if there is a different problem.`,
     },
 };
 
+const escapingNotCancelled: AsyncDataCheckItem = {
+    kind: "data_check",
+    sync: false,
+    id: "escaping.not_cancelled",
+    label: pgettext("A report checklist item", "The game was not cancelled"),
+    blocking: true,
+    evaluate: async (ctx) => {
+        const gamedata = await ctx.fetchGamedata();
+        if (typeof gamedata.outcome !== "string") {
+            return "unavailable";
+        }
+        return gamedata.outcome === "Cancellation"
+            ? {
+                  met: false,
+                  message: pgettext(
+                      "Shown when someone reports stopped-playing on a game that was cancelled",
+                      `This game was cancelled, so 'stopped playing' does not apply: a player is allowed to cancel a game in its first moves.
+
+Please choose a different type of report, if there is a different problem.`,
+                  ),
+              }
+            : { met: true };
+    },
+};
+
 const escapingNotWinner: AsyncDataCheckItem = {
     kind: "data_check",
     sync: false,
@@ -423,6 +448,7 @@ export const REPORT_CHECKLISTS: Record<string, ChecklistItem[]> = {
     escaping: [
         gameIdentifiedItem,
         escapingGameEnded,
+        escapingNotCancelled,
         escapingNotWinner,
         escapingNotResigned,
         escapingEnoughMoves,
