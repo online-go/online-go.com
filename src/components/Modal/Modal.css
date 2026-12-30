@@ -59,7 +59,7 @@
     border-radius: 0.3rem;
 
     .header {
-        flex: 0;
+        flex: 0 0 auto;
         padding: 0.5rem;
         padding-top: 1rem;
         padding-left: 2rem;
@@ -85,7 +85,7 @@
     }
 
     .buttons {
-        flex: 0;
+        flex: 0 0 auto;
         padding: 0.5rem 1rem;
         display: flex;
         justify-content: space-between;

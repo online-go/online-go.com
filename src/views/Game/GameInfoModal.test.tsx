@@ -109,15 +109,16 @@ function creatorField() {
     return screen.getByText("Creator", { selector: "dt" }).nextElementSibling;
 }
 
-test("loads a missing creator from the game record and shows the public player header", async () => {
+test("loads a missing creator from the game record and clears the private label", async () => {
     let resolveGame!: (game: { creator: number }) => void;
     mockGet.mockReturnValue(
         new Promise((resolve) => {
             resolveGame = resolve;
         }),
     );
-    const { container } = render(<GameInfoModal {...modalProps()} />);
+    render(<GameInfoModal {...modalProps()} />);
     expect(creatorField()).toBeEmptyDOMElement();
+    expect(screen.getByText("Private")).toBeInTheDocument();
 
     await act(async () => {
         resolveGame({ creator: 42 });
@@ -126,8 +127,7 @@ test("loads a missing creator from the game record and shows the public player h
     expect(mockGet).toHaveBeenCalledTimes(1);
     expect(mockGet).toHaveBeenCalledWith("games/123");
     expect(creatorField()).toHaveTextContent("Player 42");
-    expect(container.querySelector(".header h3 [data-player-id='11']")).not.toBeNull();
-    expect(container.querySelector(".header h3 [data-player-id='12']")).not.toBeNull();
+    expect(screen.queryByText("Private")).toBeNull();
     expect(screen.queryByText("Save")).toBeNull();
 });
 

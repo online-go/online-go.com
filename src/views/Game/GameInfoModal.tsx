@@ -293,24 +293,6 @@ export class GameInfoModal extends Modal<Events, GameInfoModalProperties, GameIn
         this.props.config.rules = ev.target.value as GobanEngineRules;
         this.forceUpdate();
     };
-    twoPlayerTeamList = () =>
-        this.state.creatorId ? (
-            <h3>
-                <Player disableCacheUpdate icon rank user={this.props.black} />
-                {_("vs.")}
-                <Player disableCacheUpdate icon rank user={this.props.white} />
-            </h3>
-        ) : (
-            <h3>
-                <i>{_("Private")}</i>
-            </h3>
-        );
-
-    rengoTeamList = () => (
-        <div className="rengo-teams-container">
-            {/* this space intentionally left blank: it doesn't work out to try to show rengo teams in this small modal */}
-        </div>
-    );
 
     render() {
         const config = this.props.config;
@@ -337,14 +319,17 @@ export class GameInfoModal extends Modal<Events, GameInfoModalProperties, GameIn
         return (
             <div className="Modal GameInfoModal">
                 <div className="header">
+                    <h2>{_("Game information")}</h2>
                     {(config.rengo || null) && (
                         <div className="rengo-header">
                             {config.rengo_casual_mode ? _("Casual Rengo!") : _("Strict Rengo!")}
                         </div>
                     )}
-
-                    <h2>{config.game_name}</h2>
-                    {this.props.config.rengo ? this.rengoTeamList() : this.twoPlayerTeamList()}
+                    {!config.rengo && !this.state.creatorId && (
+                        <span className="private-game-label">
+                            <i>{_("Private")}</i>
+                        </span>
+                    )}
                 </div>
                 <div className="body">
                     <dl className="horizontal">

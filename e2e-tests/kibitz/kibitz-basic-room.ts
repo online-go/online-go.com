@@ -256,7 +256,9 @@ export const kibitzBasicRoomTest = async ({
     await moreActions.locator("button", { hasText: "Game information" }).click();
     const gameInfo = watcherPage.locator(".GameInfoModal");
     await expect(gameInfo).toBeVisible({ timeout: 15000 });
-    await expect(gameInfo.locator("h2")).toHaveText(new RegExp(`^${secondGameTitleHead}`));
+    await expect(gameInfo.locator('dt:has-text("Game") + dd')).toHaveText(
+        new RegExp(`^${secondGameTitleHead}`),
+    );
     await gameInfo.locator(".buttons button", { hasText: "Close" }).click();
     await expect(gameInfo).toBeHidden({ timeout: 15000 });
     console.log(`[kibitz basic-room] room now watching game ${secondGameId}`);
