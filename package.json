@@ -115,6 +115,7 @@
         "terser": "^5.44.0",
         "ts-jest": "29.4.12",
         "typescript": "npm:@typescript/typescript6@6.0.2",
+        "vibegarden": "^0.6.21",
         "vite": "8.2.0",
         "vite-bundle-visualizer": "^1.2.1",
         "vite-plugin-checker": "0.14.5",

@@ -38,6 +38,7 @@ import autoprefixer from "autoprefixer";
 import cssnano from "cssnano";
 import Color from "color";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import vibegarden from "vibegarden/vite";
 import cssSourcemap from "vite-plugin-css-sourcemap";
 import { execSync } from "child_process";
 import { createProxyWarningLogger } from "./scripts/vite-proxy-logger.ts";
@@ -493,6 +494,7 @@ export default defineConfig({
         admin_host_proxy(),
         ogs_vite_middleware(),
         react(),
+        vibegarden(),
         //circularDependency(),
         {
             name: "welcome-message",

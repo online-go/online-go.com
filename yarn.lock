@@ -9682,6 +9682,11 @@ typed-array-length@^1.0.7:
     possible-typed-array-names "^1.0.0"
     reflect.getprototypeof "^1.0.6"
 
+typescript@^6.0.3:
+  version "6.0.3"
+  resolved "https://registry.yarnpkg.com/typescript/-/typescript-6.0.3.tgz#90251dc007916e972786cb94d74d15b185577d21"
+  integrity sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==
+
 "typescript@npm:@typescript/typescript6@6.0.2":
   version "6.0.2"
   resolved "https://registry.yarnpkg.com/@typescript/typescript6/-/typescript6-6.0.2.tgz#79e0e47492564c83f8602013d7dd10d5ebc51a8c"
@@ -9844,6 +9849,13 @@ valid-url@^1.0.9:
   version "1.0.9"
   resolved "https://registry.yarnpkg.com/valid-url/-/valid-url-1.0.9.tgz#1c14479b40f1397a75782f115e4086447433a200"
   integrity sha512-QQDsV8OnSf5Uc30CKSwG9lnhMPe6exHtTXLRYX8uMwKENy640pU+2BgBL0LRbDh/eYRahNCS7aewCx0wf3NYVA==
+
+vibegarden@^0.6.21:
+  version "0.6.21"
+  resolved "https://registry.yarnpkg.com/vibegarden/-/vibegarden-0.6.21.tgz#8f18c12aee64da98398f5d5251b97378365d4536"
+  integrity sha512-p2f1L3pFHuRWFIU1QJOXQgQJ5TLbSvylzjB8ciKphFriv6qRa9xd37Qftht24JxTWiRygGT5dW1OdbmYmg9zRQ==
+  dependencies:
+    typescript "^6.0.3"
 
 vite-bundle-visualizer@^1.2.1:
   version "1.2.1"
