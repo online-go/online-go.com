@@ -20,31 +20,25 @@
 
     .header {
         display: flex;
-        flex-direction: column;
-    }
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 1rem 1.5rem;
 
-    h3 > span {
-        margin: 0 0.3rem 0 0.3rem;
-    }
-
-    .rengo-teams-container {
-        margin-top: 0.5rem;
-        display: flex;
-        flex-direction: row;
-        width: 100%;
-        overflow: scroll;
-
-        .rengo-team-list {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            flex-grow: 1;
-
-            span.team-title {
-                border-bottom: solid 1px;
-                margin-bottom: 0.3rem;
-            }
+        .rengo-header {
+            margin-bottom: 0;
         }
+
+        .private-game-label {
+            color: var(--shade2);
+        }
+    }
+
+    dt,
+    dd {
+        line-height: 1.5;
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
     }
 
     dt {
@@ -53,6 +47,7 @@
 
     dd {
         width: 70%;
+        overflow-wrap: anywhere;
     }
 
     .demo-time-control {
