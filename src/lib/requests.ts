@@ -199,6 +199,8 @@ export const getUncoalesced = request("GET", { coalesce: false });
  * @returns a Promise that resolves with the response payload.
  */
 export const post = request("POST");
+/** Start a separate POST even if an identical request is still in flight. */
+export const postUncoalesced = request("POST", { coalesce: false });
 /**
  * Fetches data using the PUT method.
  * @param url the URL for the request. If a relative path is passed, /api/vi/

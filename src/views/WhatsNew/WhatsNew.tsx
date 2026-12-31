@@ -18,7 +18,7 @@
 import * as React from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import * as data from "@/lib/data";
-import { get, post, put } from "@/lib/requests";
+import { get, post, postUncoalesced, put } from "@/lib/requests";
 import { _, pgettext, current_language, moment } from "@/lib/translate";
 import { errorAlerter } from "@/lib/misc";
 import { alert } from "@/lib/swal_config";
@@ -156,7 +156,7 @@ export function WhatsNew(): React.ReactElement | null {
         });
         setUserReactions((prev) => (adding ? [...prev, emoji] : prev.filter((e) => e !== emoji)));
 
-        post(`whats_new/${currentPost.id}/reactions/`, { emoji })
+        postUncoalesced(`whats_new/${currentPost.id}/reactions/`, { emoji })
             .then((response: { action: string; emoji: string; counts: Record<string, number> }) => {
                 setReactionCounts(response.counts);
             })
