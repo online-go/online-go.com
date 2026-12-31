@@ -41,6 +41,7 @@ import { disableTouchAction, enableTouchAction } from "@/views/Game/touch_action
 import { browserHistory } from "@/lib/ogsHistory";
 import { errorAlerter, ignore } from "@/lib/misc";
 import { registerMoveTreeBoard } from "@/lib/move_tree_boards";
+import { promoteLongestVariationToMain } from "@/lib/promote_longest_variation";
 import { post } from "@/lib/requests";
 import { alert } from "@/lib/swal_config";
 import * as data from "@/lib/data";
@@ -1303,6 +1304,26 @@ export class GobanController extends EventEmitter<GobanControllerEvents> {
                         this.goban.syncReviewMove();
                     }
                 });
+        }
+    };
+    promoteLongestVariation = () => {
+        if (this.goban.mode !== "analyze") {
+            return;
+        }
+
+        try {
+            /* Don't try to reorder branches when the user is selecting stuff somewhere on the page */
+            if (!window.getSelection()?.isCollapsed) {
+                return;
+            }
+        } catch {
+            // ignore error
+        }
+
+        if (promoteLongestVariationToMain(this.goban.engine.move_tree)) {
+            this.goban.engine.move_tree_layout_dirty = true;
+            this.goban.move_tree_redraw();
+            this.goban.emit("update");
         }
     };
     copyBranch = () => {

@@ -77,6 +77,39 @@ describe("GobanController", () => {
         }
     });
 
+    it("promotes the longest variation in analyze mode", () => {
+        const controller = new GobanController({
+            width: 9,
+            height: 9,
+            move_tree: {
+                x: -1,
+                y: -1,
+                branches: [
+                    {
+                        x: 2,
+                        y: 2,
+                    },
+                    {
+                        x: 3,
+                        y: 3,
+                        branches: [
+                            { x: 4, y: 4 },
+                            { x: 5, y: 5 },
+                        ],
+                    },
+                ],
+            },
+        });
+        const root = controller.goban.engine.move_tree;
+        const branches = root.branches.map((b) => `${b.x},${b.y}`);
+        controller.goban.setMode("analyze");
+
+        controller.promoteLongestVariation();
+
+        expect(branches).toEqual(["2,2", "3,3"]);
+        expect(root.branches.map((b) => `${b.x},${b.y}`)).toEqual(["3,3", "2,2"]);
+    });
+
     it("finds the actual trunk tail even when a variation exists", () => {
         const tail = makeMoveNode(7);
         const trunk = makeMoveNode(6, tail);
