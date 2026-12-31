@@ -26,10 +26,10 @@ import {
     type ChatMessage,
     type TypedChatBody,
 } from "@/lib/chat_manager";
+import { isSystemMessage } from "@/lib/chatMessageText";
 import { del, get, post, put } from "@/lib/requests";
 import { push_manager } from "@/components/UIPush/UIPush";
 import { KIBITZ_DIRECTORY_CHANNEL } from "@/lib/useKibitzDirectoryRooms";
-import { interpolate, pgettext } from "@/lib/translate";
 import type { User } from "goban";
 import { getCurrentKibitzUser, isKibitzAccessBlockedForUser } from "./kibitzAnalysisPolicy";
 import {
@@ -37,13 +37,7 @@ import {
     isKibitzRoomTitleTakenError,
 } from "./kibitzAnalysisPolicyText";
 import { kibitzTelemetry } from "./kibitzTelemetry";
-import {
-    boardHref,
-    boardIdsFromKey,
-    boardKey,
-    sameBoard,
-    type KibitzBoardKey,
-} from "./kibitzBoardRef";
+import { boardIdsFromKey, boardKey, sameBoard, type KibitzBoardKey } from "./kibitzBoardRef";
 import type {
     KibitzPresetBlock,
     KibitzProposal,
@@ -501,7 +495,7 @@ function mapChatToStreamItem(msg: ChatMessage, roomId: string): KibitzStreamItem
         country: msg.country,
     };
 
-    if (msg.system) {
+    if (isSystemMessage(msg)) {
         return {
             id,
             room_id: roomId,
@@ -515,18 +509,6 @@ function mapChatToStreamItem(msg: ChatMessage, roomId: string): KibitzStreamItem
 
     if (typeof m === "object" && m !== null) {
         const typed = m as TypedChatBody;
-        if (typed.type === "system") {
-            return {
-                id,
-                room_id: roomId,
-                type: "system",
-                created_at,
-                author,
-                text: typed.text ?? "",
-                game_id: typed.game_id,
-                links: typed.links,
-            };
-        }
         if (typed.type === "analysis") {
             return {
                 id,
@@ -1296,9 +1278,6 @@ export class KibitzController extends EventEmitter<KibitzControllerEvents> {
             // Apply locally; board-changed UIPush will arrive and be a no-op
             // because the resulting summary will already match.
             this.onBoardChanged(payload);
-            // Per briefing § 2.8: the initiating client posts the resulting
-            // system chat line so the room's stream has a record of the swap.
-            this.postChangeBoardSystemMessage(roomId, game);
             kibitzTelemetry.record("change_board");
             return true;
         } catch (error) {
@@ -1348,42 +1327,6 @@ export class KibitzController extends EventEmitter<KibitzControllerEvents> {
             console.warn("kibitz: deleteRoom failed", roomId, error);
             return false;
         }
-    }
-
-    private postChangeBoardSystemMessage(roomId: string, game: KibitzWatchedGame): void {
-        if (this._active_room?.id !== roomId) {
-            return;
-        }
-        const user = getCurrentKibitzUser();
-        if (!user || user.anonymous) {
-            return;
-        }
-        const board = boardKey(game);
-        if (!board) {
-            return;
-        }
-        const title = game.title || `#${game.review_id ?? game.game_id}`;
-        const text = game.review_id
-            ? interpolate(
-                  pgettext(
-                      "Kibitz system message announcing that the room now watches a demo board or review",
-                      "{{username}} changed the watched board to {{title}}",
-                  ),
-                  { username: user.username, title },
-              )
-            : interpolate(
-                  pgettext(
-                      "Kibitz system message announcing the new watched game",
-                      "{{username}} changed the watched game to {{title}}",
-                  ),
-                  { username: user.username, title },
-              );
-        this.sendTypedToActiveChannel({
-            type: "system",
-            text,
-            ...(game.review_id ? {} : { game_id: game.game_id }),
-            links: [{ text: title, href: boardHref(board) }],
-        });
     }
 
     private sendTypedToActiveChannel(body: TypedChatBody): void {

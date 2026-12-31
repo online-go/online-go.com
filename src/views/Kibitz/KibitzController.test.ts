@@ -669,7 +669,7 @@ describe("KibitzController telemetry", () => {
         controller.destroy();
     });
 
-    it("announces a successful manual game change once in the room chat", async () => {
+    it("leaves the change-board chat line to the server", async () => {
         const sendTypedBody = jest.fn();
         jest.mocked(analysisPolicy.getCurrentKibitzUser).mockReturnValue({
             id: 12,
@@ -690,59 +690,7 @@ describe("KibitzController telemetry", () => {
             await controller.selectRoom("user-3");
             mockedPost.mockResolvedValueOnce(roomPayload("user-3").room);
             expect(await controller.changeBoard("user-3", game)).toBe(true);
-            expect(sendTypedBody).toHaveBeenCalledTimes(1);
-            expect(sendTypedBody).toHaveBeenCalledWith({
-                type: "system",
-                text: "Alice changed the watched game to g",
-                game_id: 5,
-                links: [{ text: "g", href: "/game/5" }],
-            });
-
-            mockedPost.mockRejectedValueOnce(new Error("failed"));
-            expect(await controller.changeBoard("user-3", game)).toBe(false);
-            expect(sendTypedBody).toHaveBeenCalledTimes(1);
-        } finally {
-            controller.destroy();
-            jest.mocked(analysisPolicy.getCurrentKibitzUser).mockReturnValue(null);
-        }
-    });
-
-    it("does not announce a completed change in a different room", async () => {
-        const sendFirst = jest.fn();
-        const sendSecond = jest.fn();
-        const proxy = (sendTypedBody: jest.Mock) => ({
-            on: jest.fn(),
-            off: jest.fn(),
-            part: jest.fn(),
-            channel: { chat_log: [], users_by_join: [], sendTypedBody },
-        });
-        jest.mocked(analysisPolicy.getCurrentKibitzUser).mockReturnValue({
-            id: 12,
-            username: "Alice",
-            anonymous: false,
-        });
-        jest.mocked(chatManager.chat_manager.join)
-            .mockReturnValueOnce(proxy(sendFirst) as unknown as ChatChannelProxy)
-            .mockReturnValueOnce(proxy(sendSecond) as unknown as ChatChannelProxy);
-        mockedGet.mockResolvedValueOnce([]);
-        const controller = new KibitzController();
-        try {
-            await flushPromises();
-            mockedGet.mockResolvedValueOnce(roomPayload("user-3"));
-            await controller.selectRoom("user-3");
-            let finishChange: (value: unknown) => void = () => undefined;
-            mockedPost.mockReturnValueOnce(
-                new Promise((resolve) => {
-                    finishChange = resolve;
-                }),
-            );
-            const pending = controller.changeBoard("user-3", game);
-            mockedGet.mockResolvedValueOnce(roomPayload("user-4"));
-            await controller.selectRoom("user-4");
-            finishChange(roomPayload("user-3").room);
-            expect(await pending).toBe(true);
-            expect(sendFirst).not.toHaveBeenCalled();
-            expect(sendSecond).not.toHaveBeenCalled();
+            expect(sendTypedBody).not.toHaveBeenCalled();
         } finally {
             controller.destroy();
             jest.mocked(analysisPolicy.getCurrentKibitzUser).mockReturnValue(null);
@@ -780,10 +728,12 @@ describe("KibitzController telemetry", () => {
 });
 
 test.each([
-    { type: "chat", system: false },
-    { type: "system", system: false },
-    { type: "system", system: true },
-])("keeps game metadata in $type history (system flag: $system)", async ({ type, system }) => {
+    { type: "chat", system: false, id: 9, expected: "chat" },
+    { type: "system", system: false, id: 0, expected: "system" },
+    { type: "system", system: true, id: 9, expected: "system" },
+    { type: "system", system: false, id: 9, expected: "chat" },
+])("maps a $type body from $id (system flag: $system) to $expected", async (testCase) => {
+    const { type, system, id, expected } = testCase;
     mockedGet.mockResolvedValueOnce([]);
     const controller = new KibitzController();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -795,7 +745,7 @@ test.each([
             chat_log: [
                 {
                     channel: "kibitz-room-1",
-                    id: 9,
+                    id,
                     username: "Author",
                     ranking: 0,
                     professional: false,
@@ -825,9 +775,13 @@ test.each([
     expect(controller.stream).toContainEqual(
         expect.objectContaining({
             id: "message-1",
+            type: expected,
             text: "Look here",
-            game_id: 42,
+            ...(type === expected ? { game_id: 42 } : {}),
             ...(type === "chat" ? { move_number: 17 } : {}),
+            ...(expected === "chat"
+                ? { author: expect.objectContaining({ id, username: "Author" }) }
+                : {}),
         }),
     );
     controller.destroy();
