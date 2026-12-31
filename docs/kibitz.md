@@ -298,10 +298,11 @@ review has no such rule, so it is never held back.
 The list toggle shows `KibitzUsersIcon`
 (`src/components/ChatUserList/KibitzUsersIcon.tsx`, the `fa-users` heads
 with a speech bubble above) whenever at least one room is watching the
-game, and its number becomes the game chat users plus the viewers across
-those rooms: people watching the game anywhere, with the cards accounting
-for the difference from the names in the list. A viewer with both the
-game page and a room open counts twice. Only `Game.tsx` switches this on,
+game, and its number is the board chat's user count, one entry per account:
+a room viewer joins the watched board's chat channel through its main board,
+the same channel a direct watcher joins, so the roster already includes
+everyone on the board once. The room cards still show each room's own
+`viewer_count`. Only `Game.tsx` switches this on,
 through `show_kibitz_rooms`, for games, reviews and demo boards; the annul
 queue, which also mounts `GameChat`, does not.
 `ChatKibitzRoom` on the Chat page is the sibling card, keyed by chat
