@@ -25,9 +25,8 @@ import { chat_markup } from "./chat_markup";
 export const MAX_SYSTEM_LINKS = 4;
 
 /**
- * Only same-site paths: a typed system body can be sent by any signed-in
- * client, so an off-site href would let someone post an official-looking
- * line that leads away from OGS.
+ * Only same-site paths, so an official-looking line can never lead away from
+ * OGS. comm-server applies the same rule.
  */
 const SAME_SITE_PATH = /^\/(?!\/)[^\s\\]*$/;
 

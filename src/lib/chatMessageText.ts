@@ -15,8 +15,18 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import type { TypedChatBody } from "./chat_manager";
+import type { ChatMessage, TypedChatBody } from "./chat_manager";
 
 export function getChatMessageText(body: string | TypedChatBody): string | undefined {
     return typeof body === "string" ? body : body.type === "chat" ? body.text : undefined;
+}
+
+/** Whether a message is an official system line. The body is written by the
+ *  sender, so a "system" type counts only from the server's sender id, 0. */
+export function isSystemMessage(msg: Pick<ChatMessage, "id" | "system" | "message">): boolean {
+    const body = msg.message.m;
+    return (
+        msg.system === true ||
+        (msg.id === 0 && typeof body === "object" && body !== null && body.type === "system")
+    );
 }

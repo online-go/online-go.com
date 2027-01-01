@@ -32,6 +32,11 @@ for Kibitz. Normal game chat keeps its existing minimum width and controls.
 A people column stands beside the chat log; the People action switches it
 off and it drops on its own when the chat panel is narrower than 22rem.
 
+Only the server posts system lines, including the line for a board change.
+A chat body with type `system` is official only when its sender id is 0 or the
+server sets the `system` flag on the message. In all chat channels, such a
+body from any other sender shows as a normal line with its author.
+
 The room chat shows only the latest game-switch warning for the active
 pending game. Once the switch completes or is cancelled, that warning is
 hidden, including when replaying chat history. Completed-switch messages

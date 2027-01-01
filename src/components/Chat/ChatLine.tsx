@@ -25,7 +25,7 @@ import type { Goban } from "goban";
 import { ChatBodyText } from "./ChatBodyText";
 import { ChatDateLine } from "./ChatDateLine";
 import type { ChatMessage, ChatSystemLink, TypedChatBody } from "@/lib/chat_manager";
-import { getChatMessageText } from "@/lib/chatMessageText";
+import { getChatMessageText, isSystemMessage } from "@/lib/chatMessageText";
 import { profanity_filter } from "@/lib/profanity_filter";
 
 let name_match_regex = /^loading...$/;
@@ -61,13 +61,7 @@ export function ChatLine(props: ChatLineInterface): React.ReactElement {
     const last_line = props.lastLine;
     const user = line;
 
-    const sys_body_typed =
-        typeof line.message.m === "object" &&
-        line.message.m !== null &&
-        line.message.m.type === "system"
-            ? line.message.m
-            : null;
-    if (line.system || sys_body_typed) {
+    if (isSystemMessage(line)) {
         const sys_body = line.message.m;
         const sys_text = typeof sys_body === "string" ? sys_body : (sys_body.text ?? "");
         const sys_links = typeof sys_body === "string" ? undefined : sys_body.links;
