@@ -117,12 +117,12 @@ export function ThemePreferences(): React.ReactElement | null {
     const [show_visit_counts, setShowVisitCounts] = usePreference("ai-review-show-visit-counts");
     const [show_on_board, setShowOnBoard] = usePreference("ai-review-show-on-board");
     const [animate_turn_clock, setAnimateTurnClock] = usePreference("animate-turn-clock");
-    const [move_number_control_mode, _setMoveNumberControlMode] = usePreference(
+    const [move_number_control_mode, setMoveNumberControlMode] = usePreference(
         "move-number-control-mode",
     );
 
     //const [show_move_numbers, _setShowMoveNumbers] = usePreference("show-move-numbers");
-    const [show_variation_move_numbers, _setShowVariationMoveNumbers] = usePreference(
+    const [show_variation_move_numbers, setShowVariationMoveNumbers] = usePreference(
         "show-variation-move-numbers",
     );
     const [_refresh, refresh] = React.useState(0);
@@ -150,7 +150,7 @@ export function ThemePreferences(): React.ReactElement | null {
     */
 
     const toggleShowVariationMoveNumbers = React.useCallback((tf: boolean) => {
-        _setShowVariationMoveNumbers(tf);
+        setShowVariationMoveNumbers(tf);
     }, []);
 
     function setStoneFontScale(ev: React.ChangeEvent<HTMLInputElement>) {
@@ -716,7 +716,7 @@ export function ThemePreferences(): React.ReactElement | null {
                     ]}
                     onChange={(value: string) => {
                         if (value === "slider" || value === "buttons") {
-                            _setMoveNumberControlMode(value);
+                            setMoveNumberControlMode(value);
                         }
                     }}
                 />
