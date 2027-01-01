@@ -27,8 +27,5 @@ export function capturePuzzlesVisible(
     user: { id: number },
     experimentalInterface: boolean,
 ): boolean {
-    return (
-        (false as any) &&
-        (siteEnvironment() !== "production" || user.id === 1 || experimentalInterface)
-    );
+    return siteEnvironment() !== "production" || user.id === 1 || experimentalInterface;
 }
