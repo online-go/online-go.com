@@ -45,12 +45,26 @@ const crosshair_sample_board: GobanEngineConfig = {
 };
 
 export function AccessibilityPreferences(): React.ReactElement {
+    const [speak_moves, setSpeakMoves] = usePreference("accessibility.speak-moves");
     const [crosshair, setCrosshair] = usePreference("accessibility.last-move-crosshair");
     const [color, setColor] = usePreference("accessibility.last-move-crosshair-color");
     const [thickness, setThickness] = usePreference("accessibility.last-move-crosshair-thickness");
 
     return (
         <div className="AccessibilityPreferences">
+            <PreferenceLine
+                title={pgettext(
+                    "Accessibility setting that reads each move aloud",
+                    "Speak moves aloud",
+                )}
+                description={pgettext(
+                    "Description of the accessibility setting that reads each move aloud",
+                    'Says the color and coordinates of each move as it is played, like "Black D4". You don\'t need this if you use a screen reader, which reads the moves by itself.',
+                )}
+            >
+                <Toggle checked={speak_moves} onChange={setSpeakMoves} />
+            </PreferenceLine>
+
             <PreferenceLine
                 title={pgettext(
                     "Accessibility setting that highlights the last move with crossed lines",

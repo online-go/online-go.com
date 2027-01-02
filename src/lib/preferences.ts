@@ -48,6 +48,7 @@ export const defaults = {
     "accessibility.last-move-crosshair": false,
     "accessibility.last-move-crosshair-color": "#1e6bff",
     "accessibility.last-move-crosshair-thickness": 0.1,
+    "accessibility.speak-moves": false,
     "autoplay-delay": 10000,
     "play.tab": "automatch" as "automatch" | "custom",
     "automatch.size": "9x9" as Size,
