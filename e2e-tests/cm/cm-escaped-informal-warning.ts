@@ -57,7 +57,7 @@ import {
 import { passAndScoreGame, playMoves, waitForGameViewReady } from "@helpers/game-utils";
 import { expect } from "@playwright/test";
 
-import { submitReportVote, withReportCountTracking } from "@helpers/report-utils";
+import { fillVoterNote, submitReportVote, withReportCountTracking } from "@helpers/report-utils";
 
 const CM_VOTERS = ["E2E_CM_IWE_V1", "E2E_CM_IWE_V2", "E2E_CM_IWE_V3"];
 
@@ -169,6 +169,13 @@ export const cmEscapedInformalWarningTest = async (
                     await navigateToReport(cmPage, reportNumber);
                 }
                 await cmPage.locator('input[value="escaped"]').click();
+                if (i === 0) {
+                    // The game ended within seconds of its last move, which suggests the
+                    // accused did not escape, so an "escaped" vote must say why.
+                    await expect(cmPage.locator(".voter-note-required")).toBeVisible();
+                    await expect(cmPage.getByRole("button", { name: /^Vote$/ })).toBeDisabled();
+                }
+                await fillVoterNote(cmPage);
                 await submitReportVote(cmPage);
             }
 

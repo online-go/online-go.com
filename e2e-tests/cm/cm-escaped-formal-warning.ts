@@ -53,6 +53,7 @@ import {
 
 import {
     dismissWarningDialogs,
+    fillVoterNote,
     submitReportVote,
     withReportCountTracking,
 } from "@helpers/report-utils";
@@ -112,6 +113,7 @@ export const cmEscapedFormalWarningTest = async (
                 );
                 await expect(seededCMPage.locator(".escape-rate-badge")).toHaveCount(0);
                 await seededCMPage.locator('input[value="escaped"]').click();
+                await fillVoterNote(seededCMPage);
                 await submitReportVote(seededCMPage);
                 await seededCMContext.close();
             }
