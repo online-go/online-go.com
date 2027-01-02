@@ -281,10 +281,10 @@ export abstract class LearningPage extends React.Component<LearningPagePropertie
                 <div className="LearningPage-pages">
                     <div className="header">
                         {sectionNumber && <div className="section-number">{sectionNumber}</div>}
-                        <h1>{this.props.title}</h1>
+                        <h1 dir="auto">{this.props.title}</h1>
                     </div>
 
-                    <div className="text">
+                    <div className="text" dir="auto">
                         {!correct && fail && (
                             <div className="failed">
                                 <h1>{_("Puzzle failed!")}</h1>

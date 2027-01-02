@@ -33,6 +33,16 @@ const emoji =
     "👋🤚🖐✋🖖👌🤌🤏✌️🤞🫰🤟🤘🤙🫵🫱🫲🫳🫴👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🫶🙌👐🤲🤝🙏✍️💅🤳💪🦾🦵🦿🦶👣👂🦻👃🫀🫁🧠🦷🦴👀👁👅👄🫦💋🩸" +
     "👶👧🧒👦👩🧑👨👩🦱🧑🦱👨🦱👩🦰🧑🦰👨🦰👱♀️👱👱♂️👩🦳🧑🦳👨🦳👩🦲🧑🦲👨🦲🧔♀️🧔🧔♂️👵🧓👴👲👳♀️👳👳";
 
+/* Some of the emoji above are made of several code points, or repeat. Only use
+ * distinct ones that are a single code point, and that we don't already use for
+ * %s and %d, so each placeholder survives a round trip through a translator. */
+const placeholder_emoji = [...new Set(emoji)].filter(
+    (c) => /^\p{Emoji_Presentation}$/u.test(c) && c !== "🙈" && c !== "🙉",
+);
+
+/* DeepL accepts at most 50 strings and 128 KiB in a request. */
+const DEEPL_BATCH_SIZE = 50;
+
 async function main() {
     //const countries = JSON.parse(await fs.promises.readFile("./build/countries.json", "utf-8"));
     //const ui_keys = JSON.parse(await fs.promises.readFile("./build/ogs-ui-keys.json", "utf-8"));
@@ -205,19 +215,12 @@ async function main() {
                     if (label_replacements) {
                         for (let replacement of label_replacements) {
                             if (!(replacement in placeholder_a_to_n)) {
-                                if (emoji.length <= num_placeholders) {
+                                if (placeholder_emoji.length <= num_placeholders) {
                                     throw new Error(
                                         "Didn't have enough emoji for our placeholders",
                                     );
                                 }
-                                // 2 bytes per unicode character, and use the
-                                // code point stuff to reconstruct the string
-                                // since indexing doesn't work as you'd hope
-                                // here.
-                                let k = String.fromCodePoint(
-                                    emoji.codePointAt(2 * num_placeholders),
-                                );
-                                //console.log(k);
+                                const k = placeholder_emoji[num_placeholders];
                                 placeholder_a_to_n[replacement] = k;
                                 placeholder_n_to_a[k] = replacement;
                                 num_placeholders++;
@@ -262,9 +265,15 @@ async function main() {
 
                 if (lang in deeplSupportedLanguages) {
                     console.log(`Deepl translating ${strs.length} strings`);
-                    results = (await deepl_translator.translateText(strs, "en", lang)).map(
-                        (r) => r.text,
-                    );
+                    for (let i = 0; i < strs.length; i += DEEPL_BATCH_SIZE) {
+                        const batch = strs.slice(i, i + DEEPL_BATCH_SIZE);
+                        const batch_results = await deepl_translator.translateText(
+                            batch,
+                            "en",
+                            lang,
+                        );
+                        results.push(...batch_results.map((r) => r.text));
+                    }
                 } else if (
                     lang in googleSupportedLanguages ||
                     zh_lang in googleSupportedLanguages

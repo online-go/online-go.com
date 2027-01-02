@@ -27,6 +27,16 @@ import momentDurationFormatSetup from "moment-duration-format";
  * plugin patches by default. */
 momentDurationFormatSetup(moment);
 
+/* Moment's Arabic locale replaces the digits in all formatted output, including
+ * the ISO 8601 strings we send to the server, with Arabic-Indic digits that
+ * Date and the backend cannot parse. Keep the Arabic names but use 0-9. */
+const initial_moment_locale = moment.locale();
+moment.updateLocale("ar", {
+    preparse: (input: string) => input,
+    postformat: (output: string) => output,
+});
+moment.locale(initial_moment_locale); // updateLocale() also selects the locale
+
 export { moment };
 
 const w = window as { [key: string]: any }; // Add index signature
@@ -137,6 +147,23 @@ function setPluralIdx() {
                     return 0;
                 }
                 return 1;
+            };
+            break;
+        case "ar": // Arabic
+            pluralidx = (count: number) => {
+                if (!isInteger(count)) {
+                    return 5;
+                }
+                if (isInRange(count, 0, 2)) {
+                    return count;
+                }
+                if (isInRange(count % 100, 3, 10)) {
+                    return 3;
+                }
+                if (isInRange(count % 100, 11, 99)) {
+                    return 4;
+                }
+                return 5; // 100, 101, 102, 200...
             };
             break;
         case "he": // Hebrew
