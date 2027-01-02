@@ -55,27 +55,12 @@ describe("ChatUserCount", () => {
     });
 
     it("shows the chat count alone without kibitz", () => {
-        render(
-            <ChatUserCount
-                channel="game-1"
-                onClick={jest.fn()}
-                active={false}
-                kibitz_viewers={5}
-            />,
-        );
+        render(<ChatUserCount channel="game-1" onClick={jest.fn()} active={false} />);
         expect(screen.getByRole("button")).toHaveTextContent(/^2$/);
     });
 
-    it("adds the kibitz viewers to the count with has_kibitz", () => {
-        render(
-            <ChatUserCount
-                channel="game-1"
-                onClick={jest.fn()}
-                active={false}
-                has_kibitz
-                kibitz_viewers={5}
-            />,
-        );
-        expect(screen.getByRole("button")).toHaveTextContent(/^7$/);
+    it("counts each account in the board chat once when kibitz rooms exist", () => {
+        render(<ChatUserCount channel="game-1" onClick={jest.fn()} active={false} has_kibitz />);
+        expect(screen.getByRole("button")).toHaveTextContent(/^2$/);
     });
 });
