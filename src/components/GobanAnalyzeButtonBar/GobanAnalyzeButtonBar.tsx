@@ -200,6 +200,12 @@ export function GobanAnalyzeButtonBar({
                 <button onClick={controller.deleteBranch} title={_("Delete branch")}>
                     <i className="fa fa-trash"></i>
                 </button>
+                <button
+                    onClick={controller.promoteLongestVariation}
+                    title={_("Make the longest variation the main line")}
+                >
+                    <i className="fa fa-level-up"></i>
+                </button>
             </div>
 
             <div className="btn-group">
