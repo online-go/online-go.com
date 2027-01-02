@@ -69,7 +69,7 @@ import { playMoves, resignActiveGame } from "@helpers/game-utils";
 
 import { expectOGSClickableByName } from "@helpers/matchers";
 import { expect } from "@playwright/test";
-import { submitReportVote, withReportCountTracking } from "@helpers/report-utils";
+import { fillVoterNote, submitReportVote, withReportCountTracking } from "@helpers/report-utils";
 
 export const cmEscalatedEscapingAllOptionsTest = async (
     {
@@ -154,6 +154,7 @@ export const cmEscalatedEscapingAllOptionsTest = async (
 
         // Vote that the accused escaped
         await v1Page.locator('input[value="escaped"]').click();
+        await fillVoterNote(v1Page);
         await submitReportVote(v1Page);
 
         await v1Context.close();

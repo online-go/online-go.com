@@ -32,6 +32,17 @@ export async function submitReportVote(page: Page): Promise<void> {
     expect(await response.finished()).toBeNull();
 }
 
+/**
+ * Write the voter note on a report's vote form. A vote on a "stopped playing"
+ * report needs one when it goes against what the time of the game's last event
+ * suggests, and these games end within seconds.
+ */
+export async function fillVoterNote(page: Page, note: string = "E2E test vote"): Promise<void> {
+    const voterNote = page.locator("#voter-note");
+    await voterNote.fill(note);
+    await expect(voterNote).toHaveValue(note);
+}
+
 /** Apply report-test timeouts. Report selection and counts are scoped to the reporter. */
 export async function withIncidentIndicatorLock<T>(
     testInfo: TestInfo,

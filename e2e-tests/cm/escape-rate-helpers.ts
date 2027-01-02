@@ -15,7 +15,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { submitReportVote } from "@helpers/report-utils";
+import { fillVoterNote, submitReportVote } from "@helpers/report-utils";
 import { randomUUID } from "node:crypto";
 import { BrowserContext, expect, Page } from "@playwright/test";
 import type { CreateContextOptions } from "@helpers";
@@ -101,6 +101,7 @@ export async function reportAndVote(
     for (const cmPage of cmPages) {
         await navigateToReport(cmPage, reportNumber);
         await cmPage.locator(`input[value="${voteAction}"]`).click();
+        await fillVoterNote(cmPage);
         await submitReportVote(cmPage);
     }
 
